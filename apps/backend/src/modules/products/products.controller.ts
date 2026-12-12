@@ -1,0 +1,189 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ProductStatus } from '@prisma/client';
+import { PERMISSIONS } from '@suma-kaugsai/shared-types';
+import {
+  createCategorySchema,
+  createProductSchema,
+  paginationQuerySchema,
+  updateCategorySchema,
+  updateProductSchema,
+  type CreateCategoryInput,
+  type CreateProductInput,
+  type UpdateCategoryInput,
+  type UpdateProductInput,
+} from '@suma-kaugsai/shared-validation';
+import { z } from 'zod';
+import {
+  CurrentUser,
+  Public,
+  RequireAnyPermission,
+  RequirePermissions,
+} from '../../common/auth/auth.decorators';
+import type { AuthenticatedUser, RequestWithAuth } from '../../common/auth/auth.types';
+import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import { ProductsService } from './products.service';
+
+const listProductsQuerySchema = paginationQuerySchema.extend({
+  categorySlug: z.string().trim().max(140).optional(),
+  categoryId: z.string().uuid().optional(),
+  status: z.nativeEnum(ProductStatus).optional(),
+  featured: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
+  minPrice: z.coerce.number().min(0).optional(),
+  maxPrice: z.coerce.number().min(0).optional(),
+});
+
+type ListProductsQueryInput = z.infer<typeof listProductsQuerySchema>;
+
+@ApiTags('Store — Categories & Products')
+@Controller()
+export class ProductsController {
+  constructor(private readonly productsService: ProductsService) {}
+
+  // --- Categorías ---
+  @Public()
+  @Get('categories/public')
+  @ApiOperation({ summary: 'Lista categorías activas de la tienda' })
+  listPublicCategories() {
+    return this.productsService.listCategories(true);
+  }
+
+  @Get('categories')
+  @ApiBearerAuth()
+  @RequireAnyPermission(PERMISSIONS.PRODUCTS_READ, PERMISSIONS.CATEGORIES_MANAGE)
+  @ApiOperation({ summary: 'Lista todas las categorías (vista administrativa)' })
+  listAdminCategories() {
+    return this.productsService.listCategories(false);
+  }
+
+  @Post('categories')
+  @ApiBearerAuth()
+  @RequirePermissions(PERMISSIONS.CATEGORIES_MANAGE)
+  @ApiOperation({ summary: 'Crea una categoría de tienda' })
+  createCategory(
+    @Body(new ZodValidationPipe(createCategorySchema)) body: CreateCategoryInput,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.productsService.createCategory(body, actor.id, this.extractMeta(req));
+  }
+
+  @Patch('categories/:id')
+  @ApiBearerAuth()
+  @RequirePermissions(PERMISSIONS.CATEGORIES_MANAGE)
+  @ApiOperation({ summary: 'Actualiza una categoría de tienda' })
+  updateCategory(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(updateCategorySchema)) body: UpdateCategoryInput,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.productsService.updateCategory(id, body, actor.id, this.extractMeta(req));
+  }
+
+  @Delete('categories/:id')
+  @ApiBearerAuth()
+  @RequirePermissions(PERMISSIONS.CATEGORIES_MANAGE)
+  @ApiOperation({ summary: 'Archiva una categoría sin productos asociados' })
+  deleteCategory(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.productsService.deleteCategory(id, actor.id, this.extractMeta(req));
+  }
+
+  // --- Productos ---
+  @Public()
+  @Get('products/public')
+  @ApiOperation({ summary: 'Catálogo público de productos con stock en tiempo real' })
+  listPublicProducts(
+    @Query(new ZodValidationPipe(listProductsQuerySchema)) query: ListProductsQueryInput,
+  ) {
+    return this.productsService.listProducts(query, true);
+  }
+
+  @Public()
+  @Get('products/public/:slugOrId')
+  @ApiOperation({ summary: 'Detalle público de un producto' })
+  findPublicProduct(@Param('slugOrId') slugOrId: string) {
+    return this.productsService.findProductPublic(slugOrId);
+  }
+
+  @Get('products')
+  @ApiBearerAuth()
+  @RequirePermissions(PERMISSIONS.PRODUCTS_READ)
+  @ApiOperation({ summary: 'Listado administrativo de productos' })
+  listAdminProducts(
+    @Query(new ZodValidationPipe(listProductsQuerySchema)) query: ListProductsQueryInput,
+  ) {
+    return this.productsService.listProducts(query, false);
+  }
+
+  @Get('products/:id')
+  @ApiBearerAuth()
+  @RequirePermissions(PERMISSIONS.PRODUCTS_READ)
+  @ApiOperation({ summary: 'Detalle administrativo de un producto' })
+  findAdminProduct(@Param('id', ParseUUIDPipe) id: string) {
+    return this.productsService.findProductByIdAdmin(id);
+  }
+
+  @Post('products')
+  @ApiBearerAuth()
+  @RequirePermissions(PERMISSIONS.PRODUCTS_CREATE)
+  @ApiOperation({ summary: 'Crea un producto, sus imágenes/variantes y registros de inventario' })
+  createProduct(
+    @Body(new ZodValidationPipe(createProductSchema)) body: CreateProductInput,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.productsService.createProduct(body, actor.id, this.extractMeta(req));
+  }
+
+  @Patch('products/:id')
+  @ApiBearerAuth()
+  @RequirePermissions(PERMISSIONS.PRODUCTS_UPDATE)
+  @ApiOperation({ summary: 'Actualiza datos e imágenes de un producto' })
+  updateProduct(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(updateProductSchema)) body: UpdateProductInput,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.productsService.updateProduct(id, body, actor.id, this.extractMeta(req));
+  }
+
+  @Delete('products/:id')
+  @ApiBearerAuth()
+  @RequirePermissions(PERMISSIONS.PRODUCTS_DELETE)
+  @ApiOperation({ summary: 'Archivado lógico de un producto' })
+  deleteProduct(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.productsService.deleteProduct(id, actor.id, this.extractMeta(req));
+  }
+
+  private extractMeta(req: RequestWithAuth) {
+    return {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      requestId: req.id ? String(req.id) : undefined,
+    };
+  }
+}

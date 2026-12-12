@@ -1,0 +1,43 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+.next/
+out/
+.turbo/
+*.tsbuildinfo
+
+# Environment & secrets (NEVER commit real credentials)
+.env
+.env.local
+.env.development.local
+.env.staging.local
+.env.production.local
+apps/backend/.env
+apps/frontend/.env
+apps/frontend/.env.local
+apps/frontend/.env.production
+*.pem
+*.key
+
+# Private storage & backups
+storage/
+backups/
+*.sql.gz
+*.sql.enc
+
+# Logs & coverage
+logs/
+*.log
+coverage/
+playwright-report/
+test-results/
+
+# OS & IDEs
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/

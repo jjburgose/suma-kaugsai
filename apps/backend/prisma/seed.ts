@@ -1,0 +1,671 @@
+import {
+  PrismaClient,
+  CeremonyServiceCategory,
+  FinancialCategoryType,
+  NotificationChannel,
+  ServiceScope,
+} from '@prisma/client';
+import { PERMISSIONS, ROLE_CODES, PermissionCode } from '@suma-kaugsai/shared-types';
+
+const prisma = new PrismaClient();
+
+const PERMISSION_DEFINITIONS: Array<{
+  code: PermissionCode;
+  module: string;
+  action: string;
+  description: string;
+}> = Object.values(PERMISSIONS).map((code) => {
+  const [module, action] = code.split(':');
+  return {
+    code,
+    module,
+    action,
+    description: `Permiso ${action} en módulo ${module}`,
+  };
+});
+
+const ROLE_DEFINITIONS: Array<{
+  code: string;
+  name: string;
+  description: string;
+  permissions: PermissionCode[];
+}> = [
+  {
+    code: ROLE_CODES.SUPER_ADMIN,
+    name: 'Superadministrador',
+    description: 'Acceso total a configuración, usuarios, permisos, finanzas, auditoría y operación.',
+    permissions: Object.values(PERMISSIONS),
+  },
+  {
+    code: ROLE_CODES.ADMIN,
+    name: 'Administrador',
+    description: 'Gestión operativa de ceremonias, reservas, tienda, inventario, pagos, proveedores y reportes.',
+    permissions: [
+      PERMISSIONS.USERS_READ,
+      PERMISSIONS.TAITAS_READ,
+      PERMISSIONS.TAITAS_CREATE,
+      PERMISSIONS.TAITAS_UPDATE,
+      PERMISSIONS.CEREMONIES_READ,
+      PERMISSIONS.CEREMONIES_CREATE,
+      PERMISSIONS.CEREMONIES_UPDATE,
+      PERMISSIONS.CEREMONIES_DELETE,
+      PERMISSIONS.CEREMONIES_PUBLISH,
+      PERMISSIONS.RESERVATIONS_READ,
+      PERMISSIONS.RESERVATIONS_CREATE,
+      PERMISSIONS.RESERVATIONS_UPDATE,
+      PERMISSIONS.RESERVATIONS_REVIEW,
+      PERMISSIONS.RESERVATIONS_APPROVE,
+      PERMISSIONS.RESERVATIONS_REJECT,
+      PERMISSIONS.RESERVATIONS_CANCEL,
+      PERMISSIONS.RESERVATIONS_ATTENDANCE,
+      PERMISSIONS.HEALTH_SCREENINGS_READ_ALL,
+      PERMISSIONS.HEALTH_SCREENINGS_UPDATE_REVIEW,
+      PERMISSIONS.PRODUCTS_READ,
+      PERMISSIONS.PRODUCTS_CREATE,
+      PERMISSIONS.PRODUCTS_UPDATE,
+      PERMISSIONS.PRODUCTS_DELETE,
+      PERMISSIONS.CATEGORIES_MANAGE,
+      PERMISSIONS.INVENTORY_READ,
+      PERMISSIONS.INVENTORY_ADJUST,
+      PERMISSIONS.INVENTORY_TRANSFER,
+      PERMISSIONS.INVENTORY_MOVEMENTS_READ,
+      PERMISSIONS.ORDERS_READ,
+      PERMISSIONS.ORDERS_UPDATE_STATUS,
+      PERMISSIONS.ORDERS_CANCEL,
+      PERMISSIONS.ORDERS_REFUND,
+      PERMISSIONS.PAYMENTS_READ,
+      PERMISSIONS.PAYMENTS_VERIFY,
+      PERMISSIONS.PAYMENTS_RECONCILE,
+      PERMISSIONS.FINANCE_READ,
+      PERMISSIONS.FINANCE_INCOMES_MANAGE,
+      PERMISSIONS.FINANCE_EXPENSES_MANAGE,
+      PERMISSIONS.FINANCE_RECEIVABLES_MANAGE,
+      PERMISSIONS.FINANCE_PAYABLES_MANAGE,
+      PERMISSIONS.FINANCE_EXPORT,
+      PERMISSIONS.SUPPLIERS_READ,
+      PERMISSIONS.SUPPLIERS_MANAGE,
+      PERMISSIONS.PURCHASES_READ,
+      PERMISSIONS.PURCHASES_MANAGE,
+      PERMISSIONS.PURCHASES_RECEIVE,
+      PERMISSIONS.CRM_READ,
+      PERMISSIONS.CRM_NOTES_MANAGE,
+      PERMISSIONS.CRM_SEGMENTS_READ,
+      PERMISSIONS.CRM_COMMUNICATIONS_MANAGE,
+      PERMISSIONS.NOTIFICATIONS_READ_OWN,
+      PERMISSIONS.NOTIFICATIONS_TEMPLATES_MANAGE,
+      PERMISSIONS.NOTIFICATIONS_SEND_MANUAL,
+      PERMISSIONS.CONTENT_MANAGE,
+      PERMISSIONS.DASHBOARD_ADMIN_READ,
+      PERMISSIONS.REPORTS_READ,
+      PERMISSIONS.REPORTS_EXPORT,
+      PERMISSIONS.SETTINGS_READ,
+      PERMISSIONS.CABINS_READ,
+      PERMISSIONS.CABINS_CREATE,
+      PERMISSIONS.CABINS_UPDATE_OWN,
+      PERMISSIONS.CABINS_MANAGE_AVAILABILITY,
+      PERMISSIONS.CABINS_MANAGE_ALL,
+      PERMISSIONS.CABINS_HOSTS_MANAGE,
+      PERMISSIONS.CABINS_BOOKINGS_READ_OWN,
+    ],
+  },
+  {
+    code: ROLE_CODES.CABIN_ADMIN,
+    name: 'Administrador de Cabañas',
+    description:
+      'Gestiona únicamente las cabañas de su entidad: crear, editar tarifas/servicios, marcar ocupadas/no disponibles o inactivar.',
+    permissions: [
+      PERMISSIONS.DASHBOARD_ADMIN_READ,
+      PERMISSIONS.CABINS_READ_OWN,
+      PERMISSIONS.CABINS_CREATE,
+      PERMISSIONS.CABINS_UPDATE_OWN,
+      PERMISSIONS.CABINS_MANAGE_AVAILABILITY,
+      PERMISSIONS.CABINS_BOOKINGS_READ_OWN,
+      PERMISSIONS.NOTIFICATIONS_READ_OWN,
+    ],
+  },
+  {
+    code: ROLE_CODES.TAITA,
+    name: 'Taita',
+    description: 'Guía ceremonial con acceso privado a su agenda, participantes asignados y seguridad acotada.',
+    permissions: [
+      PERMISSIONS.TAITAS_PANEL_ACCESS,
+      PERMISSIONS.CEREMONIES_READ_ASSIGNED,
+      PERMISSIONS.RESERVATIONS_READ_ASSIGNED,
+      PERMISSIONS.RESERVATIONS_REVIEW,
+      PERMISSIONS.RESERVATIONS_ATTENDANCE,
+      PERMISSIONS.HEALTH_SCREENINGS_READ_ASSIGNED,
+      PERMISSIONS.TAITA_NOTES_CREATE_ASSIGNED,
+      PERMISSIONS.TAITA_NOTES_READ_ASSIGNED,
+      PERMISSIONS.TAITA_NOTES_UPDATE_OWN,
+      PERMISSIONS.NOTIFICATIONS_READ_OWN,
+    ],
+  },
+  {
+    code: ROLE_CODES.COLLABORATOR,
+    name: 'Colaborador',
+    description: 'Apoyo operativo en logística, inventario y alistamiento de pedidos. Sin acceso a datos de salud.',
+    permissions: [
+      PERMISSIONS.CEREMONIES_READ,
+      PERMISSIONS.RESERVATIONS_READ,
+      PERMISSIONS.PRODUCTS_READ,
+      PERMISSIONS.INVENTORY_READ,
+      PERMISSIONS.INVENTORY_ADJUST,
+      PERMISSIONS.INVENTORY_MOVEMENTS_READ,
+      PERMISSIONS.ORDERS_READ,
+      PERMISSIONS.ORDERS_UPDATE_STATUS,
+      PERMISSIONS.PURCHASES_READ,
+      PERMISSIONS.PURCHASES_RECEIVE,
+      PERMISSIONS.CRM_READ,
+      PERMISSIONS.NOTIFICATIONS_READ_OWN,
+      PERMISSIONS.DASHBOARD_ADMIN_READ,
+    ],
+  },
+  {
+    code: ROLE_CODES.PARTICIPANT,
+    name: 'Participante',
+    description: 'Usuario registrado para gestionar su cuenta, reservas, tamizaje propio y compras.',
+    permissions: [
+      PERMISSIONS.RESERVATIONS_CREATE,
+      PERMISSIONS.RESERVATIONS_READ_OWN,
+      PERMISSIONS.HEALTH_SCREENINGS_CREATE_OWN,
+      PERMISSIONS.HEALTH_SCREENINGS_READ_OWN,
+      PERMISSIONS.ORDERS_CREATE_OWN,
+      PERMISSIONS.ORDERS_READ_OWN,
+      PERMISSIONS.PAYMENTS_CREATE_OWN,
+      PERMISSIONS.PAYMENTS_UPLOAD_PROOF_OWN,
+      PERMISSIONS.CABINS_BOOKINGS_CREATE,
+      PERMISSIONS.NOTIFICATIONS_READ_OWN,
+    ],
+  },
+];
+
+async function main() {
+  console.log('Iniciando seed idempotente de Suma Kaugsai ("Vivir Bonito")...');
+
+  // 1. Permisos granulares
+  for (const perm of PERMISSION_DEFINITIONS) {
+    await prisma.permission.upsert({
+      where: { code: perm.code },
+      update: {
+        module: perm.module,
+        action: perm.action,
+        description: perm.description,
+      },
+      create: perm,
+    });
+  }
+
+  const allPerms = await prisma.permission.findMany();
+  const permIdByCode = new Map(allPerms.map((p) => [p.code, p.id]));
+
+  // 2. Roles y matriz inicial rol_permisos
+  for (const roleDef of ROLE_DEFINITIONS) {
+    const role = await prisma.role.upsert({
+      where: { code: roleDef.code },
+      update: {
+        name: roleDef.name,
+        description: roleDef.description,
+        isSystem: true,
+      },
+      create: {
+        code: roleDef.code,
+        name: roleDef.name,
+        description: roleDef.description,
+        isSystem: true,
+      },
+    });
+
+    for (const permCode of roleDef.permissions) {
+      const permissionId = permIdByCode.get(permCode);
+      if (!permissionId) continue;
+
+      await prisma.rolePermission.upsert({
+        where: {
+          roleId_permissionId: {
+            roleId: role.id,
+            permissionId,
+          },
+        },
+        update: {},
+        create: {
+          roleId: role.id,
+          permissionId,
+        },
+      });
+    }
+  }
+
+  // 3. Categorías iniciales de tienda
+  const storeCategories = [
+    { slug: 'artesanias', name: 'Artesanías', sortOrder: 1 },
+    { slug: 'libros', name: 'Libros', sortOrder: 2 },
+    { slug: 'plantas-productos-tradicionales', name: 'Plantas y productos tradicionales', sortOrder: 3 },
+    { slug: 'elementos-ceremoniales', name: 'Elementos ceremoniales', sortOrder: 4 },
+    { slug: 'productos-culturales', name: 'Productos culturales', sortOrder: 5 },
+  ];
+
+  for (const cat of storeCategories) {
+    await prisma.category.upsert({
+      where: { slug: cat.slug },
+      update: { name: cat.name, sortOrder: cat.sortOrder },
+      create: cat,
+    });
+  }
+
+  // 4. Categorías financieras iniciales
+  const financialCategories: Array<{
+    code: string;
+    name: string;
+    type: FinancialCategoryType;
+  }> = [
+    { code: 'ING_CEREMONIAS', name: 'Reservas de ceremonias', type: FinancialCategoryType.ingreso },
+    { code: 'ING_CABANAS', name: 'Alquiler de cabañas', type: FinancialCategoryType.ingreso },
+    { code: 'ING_TIENDA', name: 'Venta de productos', type: FinancialCategoryType.ingreso },
+    { code: 'ING_OTROS', name: 'Otros ingresos', type: FinancialCategoryType.ingreso },
+    { code: 'EGR_OPERATIVO', name: 'Gastos operativos', type: FinancialCategoryType.egreso },
+    { code: 'EGR_PROVEEDORES', name: 'Compras a proveedores', type: FinancialCategoryType.egreso },
+    { code: 'EGR_SERVICIOS', name: 'Servicios', type: FinancialCategoryType.egreso },
+    { code: 'EGR_TRANSPORTE', name: 'Transporte', type: FinancialCategoryType.egreso },
+    { code: 'EGR_MANTENIMIENTO', name: 'Mantenimiento', type: FinancialCategoryType.egreso },
+    { code: 'EGR_OTROS', name: 'Otros gastos', type: FinancialCategoryType.egreso },
+  ];
+
+  for (const fcat of financialCategories) {
+    await prisma.financialCategory.upsert({
+      where: { code: fcat.code },
+      update: { name: fcat.name, type: fcat.type },
+      create: fcat,
+    });
+  }
+
+  // 5. Plantillas de notificación base (SIN variables de información médica)
+  const templates: Array<{
+    code: string;
+    name: string;
+    channel: NotificationChannel;
+    subject: string;
+    bodyTemplate: string;
+  }> = [
+    {
+      code: 'USER_WELCOME_EMAIL',
+      name: 'Bienvenida de usuario',
+      channel: NotificationChannel.email,
+      subject: 'Bienvenido a Suma Kaugsai — Vivir Bonito',
+      bodyTemplate:
+        'Hola {{firstName}}, tu cuenta en Suma Kaugsai ("Vivir Bonito") ha sido creada exitosamente.',
+    },
+    {
+      code: 'RESERVATION_REQUESTED_EMAIL',
+      name: 'Solicitud de reserva recibida',
+      channel: NotificationChannel.email,
+      subject: 'Solicitud de reserva {{reservationCode}} recibida — Suma Kaugsai',
+      bodyTemplate:
+        'Hola {{firstName}}, recibimos tu solicitud {{reservationCode}} para {{ceremonyTitle}}. Te notificaremos cuando finalice la revisión.',
+    },
+    {
+      code: 'RESERVATION_APPROVED_EMAIL',
+      name: 'Reserva aprobada pendiente de pago',
+      channel: NotificationChannel.email,
+      subject: 'Reserva {{reservationCode}} aprobada — Pago habilitado',
+      bodyTemplate:
+        'Hola {{firstName}}, tu solicitud {{reservationCode}} fue aprobada. Puedes realizar el pago antes de {{paymentDueAt}} desde tu cuenta en Suma Kaugsai.',
+    },
+    {
+      code: 'RESERVATION_CONFIRMED_EMAIL',
+      name: 'Reserva confirmada',
+      channel: NotificationChannel.email,
+      subject: 'Reserva {{reservationCode}} confirmada — Suma Kaugsai',
+      bodyTemplate:
+        'Hola {{firstName}}, tu pago ha sido verificado y tu reserva {{reservationCode}} para {{ceremonyTitle}} está confirmada.',
+    },
+    {
+      code: 'ORDER_CREATED_EMAIL',
+      name: 'Pedido recibido',
+      channel: NotificationChannel.email,
+      subject: 'Pedido {{orderCode}} recibido — Tienda Suma Kaugsai',
+      bodyTemplate:
+        'Hola {{firstName}}, registramos tu pedido {{orderCode}} por un total de {{totalFormatted}}.',
+    },
+  ];
+
+  for (const tpl of templates) {
+    await prisma.notificationTemplate.upsert({
+      where: { code: tpl.code },
+      update: {
+        name: tpl.name,
+        subject: tpl.subject,
+        bodyTemplate: tpl.bodyTemplate,
+      },
+      create: tpl,
+    });
+  }
+
+  // 6. Configuraciones generales por defecto
+  const defaultSettings = [
+    {
+      key: 'site.name',
+      value: 'Suma Kaugsai',
+      groupName: 'institutional',
+      description: 'Nombre oficial de la Maloca y plataforma',
+      isPublic: true,
+    },
+    {
+      key: 'site.motto',
+      value: 'Vivir Bonito',
+      groupName: 'institutional',
+      description: 'Lema institucional traducido de Suma Kaugsai',
+      isPublic: true,
+    },
+    {
+      key: 'site.description',
+      value:
+        'Maloca de sanación ancestral dedicada a la transmisión de saberes tradicionales, acompañamiento espiritual y productos tradicionales del Putumayo y la Amazonía.',
+      groupName: 'institutional',
+      description: 'Descripción pública principal',
+      isPublic: true,
+    },
+    {
+      key: 'site.logo_url',
+      value: '/images/logo-icon.jpg',
+      groupName: 'institutional',
+      description: 'URL del logo oficial de la Maloca / empresa',
+      isPublic: true,
+    },
+    {
+      key: 'company.about',
+      value:
+        'Somos una comunidad y Maloca dedicada a preservar y compartir los saberes tradicionales del Putumayo y la Amazonía en un entorno respetuoso, sereno y organizado.',
+      groupName: 'institutional',
+      description: 'Reseña institucional (Quiénes somos)',
+      isPublic: true,
+    },
+    {
+      key: 'company.mission',
+      value:
+        'Acompañar procesos de bienestar espiritual y preservación cultural con palabra limpia, cuidado responsable de cada participante y profundo respeto por los saberes ancestrales.',
+      groupName: 'institutional',
+      description: 'Misión institucional visible en la página principal',
+      isPublic: true,
+    },
+    {
+      key: 'company.vision',
+      value:
+        'Consolidarnos como un referente de confianza, ética y transparencia en el encuentro cultural, el acompañamiento comunitario y la difusión del arte tradicional amazónico.',
+      groupName: 'institutional',
+      description: 'Visión institucional visible en la página principal',
+      isPublic: true,
+    },
+    {
+      key: 'company.values',
+      value:
+        'Respeto por el linaje · Palabra limpia · Cuidado confidencial · Transparencia comunitaria · Amor por el territorio',
+      groupName: 'institutional',
+      description: 'Principios y valores institucionales',
+      isPublic: true,
+    },
+    {
+      key: 'contact.email',
+      value: 'contacto@sumakaugsai.org',
+      groupName: 'contact',
+      description: 'Correo electrónico oficial de contacto',
+      isPublic: true,
+    },
+    {
+      key: 'contact.phone',
+      value: '+57 300 000 0000',
+      groupName: 'contact',
+      description: 'Teléfono principal de atención',
+      isPublic: true,
+    },
+    {
+      key: 'contact.whatsapp',
+      value: '+57 300 000 0000',
+      groupName: 'contact',
+      description: 'Número de WhatsApp oficial',
+      isPublic: true,
+    },
+    {
+      key: 'contact.location',
+      value: 'Valle de Sibundoy · Putumayo, Colombia',
+      groupName: 'contact',
+      description: 'Ubicación general visible en pie de página',
+      isPublic: true,
+    },
+    {
+      key: 'contact.address',
+      value: 'Vereda La Maloca, Putumayo (la ruta exacta se comparte al confirmar reserva)',
+      groupName: 'contact',
+      description: 'Dirección o referencia de ubicación',
+      isPublic: true,
+    },
+    {
+      key: 'contact.hours',
+      value: 'Lunes a sábado · 8:00 a. m. – 6:00 p. m. (Hora Colombia)',
+      groupName: 'contact',
+      description: 'Horario de atención al público',
+      isPublic: true,
+    },
+    {
+      key: 'social.instagram',
+      value: '',
+      groupName: 'social',
+      description: 'URL del perfil oficial de Instagram',
+      isPublic: true,
+    },
+    {
+      key: 'social.facebook',
+      value: '',
+      groupName: 'social',
+      description: 'URL de la página oficial de Facebook',
+      isPublic: true,
+    },
+    {
+      key: 'social.youtube',
+      value: '',
+      groupName: 'social',
+      description: 'URL del canal oficial de YouTube',
+      isPublic: true,
+    },
+    {
+      key: 'general.currency',
+      value: 'COP',
+      groupName: 'general',
+      description: 'Moneda base de la plataforma',
+      isPublic: true,
+    },
+    {
+      key: 'general.timezone',
+      value: 'America/Bogota',
+      groupName: 'general',
+      description: 'Zona horaria oficial',
+      isPublic: true,
+    },
+    {
+      key: 'finance.default_tax_rate',
+      value: 0,
+      groupName: 'finance',
+      description: 'Porcentaje de impuesto aplicable por defecto (configurable)',
+      isPublic: false,
+    },
+    {
+      key: 'reservations.payment_window_hours',
+      value: 48,
+      groupName: 'reservations',
+      description: 'Horas disponibles para completar pago tras aprobación',
+      isPublic: true,
+    },
+    {
+      key: 'health_screening.taita_access_days_before',
+      value: 30,
+      groupName: 'security',
+      description: 'Días previos a la ceremonia en los que el Taita asignado puede consultar tamizajes',
+      isPublic: false,
+    },
+    {
+      key: 'health_screening.taita_access_days_after',
+      value: 7,
+      groupName: 'security',
+      description: 'Días posteriores a la ceremonia en los que el Taita asignado puede consultar tamizajes',
+      isPublic: false,
+    },
+    {
+      key: 'health_screening.retention_days',
+      value: 365,
+      groupName: 'security',
+      description: 'Días de retención máxima de tamizajes cifrados antes de purga/anonimización',
+      isPublic: false,
+    },
+    {
+      key: 'health_screening.consent_version',
+      value: '1.0',
+      groupName: 'legal',
+      description: 'Versión vigente del consentimiento informado de tamizaje',
+      isPublic: true,
+    },
+  ];
+
+  for (const setting of defaultSettings) {
+    await prisma.setting.upsert({
+      where: { key: setting.key },
+      update: {},
+      create: setting,
+    });
+  }
+
+  // 7. Catálogo base de servicios configurables para ceremonias
+  const defaultServices: Array<{
+    code: string;
+    name: string;
+    category: CeremonyServiceCategory;
+    description: string;
+    scope: ServiceScope;
+    defaultPrice: number;
+    defaultCapacity: number | null;
+  }> = [
+    {
+      code: 'SRV_HAMACA_MALOCA',
+      name: 'Espacio de hamaca en Maloca',
+      category: CeremonyServiceCategory.hospedaje,
+      scope: ServiceScope.ceremonia,
+      description: 'Espacio cubierto en la Maloca con soporte para hamaca o colchoneta.',
+      defaultPrice: 0,
+      defaultCapacity: null,
+    },
+    {
+      code: 'SRV_CABANA_PRIVADA',
+      name: 'Cabaña privada (noche)',
+      category: CeremonyServiceCategory.hospedaje,
+      scope: ServiceScope.ceremonia,
+      description: 'Alojamiento privado para descanso e integración post-ceremonia.',
+      defaultPrice: 120000,
+      defaultCapacity: 4,
+    },
+    {
+      code: 'SRV_ALIMENTACION_DIETA',
+      name: 'Alimentación consciente (dieta ceremonial)',
+      category: CeremonyServiceCategory.alimentacion,
+      scope: ServiceScope.ambos,
+      description: 'Desayuno de cierre y comidas preparadas acorde a la dieta tradicional.',
+      defaultPrice: 55000,
+      defaultCapacity: null,
+    },
+    {
+      code: 'SRV_TRANSPORTE_IDA_VUELTA',
+      name: 'Transporte ida y vuelta desde punto de encuentro',
+      category: CeremonyServiceCategory.transporte,
+      scope: ServiceScope.ambos,
+      description: 'Traslado grupal coordinado entre el punto de encuentro y la sede.',
+      defaultPrice: 60000,
+      defaultCapacity: 12,
+    },
+    {
+      code: 'SRV_BANO_PLANTAS',
+      name: 'Baño de plantas y armonización',
+      category: CeremonyServiceCategory.acompanamiento,
+      scope: ServiceScope.ambos,
+      description: 'Espacio tradicional complementario con plantas aromáticas de la región.',
+      defaultPrice: 70000,
+      defaultCapacity: 10,
+    },
+    {
+      code: 'SRV_WIFI_CABANA',
+      name: 'Wi-Fi de alta velocidad',
+      category: CeremonyServiceCategory.comodidades,
+      scope: ServiceScope.cabana,
+      description: 'Conexión inalámbrica disponible durante toda la estadía.',
+      defaultPrice: 0,
+      defaultCapacity: null,
+    },
+    {
+      code: 'SRV_COCINA_EQUIPADA',
+      name: 'Cocina equipada',
+      category: CeremonyServiceCategory.comodidades,
+      scope: ServiceScope.cabana,
+      description: 'Utensilios, estufa y espacio de preparación de alimentos.',
+      defaultPrice: 0,
+      defaultCapacity: null,
+    },
+    {
+      code: 'SRV_AGUA_CALIENTE',
+      name: 'Ducha con agua caliente',
+      category: CeremonyServiceCategory.comodidades,
+      scope: ServiceScope.cabana,
+      description: 'Baño privado con agua caliente permanente.',
+      defaultPrice: 0,
+      defaultCapacity: null,
+    },
+    {
+      code: 'SRV_PARQUEADERO',
+      name: 'Parqueadero privado',
+      category: CeremonyServiceCategory.comodidades,
+      scope: ServiceScope.cabana,
+      description: 'Estacionamiento seguro dentro de la propiedad.',
+      defaultPrice: 0,
+      defaultCapacity: null,
+    },
+    {
+      code: 'SRV_FOGATA_NATURALEZA',
+      name: 'Zona de fogata y sendero ecológico',
+      category: CeremonyServiceCategory.naturaleza,
+      scope: ServiceScope.cabana,
+      description: 'Espacio al aire libre rodeado de naturaleza con fogata nocturna.',
+      defaultPrice: 0,
+      defaultCapacity: null,
+    },
+    {
+      code: 'SRV_DESAYUNO_ARTESANAL',
+      name: 'Desayuno artesanal local',
+      category: CeremonyServiceCategory.alimentacion,
+      scope: ServiceScope.cabana,
+      description: 'Desayuno típico preparado con ingredientes frescos de la región.',
+      defaultPrice: 28000,
+      defaultCapacity: null,
+    },
+  ];
+
+  for (const srv of defaultServices) {
+    await prisma.serviceCatalog.upsert({
+      where: { code: srv.code },
+      update: {
+        name: srv.name,
+        category: srv.category,
+        scope: srv.scope,
+        description: srv.description,
+      },
+      create: srv,
+    });
+  }
+
+  console.log(
+    `Seed completado: ${PERMISSION_DEFINITIONS.length} permisos, ${ROLE_DEFINITIONS.length} roles, categorías, plantillas y configuración Suma Kaugsai ("Vivir Bonito").`,
+  );
+}
+
+main()
+  .catch((error) => {
+    console.error('Error ejecutando seed:', error);
+    process.exit(1);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });
