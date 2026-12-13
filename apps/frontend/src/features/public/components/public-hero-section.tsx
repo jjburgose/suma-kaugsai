@@ -17,6 +17,12 @@ export function PublicHeroSection() {
     'Un espacio sereno para el encuentro respetuoso con los saberes tradicionales, el acompañamiento espiritual guiado por Taitas, el cuidado responsable de cada participante y la preservación cultural a través de artesanías y conocimiento.';
   const locationLabel = overview?.locationLabel ?? 'Putumayo y Amazonía · Colombia';
   const logoUrl = resolveMediaUrl(overview?.logoUrl) ?? '/images/logo-icon.jpg';
+  const modules = overview?.modulesVisibility ?? {
+    ceremonies: true,
+    cabins: true,
+    taitas: true,
+    store: true,
+  };
 
   return (
     <section id="proposito" className="mx-auto max-w-6xl px-6 pb-10 pt-4 lg:pb-14 lg:pt-5">
@@ -32,15 +38,46 @@ export function PublicHeroSection() {
             {siteDescription}
           </p>
           <div className="flex flex-wrap items-center gap-3 pt-1">
-            <Button asChild size="lg">
-              <Link href="/ceremonias" className="gap-2">
-                Explorar ceremonias
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="lg">
-              <Link href="/tienda">Visitar tienda artesanal</Link>
-            </Button>
+            {modules.ceremonies && (
+              <Button asChild size="lg">
+                <Link href="/ceremonias" className="gap-2">
+                  Explorar ceremonias
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+              </Button>
+            )}
+            {modules.store && (
+              <Button asChild variant={modules.ceremonies ? 'outline' : 'default'} size="lg">
+                <Link href="/tienda" className="gap-2">
+                  Visitar tienda artesanal
+                  {!modules.ceremonies && <ArrowRight className="h-4 w-4" />}
+                </Link>
+              </Button>
+            )}
+            {!modules.ceremonies && !modules.store && modules.cabins && (
+              <Button asChild size="lg">
+                <Link href="/cabanas" className="gap-2">
+                  Explorar cabañas
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+              </Button>
+            )}
+            {!modules.ceremonies && !modules.store && !modules.cabins && modules.taitas && (
+              <Button asChild size="lg">
+                <Link href="/taitas" className="gap-2">
+                  Conocer a los Taitas
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+              </Button>
+            )}
+            {!modules.ceremonies && !modules.store && !modules.cabins && !modules.taitas && (
+              <Button asChild size="lg">
+                <Link href="/contacto" className="gap-2">
+                  Contactar a la Maloca
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+              </Button>
+            )}
           </div>
           <p className="text-xs leading-relaxed text-brand-ink/65">
             Aviso importante: los encuentros y ceremonias tradicionales son espacios espirituales y

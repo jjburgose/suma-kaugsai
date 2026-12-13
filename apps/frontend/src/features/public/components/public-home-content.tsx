@@ -1,6 +1,9 @@
 'use client';
 
-import type { HomepageVisibilityConfig } from '@suma-kaugsai/shared-types';
+import {
+  DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE,
+  type HomepageVisibilityConfig,
+} from '@suma-kaugsai/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowRight,
@@ -19,23 +22,31 @@ import {
   Users,
 } from 'lucide-react';
 import Link from 'next/link';
+import { useRef } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { PublicPagination, usePublicPageState } from '@/components/ui/public-pagination';
 import { ceremoniesApi } from '@/features/ceremonies/services/ceremonies-api';
 import { resolveCeremonyImageUrl } from '@/features/ceremonies/utils/ceremony-media';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
 import { PublicCommunitySections } from '@/features/public/components/public-community-sections';
 import { PublicHeroSection } from '@/features/public/components/public-hero-section';
+import { usePublicOverview } from '@/features/public/hooks/use-public-overview';
 import { reviewsApi } from '@/features/reviews/services/reviews-api';
 import { resolveMediaUrl } from '@/lib/media';
 
 const FALLBACK_CONFIG: HomepageVisibilityConfig = {
   visibilityMode: 'all',
+  showNavCeremonies: true,
+  showNavCabins: true,
+  showNavTaitas: true,
+  showNavStore: true,
   showHero: true,
   showPillars: true,
   showCeremonies: true,
   ceremoniesLimit: 6,
+  showTaitas: true,
   showTopProducts: true,
   topProductsLimit: 8,
   productsSortMode: 'most_sold',
@@ -52,9 +63,14 @@ function isSectionVisible(
   config: HomepageVisibilityConfig,
   flag: keyof Pick<
     HomepageVisibilityConfig,
+    | 'showNavCeremonies'
+    | 'showNavCabins'
+    | 'showNavTaitas'
+    | 'showNavStore'
     | 'showHero'
     | 'showPillars'
     | 'showCeremonies'
+    | 'showTaitas'
     | 'showTopProducts'
     | 'showTopCabins'
     | 'showFeaturedStores'
@@ -67,11 +83,16 @@ function isSectionVisible(
 }
 
 export function PublicHomeContent() {
-  const ceremoniesQuery = useQuery({
-    queryKey: ['public', 'home', 'ceremonies'],
-    queryFn: () => ceremoniesApi.listPublicCeremonies(),
-    staleTime: 60_000,
-  });
+  const productsSectionRef = useRef<HTMLElement>(null);
+  const cabinsSectionRef = useRef<HTMLElement>(null);
+  const ceremoniesSectionRef = useRef<HTMLElement>(null);
+  const taitasSectionRef = useRef<HTMLElement>(null);
+  const storesSectionRef = useRef<HTMLElement>(null);
+
+  const overviewQuery = usePublicOverview();
+  const homePageSize =
+    overviewQuery.data?.pagination?.homePageSize ?? DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE;
+
   const showcaseQuery = useQuery({
     queryKey: ['public', 'home-showcase'],
     queryFn: () => reviewsApi.getPublicHomeShowcase(),
@@ -79,18 +100,49 @@ export function PublicHomeContent() {
   });
 
   const config = showcaseQuery.data?.config ?? FALLBACK_CONFIG;
-  const topProducts = showcaseQuery.data?.topProducts ?? [];
-  const topCabins = showcaseQuery.data?.topCabins ?? [];
-  const featuredStores = showcaseQuery.data?.featuredStores ?? [];
-  const ceremonies = (ceremoniesQuery.data ?? []).slice(0, config.ceremoniesLimit);
+
+  const showNavCeremonies = isSectionVisible(config, 'showNavCeremonies');
+  const showNavCabins = isSectionVisible(config, 'showNavCabins');
+  const showNavTaitas = isSectionVisible(config, 'showNavTaitas');
+  const showNavStore = isSectionVisible(config, 'showNavStore');
 
   const showHero = isSectionVisible(config, 'showHero');
   const showPillars = isSectionVisible(config, 'showPillars');
   const showTopProducts =
-    isSectionVisible(config, 'showTopProducts') && config.storeVisibilityMode !== 'hidden';
-  const showTopCabins = isSectionVisible(config, 'showTopCabins');
-  const showCeremonies = isSectionVisible(config, 'showCeremonies');
+    showNavStore &&
+    isSectionVisible(config, 'showTopProducts') &&
+    config.storeVisibilityMode !== 'hidden';
+  const showTopCabins = showNavCabins && isSectionVisible(config, 'showTopCabins');
+  const showCeremonies = showNavCeremonies && isSectionVisible(config, 'showCeremonies');
+  const showTaitas = showNavTaitas && isSectionVisible(config, 'showTaitas');
+
+  const ceremoniesQuery = useQuery({
+    queryKey: ['public', 'home', 'ceremonies'],
+    queryFn: () => ceremoniesApi.listPublicCeremonies(),
+    enabled: showCeremonies,
+    staleTime: 60_000,
+  });
+  const taitasQuery = useQuery({
+    queryKey: ['public', 'home', 'taitas'],
+    queryFn: () => ceremoniesApi.listPublicTaitas(),
+    enabled: showTaitas,
+    staleTime: 60_000,
+  });
+
+  const topProducts = showcaseQuery.data?.topProducts ?? [];
+  const topCabins = showcaseQuery.data?.topCabins ?? [];
+  const featuredStores = showcaseQuery.data?.featuredStores ?? [];
+  const ceremonies = (ceremoniesQuery.data ?? []).slice(0, config.ceremoniesLimit);
+  const taitas = taitasQuery.data ?? [];
+
+  const productsPagination = usePublicPageState(topProducts, homePageSize);
+  const cabinsPagination = usePublicPageState(topCabins, homePageSize);
+  const ceremoniesPagination = usePublicPageState(ceremonies, homePageSize);
+  const taitasPagination = usePublicPageState(taitas, homePageSize);
+  const storesPagination = usePublicPageState(featuredStores, homePageSize);
+
   const showFeaturedStores =
+    showNavStore &&
     isSectionVisible(config, 'showFeaturedStores') &&
     config.storeVisibilityMode !== 'hidden' &&
     featuredStores.length > 0;
@@ -129,27 +181,31 @@ export function PublicHomeContent() {
             </div>
 
             <div className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-4">
-              <Card>
-                <CardHeader>
-                  <Calendar className="mb-2 h-6 w-6 text-brand-moss" />
-                  <CardTitle className="text-xl">Ceremonias y Calendario</CardTitle>
-                </CardHeader>
-                <CardContent className="text-sm leading-relaxed text-brand-ink/75">
-                  Reservas organizadas por cupo real, lista de espera transparente y preparación
-                  previa guiada para cada encuentro.
-                </CardContent>
-              </Card>
+              {showNavCeremonies && (
+                <Card>
+                  <CardHeader>
+                    <Calendar className="mb-2 h-6 w-6 text-brand-moss" />
+                    <CardTitle className="text-xl">Ceremonias y Calendario</CardTitle>
+                  </CardHeader>
+                  <CardContent className="text-sm leading-relaxed text-brand-ink/75">
+                    Reservas organizadas por cupo real, lista de espera transparente y preparación
+                    previa guiada para cada encuentro.
+                  </CardContent>
+                </Card>
+              )}
 
-              <Card>
-                <CardHeader>
-                  <HeartHandshake className="mb-2 h-6 w-6 text-brand-earth" />
-                  <CardTitle className="text-xl">Taitas y Sabedores</CardTitle>
-                </CardHeader>
-                <CardContent className="text-sm leading-relaxed text-brand-ink/75">
-                  Espacio respetuoso del linaje y trayectoria de cada Taita, con agenda privada y
-                  acompañamiento personalizado.
-                </CardContent>
-              </Card>
+              {showNavTaitas && (
+                <Card>
+                  <CardHeader>
+                    <HeartHandshake className="mb-2 h-6 w-6 text-brand-earth" />
+                    <CardTitle className="text-xl">Taitas y Sabedores</CardTitle>
+                  </CardHeader>
+                  <CardContent className="text-sm leading-relaxed text-brand-ink/75">
+                    Espacio respetuoso del linaje y trayectoria de cada Taita, con agenda privada y
+                    acompañamiento personalizado.
+                  </CardContent>
+                </Card>
+              )}
 
               <Card>
                 <CardHeader>
@@ -162,16 +218,27 @@ export function PublicHomeContent() {
                 </CardContent>
               </Card>
 
-              <Card id="tienda">
-                <CardHeader>
-                  <Store className="mb-2 h-6 w-6 text-brand-ochre" />
-                  <CardTitle className="text-xl">Tienda Artesanal y Cabañas</CardTitle>
-                </CardHeader>
-                <CardContent className="text-sm leading-relaxed text-brand-ink/75">
-                  Artesanías de tiendas artesanales aprobadas y alojamientos rurales con pagos
-                  verificados y calificaciones reales.
-                </CardContent>
-              </Card>
+              {(showNavStore || showNavCabins) && (
+                <Card id="tienda">
+                  <CardHeader>
+                    <Store className="mb-2 h-6 w-6 text-brand-ochre" />
+                    <CardTitle className="text-xl">
+                      {showNavStore && showNavCabins
+                        ? 'Tienda Artesanal y Cabañas'
+                        : showNavStore
+                          ? 'Tienda Artesanal'
+                          : 'Alquiler de Cabañas'}
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="text-sm leading-relaxed text-brand-ink/75">
+                    {showNavStore && showNavCabins
+                      ? 'Artesanías de tiendas artesanales aprobadas y alojamientos rurales con pagos verificados y calificaciones reales.'
+                      : showNavStore
+                        ? 'Artesanías de tiendas artesanales aprobadas con pagos verificados y calificaciones reales.'
+                        : 'Alojamientos rurales y refugios naturales administrados por anfitriones verificados.'}
+                  </CardContent>
+                </Card>
+              )}
             </div>
           </div>
         </section>
@@ -179,7 +246,7 @@ export function PublicHomeContent() {
 
       {/* 1. Productos Más Vendidos */}
       {showTopProducts && topProducts.length > 0 && (
-        <section className="mx-auto max-w-6xl px-6 py-14">
+        <section ref={productsSectionRef} className="mx-auto max-w-6xl px-6 py-14">
           <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
             <div>
               <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-brand-earth">
@@ -198,8 +265,9 @@ export function PublicHomeContent() {
             </Link>
           </div>
 
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {topProducts.map((p, index) => {
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {productsPagination.paginatedItems.map((p, index) => {
+              const globalRank = productsPagination.startIndex + index;
               const primaryImg = p.images.find((i) => i.isPrimary) ?? p.images[0];
               const imgUrl = resolveMediaUrl(primaryImg?.url);
               const hasPromo = p.promoPrice !== null && p.promoPrice < p.price;
@@ -220,9 +288,9 @@ export function PublicHomeContent() {
                           <Package className="h-10 w-10" />
                         </div>
                       )}
-                      {config.productsSortMode === 'most_sold' && index < 3 && (
+                      {config.productsSortMode === 'most_sold' && globalRank < 3 && (
                         <span className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-brand-forest/90 px-2.5 py-0.5 text-[11px] font-semibold text-brand-cream shadow">
-                          <Award className="h-3 w-3 text-brand-gold" />#{index + 1} Top
+                          <Award className="h-3 w-3 text-brand-gold" />#{globalRank + 1} Top
                         </span>
                       )}
                       {p.unitsSold > 0 && (
@@ -274,12 +342,25 @@ export function PublicHomeContent() {
               );
             })}
           </div>
+          <PublicPagination
+            compact
+            page={productsPagination.page}
+            totalPages={productsPagination.totalPages}
+            totalItems={productsPagination.totalItems}
+            pageSize={productsPagination.pageSize}
+            onPageChange={productsPagination.setPage}
+            itemLabel="productos"
+            scrollTargetRef={productsSectionRef}
+          />
         </section>
       )}
 
       {/* 2. Cabañas Más Alquiladas */}
       {showTopCabins && topCabins.length > 0 && (
-        <section className="border-t border-brand-forest/10 bg-brand-sand/25 py-14">
+        <section
+          ref={cabinsSectionRef}
+          className="border-t border-brand-forest/10 bg-brand-sand/25 py-14"
+        >
           <div className="mx-auto max-w-6xl px-6">
             <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
               <div>
@@ -300,7 +381,8 @@ export function PublicHomeContent() {
             </div>
 
             <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-              {topCabins.map((c, index) => {
+              {cabinsPagination.paginatedItems.map((c, index) => {
+                const globalRank = cabinsPagination.startIndex + index;
                 const imgUrl = resolveMediaUrl(c.coverImageUrl);
                 return (
                   <Link key={c.id} href={`/cabanas/${c.slug}`} className="group block">
@@ -318,9 +400,9 @@ export function PublicHomeContent() {
                             <BedDouble className="h-12 w-12" />
                           </div>
                         )}
-                        {config.cabinsSortMode === 'most_booked' && index < 3 && (
+                        {config.cabinsSortMode === 'most_booked' && globalRank < 3 && (
                           <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-brand-forest/90 px-2.5 py-0.5 text-[11px] font-semibold text-brand-cream shadow">
-                            <Award className="h-3 w-3 text-brand-gold" />#{index + 1} Más alquilada
+                            <Award className="h-3 w-3 text-brand-gold" />#{globalRank + 1} Más alquilada
                           </span>
                         )}
                         {c.bookingsCount > 0 && (
@@ -374,13 +456,23 @@ export function PublicHomeContent() {
                 );
               })}
             </div>
+            <PublicPagination
+              compact
+              page={cabinsPagination.page}
+              totalPages={cabinsPagination.totalPages}
+              totalItems={cabinsPagination.totalItems}
+              pageSize={cabinsPagination.pageSize}
+              onPageChange={cabinsPagination.setPage}
+              itemLabel="cabañas"
+              scrollTargetRef={cabinsSectionRef}
+            />
           </div>
         </section>
       )}
 
       {/* 3. Próximas Ceremonias */}
       {showCeremonies && ceremonies.length > 0 && (
-        <section className="mx-auto max-w-6xl px-6 py-14">
+        <section ref={ceremoniesSectionRef} className="mx-auto max-w-6xl px-6 py-14">
           <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-earth">
@@ -397,8 +489,8 @@ export function PublicHomeContent() {
               Ver todas <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
-          <div className="grid gap-5 md:grid-cols-3">
-            {ceremonies.map((c) => {
+          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+            {ceremoniesPagination.paginatedItems.map((c) => {
               const imgUrl = resolveCeremonyImageUrl(c);
               return (
                 <Link key={c.id} href={`/ceremonias/${c.slug}`} className="group block">
@@ -462,12 +554,109 @@ export function PublicHomeContent() {
               );
             })}
           </div>
+          <PublicPagination
+            compact
+            page={ceremoniesPagination.page}
+            totalPages={ceremoniesPagination.totalPages}
+            totalItems={ceremoniesPagination.totalItems}
+            pageSize={ceremoniesPagination.pageSize}
+            onPageChange={ceremoniesPagination.setPage}
+            itemLabel="ceremonias"
+            scrollTargetRef={ceremoniesSectionRef}
+          />
+        </section>
+      )}
+
+      {/* 3.5. Nuestros Taitas */}
+      {showTaitas && taitas.length > 0 && (
+        <section
+          ref={taitasSectionRef}
+          className="border-t border-brand-forest/10 bg-brand-sand/25 py-14"
+        >
+          <div className="mx-auto max-w-6xl px-6">
+            <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-brand-earth">
+                  <HeartHandshake className="h-3.5 w-3.5" />
+                  Sabedores y Guías
+                </p>
+                <h2 className="font-serif text-3xl font-semibold text-brand-forest">
+                  Nuestros Taitas
+                </h2>
+              </div>
+              <Link
+                href="/taitas"
+                className="inline-flex items-center gap-1 text-sm font-medium text-brand-forest hover:underline"
+              >
+                Ver todos los Taitas <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+
+            <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+              {taitasPagination.paginatedItems.map((taita) => {
+                const photo = resolveMediaUrl(taita.photoUrl);
+                return (
+                  <Card key={taita.id} className="flex h-full flex-col">
+                    <CardHeader className="pb-3">
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-forest text-brand-cream ring-2 ring-brand-forest/15">
+                          {photo ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={photo}
+                              alt={taita.publicName}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <HeartHandshake className="h-6 w-6" />
+                          )}
+                        </span>
+                        <div className="min-w-0">
+                          <CardTitle className="truncate text-xl">{taita.publicName}</CardTitle>
+                          {taita.lineage && (
+                            <Badge variant="earth" className="mt-1">
+                              Linaje: {taita.lineage}
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
+                    </CardHeader>
+                    <CardContent className="flex-1 text-xs leading-relaxed text-brand-ink/75">
+                      {taita.authorizedBio ? (
+                        <p className="line-clamp-3">{taita.authorizedBio}</p>
+                      ) : taita.trajectory ? (
+                        <p className="line-clamp-3">{taita.trajectory}</p>
+                      ) : (
+                        <p className="italic text-brand-ink/55">
+                          Perfil autorizado por la Maloca Suma Kaugsai.
+                        </p>
+                      )}
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+
+            <PublicPagination
+              compact
+              page={taitasPagination.page}
+              totalPages={taitasPagination.totalPages}
+              totalItems={taitasPagination.totalItems}
+              pageSize={taitasPagination.pageSize}
+              onPageChange={taitasPagination.setPage}
+              itemLabel="taitas"
+              scrollTargetRef={taitasSectionRef}
+            />
+          </div>
         </section>
       )}
 
       {/* 4. Tiendas Artesanales Destacadas (solo con marca pública autorizada) */}
       {showFeaturedStores && (
-        <section className="border-t border-brand-forest/10 bg-white py-14">
+        <section
+          ref={storesSectionRef}
+          className="border-t border-brand-forest/10 bg-white py-14"
+        >
           <div className="mx-auto max-w-6xl px-6">
             <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
               <div>
@@ -487,7 +676,7 @@ export function PublicHomeContent() {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {featuredStores.map((st) => {
+              {storesPagination.paginatedItems.map((st) => {
                 const logo = resolveMediaUrl(st.logoUrl);
                 return (
                   <Link key={st.id} href={`/tiendas/${st.slug}`} className="group block">
@@ -533,6 +722,16 @@ export function PublicHomeContent() {
                 );
               })}
             </div>
+            <PublicPagination
+              compact
+              page={storesPagination.page}
+              totalPages={storesPagination.totalPages}
+              totalItems={storesPagination.totalItems}
+              pageSize={storesPagination.pageSize}
+              onPageChange={storesPagination.setPage}
+              itemLabel="tiendas artesanales"
+              scrollTargetRef={storesSectionRef}
+            />
           </div>
         </section>
       )}

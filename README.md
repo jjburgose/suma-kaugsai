@@ -29,7 +29,7 @@ Plataforma web y móvil integral para la Maloca de sanación ancestral **Suma Ka
 - **Marketplace Fase 6 — Vitrinas Públicas Condicionadas, Onboarding del Aliado y Validación Integral:**
   - Vitrinas públicas condicionadas por servicio (`/tiendas`, `/tiendas/[slug]` y `/cabanas/anfitriones/[slug]`) visibles únicamente para entidades aprobadas con marca pública habilitada, respetando estrictamente la privacidad de contactos, direcciones y redes.
   - **Checklist de Activación** con barra de progreso y tarjeta **Mi Plan y Tarifas** en `/admin` para aliados (`STORE_ADMIN` / `CABIN_ADMIN`).
-  - Pruebas de seguridad, aislamiento ABAC, privacidad de vitrinas y exactitud financiera (**7/7 suites unitarias, 33/33 pruebas aprobadas**).
+  - Pruebas de seguridad, aislamiento ABAC, privacidad de vitrinas y exactitud financiera (**8/8 suites unitarias, 36/36 pruebas aprobadas**).
 - **Mejoras Transversales de UX, Operación y Privacidad:**
   - Selects con buscador (`SearchableSelect`), paginación y exportación nativa a Excel `.xlsx` configurable por permiso (`tables:export_excel`) y por capacidad de tienda/entidad en todas las tablas administrativas.
   - **Mi Cuenta (`/mi-cuenta`)** reorganizado con menú vertical interno (*Resumen, Reservas y Tamizaje, Alquiler de Cabañas, Pedidos, Notificaciones, Datos y Preferencias, Vender o Alquilar*), modal de **Detalle de Pedido** (`GET /orders/:id` disponible también en `/admin/pedidos`) y accesos directos a paneles especiales según permisos.
@@ -43,11 +43,16 @@ Plataforma web y móvil integral para la Maloca de sanación ancestral **Suma Ka
     - Pestaña **4. Permisos y Servicios** dentro del modal de Crear/Editar tienda (`/admin/tiendas`) heredando tarifas y servicios mensuales de la configuración global con cálculo en vivo de mensualidad adicional.
     - Pestaña *Fotografías* al final del modal de Cabañas (`/admin/cabanas`), encabezado limpio sin franja diagonal (`woven-divider`) en todo el sitio.
     - Enmascaramiento estricto de marca en compras personales (`scope=mine` en pedidos) y en cabañas públicas cuando `showBrandPublicly=false`.
+  - **Paginación global del sitio público y visibilidad por servicio:**
+    - Pestaña **Paginación** en `/admin/configuracion` (`pagination.*`, predeterminado **6 elementos por página**, rango 1–48) con valor global y ajuste opcional por sección aplicado a **Página Principal** (`/`), **Ceremonias** (`/ceremonias`), **Cabañas** (`/cabanas`), **Taitas** (`/taitas`), **Tienda Artesanal** (`/tienda`, paginación real del lado servidor) y **Tiendas Artesanales** (`/tiendas`).
+    - Controles de visibilidad por servicio en `/admin/configuracion` → **Página Principal** (*Modo Personalizado*) para mostrar u ocultar **Ceremonias**, **Cabañas**, **Taitas** y **Tienda Artesanal** de forma sincronizada en la barra de navegación, menú móvil, botones del Hero, botón flotante del carrito, pilares/bloques de portada (incluyendo el nuevo bloque paginado **Nuestros Taitas**) y pie de página.
   - Menú superior con íconos y terminología unificada como **Tienda Artesanal** / **Tiendas Artesanales**.
   - Script de datos de prueba `pnpm db:seed:demo` (6 elementos de prueba por servicio).
 
 ### Estado de Producción
-- **Servidor activo:** Ubuntu Server 26.04 LTS (`185.240.88.10`, `/var/www/suma-kaugsai`) con **Apache2 + PM2 (`pm2-deploy`) + MariaDB**, actualizado y verificado en producción (**7 migraciones aplicadas**, 43 rutas Next.js standalone y `/api/health` respondiendo `200 OK`). Ver detalle de despliegue y checklist de cierre en [`docs/MANUAL-DESPLIEGUE-UBUNTU-26.04.md`](./docs/MANUAL-DESPLIEGUE-UBUNTU-26.04.md).
+- **Dominio oficial HTTPS:** `https://sumakaugsai.nexuscloud.com.co` (`200 OK`, certificado Let's Encrypt válido hasta **2027-03-13**) · API Health: `https://sumakaugsai.nexuscloud.com.co/api/health`.
+- **Servidor activo:** Ubuntu Server 26.04.1 LTS (`185.240.88.10`, IP interna `192.168.101.2`, `/var/www/suma-kaugsai`) con **Apache2 (`:443`) + PM2 (`pm2-deploy`) + MariaDB**, actualizado y verificado en producción (**7 migraciones aplicadas**, 121 permisos, 7 roles, 43 rutas Next.js standalone, `COOKIE_SECURE=true` y `CORS_ORIGINS` en HTTPS).
+- **Conexión SSH y guía de despliegue:** Ver datos de conexión para futuros despliegues y lista de cierre en [`docs/MANUAL-DESPLIEGUE-UBUNTU-26.04.md`](./docs/MANUAL-DESPLIEGUE-UBUNTU-26.04.md).
 
 ## Instalación y Ejecución Local (Desarrollo)
 

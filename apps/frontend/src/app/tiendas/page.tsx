@@ -1,19 +1,27 @@
 'use client';
 
+import { DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE } from '@suma-kaugsai/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Loader2, MapPin, Package, Search, Store } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { PublicPagination, usePublicPageState } from '@/components/ui/public-pagination';
+import { usePublicOverview } from '@/features/public/hooks/use-public-overview';
 import { storesApi } from '@/features/stores/services/stores-api';
 import { resolveMediaUrl } from '@/lib/media';
 
 export default function PublicStoresDirectoryPage() {
+  const listRef = useRef<HTMLDivElement>(null);
+  const overview = usePublicOverview().data;
+  const storePageSize =
+    overview?.pagination?.storePageSize ?? DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE;
+
   const [search, setSearch] = useState('');
   const [city, setCity] = useState('');
 
@@ -23,6 +31,12 @@ export default function PublicStoresDirectoryPage() {
   });
 
   const stores = storesQuery.data ?? [];
+  const pagination = usePublicPageState(stores, storePageSize);
+
+  useEffect(() => {
+    pagination.setPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, city, storePageSize]);
 
   return (
     <div className="flex min-h-screen flex-col bg-brand-cream">
@@ -72,7 +86,7 @@ export default function PublicStoresDirectoryPage() {
         </Card>
 
         {/* Resultados */}
-        <div className="mt-8">
+        <div ref={listRef} className="mt-8">
           {storesQuery.isLoading ? (
             <div className="flex items-center gap-2 py-12 text-sm text-brand-forest">
               <Loader2 className="h-5 w-5 animate-spin" />
@@ -95,8 +109,9 @@ export default function PublicStoresDirectoryPage() {
               </CardContent>
             </Card>
           ) : (
-            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-              {stores.map((st) => {
+            <>
+              <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+                {pagination.paginatedItems.map((st) => {
                 const cover = resolveMediaUrl(st.coverImageUrl);
                 const logo = resolveMediaUrl(st.logoUrl);
                 return (
@@ -175,7 +190,17 @@ export default function PublicStoresDirectoryPage() {
                   </Link>
                 );
               })}
-            </div>
+              </div>
+              <PublicPagination
+                page={pagination.page}
+                totalPages={pagination.totalPages}
+                totalItems={pagination.totalItems}
+                pageSize={pagination.pageSize}
+                onPageChange={pagination.setPage}
+                itemLabel="tiendas artesanales"
+                scrollTargetRef={listRef}
+              />
+            </>
           )}
         </div>
       </main>

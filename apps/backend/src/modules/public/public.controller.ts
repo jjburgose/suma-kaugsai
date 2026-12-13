@@ -1,11 +1,13 @@
 import { Body, Controller, Get, Post } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CeremonyStatus, ProductStatus } from '@prisma/client';
-import type {
-  AddonScope,
-  ContactMessageItem,
-  PublicOverview,
-  PublicRegistrationCommercialInfo,
+import {
+  DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE,
+  type AddonScope,
+  type ContactMessageItem,
+  type PublicModulesVisibility,
+  type PublicOverview,
+  type PublicRegistrationCommercialInfo,
 } from '@suma-kaugsai/shared-types';
 import {
   createContactMessageSchema,
@@ -60,6 +62,41 @@ export class PublicController {
         ? (map[key] as string)
         : null;
 
+    const readPageSize = (key: string, fallback: number): number => {
+      const val = map[key];
+      const parsed = typeof val === 'number' ? val : typeof val === 'string' ? Number(val) : NaN;
+      if (!Number.isFinite(parsed) || parsed < 1) return fallback;
+      return Math.max(1, Math.min(48, Math.round(parsed)));
+    };
+
+    const defaultPageSize = readPageSize(
+      'pagination.default_page_size',
+      DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE,
+    );
+
+    const readBool = (key: string, fallback = true): boolean => {
+      const val = map[key];
+      if (typeof val === 'boolean') return val;
+      if (typeof val === 'string') {
+        if (val.toLowerCase() === 'true') return true;
+        if (val.toLowerCase() === 'false') return false;
+      }
+      return fallback;
+    };
+
+    const visibilityMode = map['home.visibility_mode'] === 'custom' ? 'custom' : 'all';
+    const modulesVisibility: PublicModulesVisibility =
+      visibilityMode === 'all'
+        ? { ceremonies: true, cabins: true, taitas: true, store: true }
+        : {
+            ceremonies: readBool('home.show_nav_ceremonies', true),
+            cabins: readBool('home.show_nav_cabins', true),
+            taitas: readBool('home.show_nav_taitas', true),
+            store:
+              readBool('home.show_nav_store', true) &&
+              map['home.store_visibility_mode'] !== 'hidden',
+          };
+
     return {
       siteName: readStr('site.name') ?? 'Suma Kaugsai',
       siteMotto: readStr('site.motto') ?? 'Vivir Bonito',
@@ -82,6 +119,15 @@ export class PublicController {
       socialInstagram: readStr('social.instagram'),
       socialFacebook: readStr('social.facebook'),
       socialYoutube: readStr('social.youtube'),
+      pagination: {
+        defaultPageSize,
+        homePageSize: readPageSize('pagination.home_page_size', defaultPageSize),
+        ceremoniesPageSize: readPageSize('pagination.ceremonies_page_size', defaultPageSize),
+        cabinsPageSize: readPageSize('pagination.cabins_page_size', defaultPageSize),
+        taitasPageSize: readPageSize('pagination.taitas_page_size', defaultPageSize),
+        storePageSize: readPageSize('pagination.store_page_size', defaultPageSize),
+      },
+      modulesVisibility,
       stats: {
         publishedCeremonies,
         activeTaitas,

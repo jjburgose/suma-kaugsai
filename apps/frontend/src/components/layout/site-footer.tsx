@@ -13,6 +13,12 @@ export function SiteFooter() {
     overview?.siteDescription ??
     'Maloca de sanación ancestral dedicada a la transmisión respetuosa de saberes tradicionales, acompañamiento espiritual y cultura viva.';
   const logoUrl = resolveMediaUrl(overview?.logoUrl) ?? '/images/logo-icon.jpg';
+  const modules = overview?.modulesVisibility ?? {
+    ceremonies: true,
+    cabins: true,
+    taitas: true,
+    store: true,
+  };
 
   const socials = [
     { label: 'Instagram', url: overview?.socialInstagram },
@@ -73,26 +79,34 @@ export function SiteFooter() {
                   Acerca de nosotros
                 </Link>
               </li>
-              <li>
-                <Link href="/ceremonias" className="hover:text-white">
-                  Calendario de ceremonias
-                </Link>
-              </li>
-              <li>
-                <Link href="/cabanas" className="hover:text-white">
-                  Alquiler de cabañas
-                </Link>
-              </li>
-              <li>
-                <Link href="/taitas" className="hover:text-white">
-                  Nuestros Taitas
-                </Link>
-              </li>
-              <li>
-                <Link href="/tienda" className="hover:text-white">
-                  Tienda artesanal
-                </Link>
-              </li>
+              {modules.ceremonies && (
+                <li>
+                  <Link href="/ceremonias" className="hover:text-white">
+                    Calendario de ceremonias
+                  </Link>
+                </li>
+              )}
+              {modules.cabins && (
+                <li>
+                  <Link href="/cabanas" className="hover:text-white">
+                    Alquiler de cabañas
+                  </Link>
+                </li>
+              )}
+              {modules.taitas && (
+                <li>
+                  <Link href="/taitas" className="hover:text-white">
+                    Nuestros Taitas
+                  </Link>
+                </li>
+              )}
+              {modules.store && (
+                <li>
+                  <Link href="/tienda" className="hover:text-white">
+                    Tienda artesanal
+                  </Link>
+                </li>
+              )}
               <li>
                 <Link href="/contacto" className="hover:text-white">
                   Contacto y orientación

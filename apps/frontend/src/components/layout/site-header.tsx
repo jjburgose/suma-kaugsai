@@ -26,13 +26,13 @@ import { resolveMediaUrl } from '@/lib/media';
 import { cn } from '@/lib/utils';
 
 const PUBLIC_NAV_LINKS = [
-  { label: 'Inicio', href: '/', exact: true, icon: Home },
-  { label: 'Ceremonias', href: '/ceremonias', exact: false, icon: Calendar },
-  { label: 'Cabañas', href: '/cabanas', exact: false, icon: BedDouble },
-  { label: 'Taitas', href: '/taitas', exact: false, icon: HeartHandshake },
-  { label: 'Tienda Artesanal', href: '/tienda', exact: false, icon: Store },
-  { label: 'Contacto', href: '/contacto', exact: false, icon: Mail },
-  { label: 'Acerca de', href: '/acerca-de', exact: false, icon: Info },
+  { label: 'Inicio', href: '/', exact: true, icon: Home, moduleKey: null },
+  { label: 'Ceremonias', href: '/ceremonias', exact: false, icon: Calendar, moduleKey: 'ceremonies' },
+  { label: 'Cabañas', href: '/cabanas', exact: false, icon: BedDouble, moduleKey: 'cabins' },
+  { label: 'Taitas', href: '/taitas', exact: false, icon: HeartHandshake, moduleKey: 'taitas' },
+  { label: 'Tienda Artesanal', href: '/tienda', exact: false, icon: Store, moduleKey: 'store' },
+  { label: 'Contacto', href: '/contacto', exact: false, icon: Mail, moduleKey: null },
+  { label: 'Acerca de', href: '/acerca-de', exact: false, icon: Info, moduleKey: null },
 ] as const;
 
 export function SiteHeader() {
@@ -48,6 +48,10 @@ export function SiteHeader() {
   const siteName = overviewQuery.data?.siteName ?? 'Suma Kaugsai';
   const siteMotto = overviewQuery.data?.siteMotto ?? 'Vivir Bonito';
   const logoUrl = resolveMediaUrl(overviewQuery.data?.logoUrl) ?? '/images/logo-icon.jpg';
+  const modules = overviewQuery.data?.modulesVisibility;
+  const visibleNavLinks = PUBLIC_NAV_LINKS.filter((item) =>
+    item.moduleKey ? (modules ? modules[item.moduleKey] : true) : true,
+  );
 
   function isLinkActive(href: string, exact: boolean): boolean {
     if (exact) return pathname === href;
@@ -88,7 +92,7 @@ export function SiteHeader() {
         </Link>
 
         <nav className="hidden items-center gap-1 text-sm font-medium lg:flex" aria-label="Navegación principal">
-          {PUBLIC_NAV_LINKS.map((item) => {
+          {visibleNavLinks.map((item) => {
             const active = isLinkActive(item.href, item.exact);
             const Icon = item.icon;
             return (
@@ -166,7 +170,7 @@ export function SiteHeader() {
       {mobileOpen && (
         <div className="border-t border-brand-forest/15 bg-brand-cream px-6 py-4 lg:hidden">
           <div className="flex flex-col gap-1.5 text-sm font-medium text-brand-ink">
-            {PUBLIC_NAV_LINKS.map((item) => {
+            {visibleNavLinks.map((item) => {
               const active = isLinkActive(item.href, item.exact);
               const Icon = item.icon;
               return (

@@ -1301,10 +1301,15 @@ export type UpdateMonthlyChargeStatusInput = z.infer<typeof updateMonthlyChargeS
 
 export const updateHomepageConfigSchema = z.object({
   visibilityMode: z.enum(['all', 'custom']),
+  showNavCeremonies: z.boolean().default(true),
+  showNavCabins: z.boolean().default(true),
+  showNavTaitas: z.boolean().default(true),
+  showNavStore: z.boolean().default(true),
   showHero: z.boolean(),
   showPillars: z.boolean(),
   showCeremonies: z.boolean(),
   ceremoniesLimit: z.coerce.number().int().min(1).max(24),
+  showTaitas: z.boolean().default(true),
   showTopProducts: z.boolean(),
   topProductsLimit: z.coerce.number().int().min(1).max(24),
   productsSortMode: z.enum(['most_sold', 'featured', 'recent']),

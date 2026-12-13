@@ -1,22 +1,32 @@
 'use client';
 
+import { DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE } from '@suma-kaugsai/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { HeartHandshake, Loader2 } from 'lucide-react';
+import { useRef } from 'react';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { PublicPagination, usePublicPageState } from '@/components/ui/public-pagination';
 import { ceremoniesApi } from '@/features/ceremonies/services/ceremonies-api';
 import { usePublicOverview } from '@/features/public/hooks/use-public-overview';
 import { resolveMediaUrl } from '@/lib/media';
 
 export default function PublicTaitasPage() {
-  const siteName = usePublicOverview().data?.siteName ?? 'Suma Kaugsai';
+  const listRef = useRef<HTMLDivElement>(null);
+  const overview = usePublicOverview().data;
+  const siteName = overview?.siteName ?? 'Suma Kaugsai';
+  const taitasPageSize =
+    overview?.pagination?.taitasPageSize ?? DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE;
+
   const { data, isLoading, error } = useQuery({
     queryKey: ['public', 'taitas'],
     queryFn: () => ceremoniesApi.listPublicTaitas(),
   });
+
+  const pagination = usePublicPageState(data ?? [], taitasPageSize);
 
   return (
     <div className="flex min-h-screen flex-col bg-brand-cream">
@@ -34,7 +44,7 @@ export default function PublicTaitasPage() {
           </p>
         </div>
 
-        <div className="mt-10">
+        <div ref={listRef} className="mt-10">
           {isLoading ? (
             <div className="flex items-center gap-2 py-12 text-sm text-brand-forest">
               <Loader2 className="h-5 w-5 animate-spin" />
@@ -51,8 +61,9 @@ export default function PublicTaitasPage() {
               </CardContent>
             </Card>
           ) : (
-            <div className="grid gap-6 md:grid-cols-2">
-              {data.map((taita) => (
+            <>
+              <div className="grid gap-6 md:grid-cols-2">
+                {pagination.paginatedItems.map((taita) => (
                 <Card key={taita.id}>
                   <CardHeader>
                     <div className="flex items-center gap-3">
@@ -95,7 +106,17 @@ export default function PublicTaitasPage() {
                   </CardContent>
                 </Card>
               ))}
-            </div>
+              </div>
+              <PublicPagination
+                page={pagination.page}
+                totalPages={pagination.totalPages}
+                totalItems={pagination.totalItems}
+                pageSize={pagination.pageSize}
+                onPageChange={pagination.setPage}
+                itemLabel="taitas"
+                scrollTargetRef={listRef}
+              />
+            </>
           )}
         </div>
       </main>

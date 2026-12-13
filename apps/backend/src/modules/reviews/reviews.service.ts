@@ -64,10 +64,15 @@ export interface ListAdminReviewsQuery {
 
 export const DEFAULT_HOMEPAGE_CONFIG: HomepageVisibilityConfig = {
   visibilityMode: 'all',
+  showNavCeremonies: true,
+  showNavCabins: true,
+  showNavTaitas: true,
+  showNavStore: true,
   showHero: true,
   showPillars: true,
   showCeremonies: true,
   ceremoniesLimit: 6,
+  showTaitas: true,
   showTopProducts: true,
   topProductsLimit: 8,
   productsSortMode: 'most_sold',
@@ -195,6 +200,14 @@ export class ReviewsService {
         ['all', 'custom'],
         DEFAULT_HOMEPAGE_CONFIG.visibilityMode,
       ),
+      showNavCeremonies: readBool(
+        map,
+        'home.show_nav_ceremonies',
+        DEFAULT_HOMEPAGE_CONFIG.showNavCeremonies,
+      ),
+      showNavCabins: readBool(map, 'home.show_nav_cabins', DEFAULT_HOMEPAGE_CONFIG.showNavCabins),
+      showNavTaitas: readBool(map, 'home.show_nav_taitas', DEFAULT_HOMEPAGE_CONFIG.showNavTaitas),
+      showNavStore: readBool(map, 'home.show_nav_store', DEFAULT_HOMEPAGE_CONFIG.showNavStore),
       showHero: readBool(map, 'home.show_hero', DEFAULT_HOMEPAGE_CONFIG.showHero),
       showPillars: readBool(map, 'home.show_pillars', DEFAULT_HOMEPAGE_CONFIG.showPillars),
       showCeremonies: readBool(map, 'home.show_ceremonies', DEFAULT_HOMEPAGE_CONFIG.showCeremonies),
@@ -203,6 +216,7 @@ export class ReviewsService {
         'home.ceremonies_limit',
         DEFAULT_HOMEPAGE_CONFIG.ceremoniesLimit,
       ),
+      showTaitas: readBool(map, 'home.show_taitas', DEFAULT_HOMEPAGE_CONFIG.showTaitas),
       showTopProducts: readBool(
         map,
         'home.show_top_products',
@@ -263,6 +277,26 @@ export class ReviewsService {
         description: 'Modo de visibilidad de la página principal (all | custom)',
       },
       {
+        key: 'home.show_nav_ceremonies',
+        value: input.showNavCeremonies,
+        description: 'Mostrar módulo Ceremonias en la navegación y página principal',
+      },
+      {
+        key: 'home.show_nav_cabins',
+        value: input.showNavCabins,
+        description: 'Mostrar módulo Cabañas en la navegación y página principal',
+      },
+      {
+        key: 'home.show_nav_taitas',
+        value: input.showNavTaitas,
+        description: 'Mostrar módulo Taitas en la navegación y página principal',
+      },
+      {
+        key: 'home.show_nav_store',
+        value: input.showNavStore,
+        description: 'Mostrar módulo Tienda Artesanal en la navegación y página principal',
+      },
+      {
         key: 'home.show_hero',
         value: input.showHero,
         description: 'Mostrar portada principal (Hero) en la página de inicio',
@@ -281,6 +315,11 @@ export class ReviewsService {
         key: 'home.ceremonies_limit',
         value: input.ceremoniesLimit,
         description: 'Número máximo de ceremonias en portada',
+      },
+      {
+        key: 'home.show_taitas',
+        value: input.showTaitas,
+        description: 'Mostrar bloque de Taitas en la página de inicio',
       },
       {
         key: 'home.show_top_products',
@@ -464,11 +503,12 @@ export class ReviewsService {
     const config = await this.getHomepageConfig();
 
     const shouldLoadProducts =
-      (config.visibilityMode === 'all' || config.showTopProducts) &&
+      (config.visibilityMode === 'all' || (config.showNavStore && config.showTopProducts)) &&
       config.storeVisibilityMode !== 'hidden';
-    const shouldLoadCabins = config.visibilityMode === 'all' || config.showTopCabins;
+    const shouldLoadCabins =
+      config.visibilityMode === 'all' || (config.showNavCabins && config.showTopCabins);
     const shouldLoadFeaturedStores =
-      (config.visibilityMode === 'all' || config.showFeaturedStores) &&
+      (config.visibilityMode === 'all' || (config.showNavStore && config.showFeaturedStores)) &&
       config.storeVisibilityMode !== 'hidden';
 
     const [topProducts, topCabins, featuredStores] = await Promise.all([
@@ -803,7 +843,7 @@ export class ReviewsService {
         },
       },
       orderBy: [{ isOfficial: 'desc' }, { createdAt: 'asc' }],
-      take: 6,
+      take: 24,
     });
 
     return stores.map((s) => ({

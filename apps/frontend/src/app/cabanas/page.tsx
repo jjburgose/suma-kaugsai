@@ -2,6 +2,7 @@
 
 import {
   CEREMONY_SERVICE_CATEGORIES,
+  DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE,
   type CeremonyServiceCategory,
 } from '@suma-kaugsai/shared-types';
 import { useQuery } from '@tanstack/react-query';
@@ -19,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
 import { Badge } from '@/components/ui/badge';
@@ -27,6 +28,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PublicPagination, usePublicPageState } from '@/components/ui/public-pagination';
 import { cabinsApi } from '@/features/cabins/services/cabins-api';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
 import {
@@ -38,8 +40,11 @@ import { usePublicOverview } from '@/features/public/hooks/use-public-overview';
 import { resolveMediaUrl } from '@/lib/media';
 
 export default function CabinsMarketplacePage() {
+  const listRef = useRef<HTMLDivElement>(null);
   const overview = usePublicOverview().data;
   const siteName = overview?.siteName ?? 'Suma Kaugsai';
+  const cabinsPageSize =
+    overview?.pagination?.cabinsPageSize ?? DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE;
 
   const [search, setSearch] = useState('');
   const [city, setCity] = useState('');
@@ -66,7 +71,6 @@ export default function CabinsMarketplacePage() {
     ],
     queryFn: () =>
       cabinsApi.searchPublic({
-        limit: 24,
         search: search || undefined,
         city: city || undefined,
         hostName: hostName || undefined,
@@ -80,6 +84,22 @@ export default function CabinsMarketplacePage() {
 
   const cabins = cabinsQuery.data ?? [];
   const total = cabins.length;
+  const pagination = usePublicPageState(cabins, cabinsPageSize);
+
+  useEffect(() => {
+    pagination.setPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    search,
+    city,
+    hostName,
+    minGuests,
+    maxPrice,
+    minRating,
+    serviceCategory,
+    onlyAvailable,
+    cabinsPageSize,
+  ]);
 
   const hasActiveFilters = Boolean(
     search || city || hostName || minGuests || maxPrice || minRating || serviceCategory || onlyAvailable,
@@ -247,7 +267,7 @@ export default function CabinsMarketplacePage() {
         </Card>
 
         {/* Resultados */}
-        <div className="mb-4 flex items-center justify-between text-xs text-brand-ink/70">
+        <div ref={listRef} className="mb-4 flex items-center justify-between text-xs text-brand-ink/70">
           <span>
             {cabinsQuery.isLoading
               ? 'Buscando cabañas...'
@@ -278,8 +298,9 @@ export default function CabinsMarketplacePage() {
             </CardContent>
           </Card>
         ) : (
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {cabins.map((cabin) => {
+          <>
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              {pagination.paginatedItems.map((cabin) => {
               const coverSrc = resolveMediaUrl(cabin.coverImageUrl ?? cabin.galleryUrls[0]);
               return (
                 <Card
@@ -389,7 +410,17 @@ export default function CabinsMarketplacePage() {
                 </Card>
               );
             })}
-          </div>
+            </div>
+            <PublicPagination
+              page={pagination.page}
+              totalPages={pagination.totalPages}
+              totalItems={pagination.totalItems}
+              pageSize={pagination.pageSize}
+              onPageChange={pagination.setPage}
+              itemLabel="cabañas"
+              scrollTargetRef={listRef}
+            />
+          </>
         )}
       </main>
 

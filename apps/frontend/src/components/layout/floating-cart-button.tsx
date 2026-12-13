@@ -13,7 +13,9 @@ export function FloatingCartButton() {
   const status = useAuthStore((s) => s.status);
   const overview = usePublicOverview().data;
 
+  const storeHidden = overview?.modulesVisibility?.store === false;
   const isHiddenRoute =
+    storeHidden ||
     pathname.startsWith('/admin') ||
     pathname.startsWith('/auth') ||
     pathname === '/carrito';

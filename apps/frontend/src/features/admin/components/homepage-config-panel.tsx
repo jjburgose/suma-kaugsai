@@ -2,7 +2,18 @@
 
 import { PERMISSIONS, type HomepageVisibilityConfig } from '@suma-kaugsai/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, EyeOff, LayoutTemplate, Loader2, Save, Sparkles } from 'lucide-react';
+import {
+  BedDouble,
+  Calendar,
+  Eye,
+  EyeOff,
+  HeartHandshake,
+  LayoutTemplate,
+  Loader2,
+  Save,
+  Sparkles,
+  Store,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -17,10 +28,15 @@ import { ApiClientError } from '@/services/api-client';
 
 const DEFAULT_DRAFT: HomepageVisibilityConfig = {
   visibilityMode: 'all',
+  showNavCeremonies: true,
+  showNavCabins: true,
+  showNavTaitas: true,
+  showNavStore: true,
   showHero: true,
   showPillars: true,
   showCeremonies: true,
   ceremoniesLimit: 6,
+  showTaitas: true,
   showTopProducts: true,
   topProductsLimit: 8,
   productsSortMode: 'most_sold',
@@ -64,6 +80,7 @@ export function HomepageConfigPanel() {
       });
       void queryClient.invalidateQueries({ queryKey: ['admin', 'homepage-config'] });
       void queryClient.invalidateQueries({ queryKey: ['public', 'home-showcase'] });
+      void queryClient.invalidateQueries({ queryKey: ['public', 'overview'] });
       void queryClient.invalidateQueries({ queryKey: ['admin', 'settings'] });
     },
     onError: (err) => {
@@ -161,47 +178,122 @@ export function HomepageConfigPanel() {
             </button>
           </div>
 
-          <div className="rounded-2xl border border-brand-forest/15 bg-brand-sand/20 p-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-brand-earth">
-                Secciones visibles {isAllMode ? '(todas activas en modo "Mostrar todo")' : '(modo personalizado)'}
+          <div className="rounded-2xl border border-brand-forest/15 bg-brand-sand/20 p-4 space-y-4">
+            <div>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-brand-earth">
+                  Servicios visibles en menú superior, portada y pie de página{' '}
+                  {isAllMode ? '(todos activos en modo "Mostrar todo")' : '(modo personalizado)'}
+                </p>
+                {isAllMode && (
+                  <span className="text-xs text-brand-ink/60">
+                    Cambia a modo &ldquo;Personalizado&rdquo; para ocultar módulos o secciones.
+                  </span>
+                )}
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {(
+                  [
+                    ['showNavCeremonies', 'Ceremonias', Calendar],
+                    ['showNavCabins', 'Cabañas', BedDouble],
+                    ['showNavTaitas', 'Taitas', HeartHandshake],
+                    ['showNavStore', 'Tienda Artesanal', Store],
+                  ] as const
+                ).map(([field, label, Icon]) => {
+                  const checked = isAllMode ? true : form[field];
+                  return (
+                    <label
+                      key={field}
+                      className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-sm font-medium transition-colors ${
+                        isAllMode
+                          ? 'border-brand-forest/10 bg-white opacity-70'
+                          : checked
+                            ? 'cursor-pointer border-brand-forest/35 bg-white shadow-xs'
+                            : 'cursor-pointer border-brand-forest/10 bg-white/70 text-brand-ink/60 hover:border-brand-forest/30'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 accent-brand-forest"
+                        disabled={!canManage || isAllMode}
+                        checked={checked}
+                        onChange={(e) => {
+                          const next = e.target.checked;
+                          setForm((f) => {
+                            if (field === 'showNavCeremonies') {
+                              return { ...f, showNavCeremonies: next, showCeremonies: next };
+                            }
+                            if (field === 'showNavCabins') {
+                              return { ...f, showNavCabins: next, showTopCabins: next };
+                            }
+                            if (field === 'showNavTaitas') {
+                              return { ...f, showNavTaitas: next, showTaitas: next };
+                            }
+                            return {
+                              ...f,
+                              showNavStore: next,
+                              showTopProducts: next,
+                              showFeaturedStores: next,
+                            };
+                          });
+                        }}
+                      />
+                      <Icon className="h-4 w-4 shrink-0 text-brand-earth" />
+                      <span className="text-brand-forest">{label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+              <p className="mt-2 text-[11px] text-brand-ink/65">
+                Al desmarcar un servicio, se oculta automáticamente de la barra de navegación, los
+                botones de portada, el pie de página y sus bloques en la página principal.
               </p>
-              {isAllMode && (
-                <span className="text-xs text-brand-ink/60">
-                  Cambia a modo &ldquo;Personalizado&rdquo; para ocultar bloques individuales.
-                </span>
-              )}
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {(
-                [
-                  ['showHero', 'Portada Principal (Hero)'],
-                  ['showPillars', 'Pilares de Suma Kaugsai'],
-                  ['showCeremonies', 'Próximas Ceremonias'],
-                  ['showTopProducts', 'Productos Más Vendidos'],
-                  ['showTopCabins', 'Cabañas Más Alquiladas'],
-                  ['showFeaturedStores', 'Tiendas Artesanales Destacadas'],
-                  ['showCommunitySections', 'Testimonios, FAQs y Contacto'],
-                  ['showPartnerCta', 'Convocatoria para Aliados'],
-                ] as const
-              ).map(([field, label]) => (
-                <label
-                  key={field}
-                  className={`flex items-center gap-2.5 rounded-xl border border-brand-forest/10 bg-white px-3 py-2.5 text-sm ${
-                    isAllMode ? 'opacity-70' : 'cursor-pointer hover:border-brand-forest/30'
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 accent-brand-forest"
-                    disabled={!canManage || isAllMode}
-                    checked={isAllMode ? true : form[field]}
-                    onChange={(e) => setForm((f) => ({ ...f, [field]: e.target.checked }))}
-                  />
-                  <span className="text-brand-forest">{label}</span>
-                </label>
-              ))}
+            <div className="border-t border-brand-forest/10 pt-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-brand-earth">
+                  Secciones visibles en la Página Principal{' '}
+                  {isAllMode ? '(todas activas en modo "Mostrar todo")' : '(modo personalizado)'}
+                </p>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {(
+                  [
+                    ['showHero', 'Portada Principal (Hero)', true],
+                    ['showPillars', 'Pilares de Suma Kaugsai', true],
+                    ['showCeremonies', 'Próximas Ceremonias', form.showNavCeremonies],
+                    ['showTaitas', 'Nuestros Taitas', form.showNavTaitas],
+                    ['showTopProducts', 'Productos Más Vendidos', form.showNavStore],
+                    ['showTopCabins', 'Cabañas Más Alquiladas', form.showNavCabins],
+                    ['showFeaturedStores', 'Tiendas Artesanales Destacadas', form.showNavStore],
+                    ['showCommunitySections', 'Testimonios, FAQs y Contacto', true],
+                    ['showPartnerCta', 'Convocatoria para Aliados', true],
+                  ] as const
+                ).map(([field, label, parentEnabled]) => {
+                  const locked = isAllMode || !parentEnabled;
+                  const checked = isAllMode ? true : parentEnabled && form[field];
+                  return (
+                    <label
+                      key={field}
+                      className={`flex items-center gap-2.5 rounded-xl border border-brand-forest/10 bg-white px-3 py-2.5 text-sm ${
+                        locked ? 'opacity-60' : 'cursor-pointer hover:border-brand-forest/30'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 accent-brand-forest"
+                        disabled={!canManage || locked}
+                        checked={checked}
+                        onChange={(e) => setForm((f) => ({ ...f, [field]: e.target.checked }))}
+                      />
+                      <span className="text-brand-forest">{label}</span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </CardContent>
@@ -269,6 +361,10 @@ export function HomepageConfigPanel() {
                   }))
                 }
               />
+              <p className="text-[11px] text-brand-ink/60">
+                Los elementos visibles se paginan automáticamente según la pestaña{' '}
+                <strong>Paginación</strong> (6 por página por defecto).
+              </p>
             </div>
           </CardContent>
         </Card>

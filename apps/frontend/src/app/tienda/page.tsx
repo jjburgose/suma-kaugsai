@@ -1,11 +1,14 @@
 'use client';
 
-import type { ProductItem } from '@suma-kaugsai/shared-types';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE,
+  type ProductItem,
+} from '@suma-kaugsai/shared-types';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Loader2, Package, Search, ShoppingBag } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
 import { Alert } from '@/components/ui/alert';
@@ -13,22 +16,33 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { PublicPagination } from '@/components/ui/public-pagination';
 import { useAuthStore } from '@/features/auth/store/auth-store';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
+import { usePublicOverview } from '@/features/public/hooks/use-public-overview';
 import { storeApi } from '@/features/store/services/store-api';
 import { resolveMediaUrl } from '@/lib/media';
 import { ApiClientError } from '@/services/api-client';
 
 export default function PublicStorePage() {
+  const listRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const queryClient = useQueryClient();
   const status = useAuthStore((s) => s.status);
+  const overview = usePublicOverview().data;
+  const storePageSize =
+    overview?.pagination?.storePageSize ?? DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE;
 
   const [categorySlug, setCategorySlug] = useState('');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null,
   );
+
+  useEffect(() => {
+    setPage(1);
+  }, [categorySlug, search, storePageSize]);
 
   const categoriesQuery = useQuery({
     queryKey: ['public', 'categories'],
@@ -36,15 +50,23 @@ export default function PublicStorePage() {
   });
 
   const productsQuery = useQuery({
-    queryKey: ['public', 'products', { categorySlug, search }],
+    queryKey: ['public', 'products', { categorySlug, search, page, limit: storePageSize }],
     queryFn: () =>
       storeApi.listPublicProducts({
-        page: 1,
-        limit: 24,
+        page,
+        limit: storePageSize,
         categorySlug: categorySlug || undefined,
         search,
       }),
+    placeholderData: keepPreviousData,
   });
+
+  useEffect(() => {
+    const serverTotalPages = productsQuery.data?.pagination.totalPages;
+    if (serverTotalPages && page > serverTotalPages) {
+      setPage(serverTotalPages);
+    }
+  }, [page, productsQuery.data?.pagination.totalPages]);
 
   const addMutation = useMutation({
     mutationFn: (product: ProductItem) => {
@@ -76,6 +98,8 @@ export default function PublicStorePage() {
 
   const categories = categoriesQuery.data ?? [];
   const products = productsQuery.data?.items ?? [];
+  const totalProducts = productsQuery.data?.pagination.total ?? 0;
+  const totalPages = productsQuery.data?.pagination.totalPages ?? 1;
 
   return (
     <div className="flex min-h-screen flex-col bg-brand-cream">
@@ -142,7 +166,7 @@ export default function PublicStorePage() {
           </Alert>
         )}
 
-        <div className="mt-8">
+        <div ref={listRef} className="mt-8">
           {productsQuery.isLoading ? (
             <div className="flex items-center gap-2 py-12 text-sm text-brand-forest">
               <Loader2 className="h-5 w-5 animate-spin" />
@@ -155,8 +179,9 @@ export default function PublicStorePage() {
               </CardContent>
             </Card>
           ) : (
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {products.map((product) => {
+            <>
+              <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                {products.map((product) => {
                 const isOutOfStock = product.totalStock <= 0 || product.status === 'agotado';
                 const coverSrc = resolveMediaUrl(
                   product.images.find((i) => i.isPrimary)?.url ?? product.images[0]?.url,
@@ -241,7 +266,17 @@ export default function PublicStorePage() {
                   </Card>
                 );
               })}
-            </div>
+              </div>
+              <PublicPagination
+                page={page}
+                totalPages={totalPages}
+                totalItems={totalProducts}
+                pageSize={storePageSize}
+                onPageChange={setPage}
+                itemLabel="productos"
+                scrollTargetRef={listRef}
+              />
+            </>
           )}
         </div>
       </main>

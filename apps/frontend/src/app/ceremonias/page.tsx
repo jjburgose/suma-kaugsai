@@ -1,25 +1,35 @@
 'use client';
 
+import { DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE } from '@suma-kaugsai/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Calendar, Clock, Loader2, MapPin, Users } from 'lucide-react';
 import Link from 'next/link';
+import { useRef } from 'react';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { PublicPagination, usePublicPageState } from '@/components/ui/public-pagination';
 import { ceremoniesApi } from '@/features/ceremonies/services/ceremonies-api';
 import { resolveCeremonyImageUrl } from '@/features/ceremonies/utils/ceremony-media';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
 import { usePublicOverview } from '@/features/public/hooks/use-public-overview';
 
 export default function PublicCeremoniesPage() {
-  const siteName = usePublicOverview().data?.siteName ?? 'Suma Kaugsai';
+  const listRef = useRef<HTMLDivElement>(null);
+  const overview = usePublicOverview().data;
+  const siteName = overview?.siteName ?? 'Suma Kaugsai';
+  const ceremoniesPageSize =
+    overview?.pagination?.ceremoniesPageSize ?? DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE;
+
   const { data, isLoading, error } = useQuery({
     queryKey: ['public', 'ceremonies'],
     queryFn: () => ceremoniesApi.listPublicCeremonies(),
   });
+
+  const pagination = usePublicPageState(data ?? [], ceremoniesPageSize);
 
   return (
     <div className="flex min-h-screen flex-col bg-brand-cream">
@@ -45,7 +55,7 @@ export default function PublicCeremoniesPage() {
           diagnóstico profesional.
         </Alert>
 
-        <div className="mt-10">
+        <div ref={listRef} className="mt-10">
           {isLoading ? (
             <div className="flex items-center gap-2 py-12 text-sm text-brand-forest">
               <Loader2 className="h-5 w-5 animate-spin" />
@@ -63,8 +73,9 @@ export default function PublicCeremoniesPage() {
               </CardContent>
             </Card>
           ) : (
-            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-              {data.map((ceremony) => {
+            <>
+              <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+                {pagination.paginatedItems.map((ceremony) => {
                 const isFull = ceremony.availableSpots === 0;
                 const coverSrc = resolveCeremonyImageUrl(ceremony);
                 return (
@@ -148,7 +159,17 @@ export default function PublicCeremoniesPage() {
                   </Card>
                 );
               })}
-            </div>
+              </div>
+              <PublicPagination
+                page={pagination.page}
+                totalPages={pagination.totalPages}
+                totalItems={pagination.totalItems}
+                pageSize={pagination.pageSize}
+                onPageChange={pagination.setPage}
+                itemLabel="ceremonias"
+                scrollTargetRef={listRef}
+              />
+            </>
           )}
         </div>
       </main>

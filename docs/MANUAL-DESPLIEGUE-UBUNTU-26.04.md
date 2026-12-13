@@ -676,23 +676,67 @@ pm2 status
 
 ---
 
-## 16. Pendientes para Puesta en Producción Definitiva (Estado del Servidor Actual)
+## 16. Datos de Conexión SSH y Estado Actual del Servidor de Producción
 
-La aplicación está instalada, actualizada con las **6 fases completas del Marketplace Multi-Tienda Artesanal y Cabañas** y las mejoras operativas de Ceremonias, Malocas, Pedidos y Privacidad (**7 migraciones Prisma aplicadas**, 121 permisos, 7 roles, 43 rutas Next.js standalone, visor Lightbox de galería, catálogo global de guías/comodidades, papelera y restauración de Malocas con vínculo a Taita/cabildo, detalle completo de pedidos, pestaña de permisos/servicios en tiendas y privacidad estricta de marca), con acceso funcional por IP pública (`http://185.240.88.10:8080`) y con arranque automático (`mariadb`, `apache2`, `pm2-deploy`). Restan los siguientes pasos para el lanzamiento público oficial:
+> **Fecha de última verificación:** 13 de diciembre de 2026  
+> **Estado general:** En línea y verificado sobre **HTTPS** en **`https://sumakaugsai.nexuscloud.com.co`** (`HTTP/1.1 200 OK` y `/api/health` con `database: "connected"`).
 
-### A. Infraestructura, Dominio y Seguridad
-- [ ] **Corregir registro DNS `A`** de `sumakaugsai.nexuscloud.com.co.` dentro de la zona principal **`nexuscloud.com.co`** (en cPanel de Gopher Colombia → *Zone Editor → Administrar `nexuscloud.com.co`*) apuntando a `185.240.88.10` y confirmar con `dig @8.8.8.8 +short sumakaugsai.nexuscloud.com.co A`.
-- [ ] **Emitir certificado HTTPS** con `sudo certbot --apache -d sumakaugsai.nexuscloud.com.co --redirect` y añadir `RequestHeader set X-Forwarded-Proto "https"` en el VirtualHost `:443`.
-- [ ] **Pasar variables de entorno a HTTPS** en `.env`, `apps/backend/.env` y `apps/frontend/.env.production`:
-  - `CORS_ORIGINS=https://sumakaugsai.nexuscloud.com.co`
-  - `COOKIE_SECURE=true`
-  - `NEXT_PUBLIC_API_URL=https://sumakaugsai.nexuscloud.com.co/api`
-  - Recompilar el frontend (`pnpm --filter @suma-kaugsai/frontend build`), copiar `.next/static` y `public` al `standalone`, y ejecutar `pm2 reload ecosystem.config.cjs`.
-- [ ] **Cerrar puerto temporal `8080`** (opcional una vez funcione HTTPS): quitar `Listen 8080` / `<VirtualHost *:8080>` y ejecutar `sudo ufw delete allow 8080/tcp`.
+### A. Ficha de Conexión SSH y Rutas del Servidor (para próximos despliegues)
+
+| Parámetro | Valor |
+| --- | --- |
+| **Dominio público (HTTPS)** | `https://sumakaugsai.nexuscloud.com.co` |
+| **API Healthcheck** | `https://sumakaugsai.nexuscloud.com.co/api/health` |
+| **IP pública (SSH)** | `185.240.88.10` (puerto `22`) |
+| **IP interna (LAN del servidor)** | `192.168.101.2` (hostname `pioxiiweb`) |
+| **Sistema operativo** | Ubuntu Server `26.04.1 LTS` |
+| **Usuario SSH** | `pioxii` |
+| **Autenticación SSH** | Llave privada Ed25519 en formato PuTTY (`PuttyPrivEdDsaKey.ppk`) — *conservar fuera de Git* |
+| **Escalamiento administrativo** | `sudo -i` (contraseña `sudo` de `pioxii` almacenada de forma privada fuera del repositorio) |
+| **Usuario de ejecución de la app** | `deploy` (`sudo su - deploy`) |
+| **Ruta del proyecto** | `/var/www/suma-kaugsai` (rama `main`) |
+| **Almacenamiento de archivos** | `/var/lib/suma-kaugsai/storage` (`public/` y `private/`) |
+| **Procesos PM2 (`pm2-deploy`)** | `suma-kaugsai-backend` (`:4000`) y `suma-kaugsai-frontend` (`:3000`) |
+| **VirtualHost Apache HTTP / temporal** | `/etc/apache2/sites-available/sumakaugsai.nexuscloud.com.co.conf` |
+| **VirtualHost Apache HTTPS (`:443`)** | `/etc/apache2/sites-available/sumakaugsai.nexuscloud.com.co-le-ssl.conf` |
+| **Certificado SSL (Let's Encrypt)** | `/etc/letsencrypt/live/sumakaugsai.nexuscloud.com.co/{fullchain.pem,privkey.pem}` |
+| **Vigencia actual del certificado SSL** | Hasta **2027-03-13** (emitido por desafío manual **DNS-01** con cuenta Certbot `64bcfb3e7b68f3ae68cf32e724d2eb97`) |
+| **Logs Apache** | `/var/log/apache2/suma-kaugsai-error.log` y `suma-kaugsai-access.log` |
+| **Base de datos** | MariaDB local (`127.0.0.1:3306`, BD `suma_kaugsai`, **7 migraciones Prisma aplicadas**) |
+
+**Conexión rápida desde Windows (PuTTY o terminal OpenSSH):**
+- **Con PuTTY:** Host `pioxii@185.240.88.10`, puerto `22`, *Connection → SSH → Auth → Credentials → Private key file*: seleccionar `PuttyPrivEdDsaKey.ppk`.
+- **Una vez dentro del servidor, para desplegar cambios nuevos desde `origin/main`:**
+  ```bash
+  sudo su - deploy
+  cd /var/www/suma-kaugsai
+  git pull origin main
+  pnpm install --frozen-lockfile
+  pnpm --filter @suma-kaugsai/shared-types build
+  pnpm --filter @suma-kaugsai/shared-validation build
+  pnpm db:generate
+  pnpm db:migrate:deploy
+  pnpm db:seed
+  pnpm --filter @suma-kaugsai/backend build
+  pnpm --filter @suma-kaugsai/frontend build
+  cp -r apps/frontend/.next/static apps/frontend/.next/standalone/apps/frontend/.next/static
+  cp -r apps/frontend/public apps/frontend/.next/standalone/apps/frontend/public
+  pm2 reload ecosystem.config.cjs && pm2 save && pm2 status
+  ```
+
+### B. Estado de Infraestructura, Dominio y Seguridad
+
+La aplicación está actualizada con las **6 fases completas del Marketplace Multi-Tienda Artesanal y Cabañas**, las mejoras operativas de Ceremonias, Malocas, Pedidos y Privacidad, y la **paginación global configurable (6 por página por defecto) + visibilidad modular por servicio** (*Ceremonias, Cabañas, Taitas y Tienda Artesanal* sincronizados en menú, portada, carrito flotante y pie de página, más bloque paginado *Nuestros Taitas*) (**7 migraciones Prisma aplicadas**, 121 permisos, 7 roles, 43 rutas Next.js standalone, 8/8 suites y 36/36 pruebas unitarias aprobadas), con arranque automático (`mariadb`, `apache2`, `pm2-deploy`):
+
+- [x] **Registro DNS `A`** de `sumakaugsai.nexuscloud.com.co` apuntando a `185.240.88.10` verificado globalmente.
+- [x] **Certificado HTTPS Let's Encrypt emitido** y activo en `/etc/apache2/sites-available/sumakaugsai.nexuscloud.com.co-le-ssl.conf` (`:443`, `RequestHeader set X-Forwarded-Proto "https"` y cabeceras de seguridad).
+- [x] **Variables de entorno en HTTPS** (`CORS_ORIGINS=https://sumakaugsai.nexuscloud.com.co`, `COOKIE_SECURE=true`, `NEXT_PUBLIC_API_URL=https://sumakaugsai.nexuscloud.com.co/api`), frontend recompilado y PM2 recargado.
+- [ ] **Renovación automática SSL / Puerto 80 del router:** Actualmente el router/ONT intercepta el puerto externo `80` (`Boa/0.93.15`), por lo que el certificado se emitió por DNS-01 y **no** se renovará automáticamente. Antes del **2027-03-13**, redirigir el puerto `80 → 192.168.101.2:80` en el router y ejecutar `sudo certbot --apache -d sumakaugsai.nexuscloud.com.co` (recomendado también para el resto de dominios del servidor), o renovar manualmente vía DNS-01.
+- [ ] **Cerrar puerto temporal `8080`** (opcional): quitar `<VirtualHost *:8080>` de `sumakaugsai.nexuscloud.com.co.conf` y `Listen 8080` si ya no se requiere, y eliminar la regla en `ufw`.
 - [ ] **Activar backups automáticos diarios** (Paso 12: script `/usr/local/bin/backup-suma-kaugsai.sh` + `crontab`) y respaldar en lugar seguro externo la clave **`HEALTH_DATA_KEK_V1`** (que cifra tamizajes de salud, notas privadas de Taitas y números de cuentas bancarias de aliados).
-- [ ] **Rotar contraseñas temporales y llaves de despliegue** usadas durante la configuración inicial (contraseña `sudo` de `pioxii`, Superadministrador y usuario de MariaDB si aplica).
+- [ ] **Rotar contraseñas temporales y llaves de despliegue** cuando finalicen las pruebas y socialización.
 
-### B. Integraciones Comerciales y Operativas
+### C. Integraciones Comerciales y Operativas Pendientes para Lanzamiento Comercial
 - [ ] **Pasarela de pagos en línea (Wompi / Mercado Pago / Stripe):** completar afiliación comercial, cambiar `PAYMENT_GATEWAY_MODE=production`, cargar las llaves productivas en `.env` / `apps/backend/.env`, configurar la URL del webhook (`https://sumakaugsai.nexuscloud.com.co/api/webhooks/<proveedor>`) y reiniciar el backend.
 - [ ] **Liquidaciones y dispersión de pagos a aliados:** activar el flujo bancario de giros a partir de los balances netos ya calculados en `/admin/finanzas` y las cuentas verificadas en `/admin/facturacion`.
 - [ ] **Correo transaccional real (SMTP):** crear cuenta de correo oficial (ej. `no-reply@sumakaugsai.nexuscloud.com.co` o dominio institucional), configurar `EMAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` y `EMAIL_FROM`.

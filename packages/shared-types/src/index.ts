@@ -369,6 +369,24 @@ export interface DashboardSummary {
   }>;
 }
 
+export const DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE = 6;
+
+export interface PublicPaginationConfig {
+  defaultPageSize: number;
+  homePageSize: number;
+  ceremoniesPageSize: number;
+  cabinsPageSize: number;
+  taitasPageSize: number;
+  storePageSize: number;
+}
+
+export interface PublicModulesVisibility {
+  ceremonies: boolean;
+  cabins: boolean;
+  taitas: boolean;
+  store: boolean;
+}
+
 export interface PublicOverview {
   siteName: string;
   siteMotto: string;
@@ -389,6 +407,8 @@ export interface PublicOverview {
   socialInstagram: string | null;
   socialFacebook: string | null;
   socialYoutube: string | null;
+  pagination: PublicPaginationConfig;
+  modulesVisibility: PublicModulesVisibility;
   stats: {
     publishedCeremonies: number;
     activeTaitas: number;
@@ -1915,10 +1935,15 @@ export type GlobalReviewModerationMode = (typeof GLOBAL_REVIEW_MODERATION_MODES)
 
 export interface HomepageVisibilityConfig {
   visibilityMode: HomeVisibilityMode;
+  showNavCeremonies: boolean;
+  showNavCabins: boolean;
+  showNavTaitas: boolean;
+  showNavStore: boolean;
   showHero: boolean;
   showPillars: boolean;
   showCeremonies: boolean;
   ceremoniesLimit: number;
+  showTaitas: boolean;
   showTopProducts: boolean;
   topProductsLimit: number;
   productsSortMode: HomeProductsSortMode;

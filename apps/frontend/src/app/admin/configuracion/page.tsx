@@ -1,10 +1,14 @@
 'use client';
 
-import { PERMISSIONS } from '@suma-kaugsai/shared-types';
+import {
+  DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE,
+  PERMISSIONS,
+} from '@suma-kaugsai/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Building2,
   Compass,
+  LayoutGrid,
   LayoutTemplate,
   Leaf,
   Loader2,
@@ -38,6 +42,7 @@ type ConfigTab =
   | 'company'
   | 'contact'
   | 'homepage'
+  | 'pagination'
   | 'ceremonies'
   | 'reviews'
   | 'tariffs'
@@ -48,11 +53,61 @@ const VALID_CONFIG_TABS: readonly ConfigTab[] = [
   'company',
   'contact',
   'homepage',
+  'pagination',
   'ceremonies',
   'reviews',
   'tariffs',
   'system',
 ];
+
+const PAGINATION_SETTING_KEYS = new Set([
+  'pagination.default_page_size',
+  'pagination.home_page_size',
+  'pagination.ceremonies_page_size',
+  'pagination.cabins_page_size',
+  'pagination.taitas_page_size',
+  'pagination.store_page_size',
+]);
+
+const PAGINATION_SECTION_FIELDS: ReadonlyArray<{
+  key: string;
+  label: string;
+  route: string;
+  helper: string;
+}> = [
+  {
+    key: 'pagination.home_page_size',
+    label: 'Página Principal',
+    route: '/',
+    helper: 'Elementos por página en productos, cabañas, ceremonias y tiendas destacadas en portada.',
+  },
+  {
+    key: 'pagination.ceremonies_page_size',
+    label: 'Ceremonias',
+    route: '/ceremonias',
+    helper: 'Cantidad de ceremonias visibles por página en el calendario público.',
+  },
+  {
+    key: 'pagination.cabins_page_size',
+    label: 'Cabañas',
+    route: '/cabanas',
+    helper: 'Cantidad de cabañas mostradas por página en el catálogo público.',
+  },
+  {
+    key: 'pagination.taitas_page_size',
+    label: 'Taitas',
+    route: '/taitas',
+    helper: 'Cantidad de perfiles autorizados de Taitas visibles por página.',
+  },
+  {
+    key: 'pagination.store_page_size',
+    label: 'Tienda Artesanal',
+    route: '/tienda',
+    helper: 'Cantidad de productos por página en la Tienda Artesanal y directorio de tiendas.',
+  },
+];
+
+const PAGINATION_PRESETS = [3, 6, 9, 12, 18, 24] as const;
 
 const MANAGED_INSTITUTIONAL_KEYS = new Set([
   'site.name',
@@ -163,7 +218,43 @@ const SETTING_METADATA: Record<
     description: 'URL del canal oficial de YouTube',
     isPublic: true,
   },
+  'pagination.default_page_size': {
+    groupName: 'pagination',
+    description: 'Cantidad predeterminada global de elementos por página en listados públicos',
+    isPublic: true,
+  },
+  'pagination.home_page_size': {
+    groupName: 'pagination',
+    description: 'Cantidad de elementos por página en las secciones de la Página Principal',
+    isPublic: true,
+  },
+  'pagination.ceremonies_page_size': {
+    groupName: 'pagination',
+    description: 'Cantidad de ceremonias por página en /ceremonias',
+    isPublic: true,
+  },
+  'pagination.cabins_page_size': {
+    groupName: 'pagination',
+    description: 'Cantidad de cabañas por página en /cabanas',
+    isPublic: true,
+  },
+  'pagination.taitas_page_size': {
+    groupName: 'pagination',
+    description: 'Cantidad de perfiles de Taitas por página en /taitas',
+    isPublic: true,
+  },
+  'pagination.store_page_size': {
+    groupName: 'pagination',
+    description: 'Cantidad de productos por página en la Tienda Artesanal (/tienda y /tiendas)',
+    isPublic: true,
+  },
 };
+
+function clampPageSize(raw: string | undefined, fallback = DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE): number {
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 1) return fallback;
+  return Math.max(1, Math.min(48, Math.round(parsed)));
+}
 
 function AdminSettingsContent() {
   const queryClient = useQueryClient();
@@ -194,6 +285,17 @@ function AdminSettingsContent() {
       for (const s of settingsQuery.data) {
         next[s.key] = typeof s.value === 'string' ? s.value : JSON.stringify(s.value);
       }
+      const fallbackDefault = String(
+        clampPageSize(next['pagination.default_page_size'], DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE),
+      );
+      if (!next['pagination.default_page_size']) {
+        next['pagination.default_page_size'] = fallbackDefault;
+      }
+      for (const key of Array.from(PAGINATION_SETTING_KEYS)) {
+        if (!next[key]) {
+          next[key] = fallbackDefault;
+        }
+      }
       setDrafts(next);
     }
   }, [settingsQuery.data]);
@@ -201,11 +303,31 @@ function AdminSettingsContent() {
   const setVal = (key: string, val: string) =>
     setDrafts((prev) => ({ ...prev, [key]: val }));
 
+  const applyGlobalPaginationToAll = (rawValue?: string) => {
+    const target = String(
+      clampPageSize(
+        rawValue ?? drafts['pagination.default_page_size'],
+        DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE,
+      ),
+    );
+    setDrafts((prev) => {
+      const next = { ...prev };
+      for (const key of Array.from(PAGINATION_SETTING_KEYS)) {
+        next[key] = target;
+      }
+      return next;
+    });
+  };
+
   const saveMutation = useMutation({
     mutationFn: () => {
       const existingByKey = new Map((settingsQuery.data ?? []).map((s) => [s.key, s]));
       const allKeys = Array.from(
-        new Set([...Array.from(MANAGED_INSTITUTIONAL_KEYS), ...Array.from(existingByKey.keys())]),
+        new Set([
+          ...Array.from(MANAGED_INSTITUTIONAL_KEYS),
+          ...Array.from(PAGINATION_SETTING_KEYS),
+          ...Array.from(existingByKey.keys()),
+        ]),
       ).filter(
         (key) =>
           !key.startsWith('home.') &&
@@ -214,11 +336,26 @@ function AdminSettingsContent() {
           !key.startsWith('marketplace.'),
       );
 
+      const defaultPageSize = clampPageSize(
+        drafts['pagination.default_page_size'],
+        DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE,
+      );
+
       const settings = allKeys.map((key) => {
         const existing = existingByKey.get(key);
         const raw = drafts[key] ?? '';
         let parsed: unknown = raw;
-        if (existing && typeof existing.value === 'number' && raw !== '' && !Number.isNaN(Number(raw))) {
+        if (PAGINATION_SETTING_KEYS.has(key)) {
+          parsed =
+            key === 'pagination.default_page_size'
+              ? defaultPageSize
+              : clampPageSize(raw, defaultPageSize);
+        } else if (
+          existing &&
+          typeof existing.value === 'number' &&
+          raw !== '' &&
+          !Number.isNaN(Number(raw))
+        ) {
           parsed = Number(raw);
         } else if (existing && typeof existing.value === 'boolean') {
           parsed = raw === 'true';
@@ -246,6 +383,8 @@ function AdminSettingsContent() {
       });
       void queryClient.invalidateQueries({ queryKey: ['admin', 'settings'] });
       void queryClient.invalidateQueries({ queryKey: ['public', 'overview'] });
+      void queryClient.invalidateQueries({ queryKey: ['public', 'products'] });
+      void queryClient.invalidateQueries({ queryKey: ['public', 'home-showcase'] });
     },
     onError: (err) => {
       setFeedback({
@@ -258,6 +397,7 @@ function AdminSettingsContent() {
   const systemSettings = (settingsQuery.data ?? []).filter(
     (s) =>
       !MANAGED_INSTITUTIONAL_KEYS.has(s.key) &&
+      !PAGINATION_SETTING_KEYS.has(s.key) &&
       !s.key.startsWith('home.') &&
       !s.key.startsWith('ceremonies.') &&
       !s.key.startsWith('reviews.') &&
@@ -308,6 +448,7 @@ function AdminSettingsContent() {
             ['company', 'Misión, Visión y Valores', Compass],
             ['contact', 'Contacto, Ubicación y Redes', MapPin],
             ['homepage', 'Página Principal', LayoutTemplate],
+            ['pagination', 'Paginación', LayoutGrid],
             ['ceremonies', 'Ceremonias y Malocas', ScrollText],
             ['reviews', 'Moderación de Reseñas', Star],
             ['tariffs', 'Tarifas y Servicios', Percent],
@@ -592,6 +733,129 @@ function AdminSettingsContent() {
           )}
 
           {tab === 'homepage' && <HomepageConfigPanel />}
+
+          {tab === 'pagination' && (
+            <div className="space-y-6">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-xl">
+                    <LayoutGrid className="h-5 w-5 text-brand-forest" />
+                    Paginación Global del Sitio Público
+                  </CardTitle>
+                  <p className="text-xs text-brand-ink/70">
+                    Define cuántos elementos se muestran por página en la Página Principal,
+                    Ceremonias, Cabañas, Taitas y Tienda Artesanal. El valor recomendado
+                    predeterminado es <strong>6 elementos por página</strong>.
+                  </p>
+                </CardHeader>
+                <CardContent className="space-y-5">
+                  <div className="rounded-2xl border border-brand-forest/15 bg-brand-sand/25 p-4">
+                    <div className="flex flex-wrap items-end justify-between gap-4">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="pagination-default-size">
+                          Elementos por página global predeterminado (1–48)
+                        </Label>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Input
+                            id="pagination-default-size"
+                            type="number"
+                            min={1}
+                            max={48}
+                            disabled={!canManage}
+                            value={
+                              drafts['pagination.default_page_size'] ??
+                              String(DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE)
+                            }
+                            onChange={(e) =>
+                              setVal('pagination.default_page_size', e.target.value)
+                            }
+                            className="w-28 bg-white"
+                          />
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {PAGINATION_PRESETS.map((preset) => {
+                              const isSelected =
+                                Number(drafts['pagination.default_page_size']) === preset;
+                              return (
+                                <Button
+                                  key={preset}
+                                  type="button"
+                                  size="sm"
+                                  disabled={!canManage}
+                                  variant={isSelected ? 'default' : 'outline'}
+                                  onClick={() =>
+                                    setVal('pagination.default_page_size', String(preset))
+                                  }
+                                  className="h-9 min-w-[2.5rem] px-2.5 text-xs"
+                                >
+                                  {preset}
+                                </Button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+
+                      {canManage && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => applyGlobalPaginationToAll()}
+                        >
+                          Aplicar a todas las secciones
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-brand-earth">
+                      Elementos por página por sección pública
+                    </p>
+                    <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                      {PAGINATION_SECTION_FIELDS.map((field) => (
+                        <div
+                          key={field.key}
+                          className="flex flex-col justify-between rounded-xl border border-brand-forest/15 bg-white p-4"
+                        >
+                          <div>
+                            <div className="flex items-center justify-between gap-2">
+                              <Label htmlFor={field.key} className="text-sm font-semibold text-brand-forest">
+                                {field.label}
+                              </Label>
+                              <Badge variant="muted" className="font-mono text-[10px]">
+                                {field.route}
+                              </Badge>
+                            </div>
+                            <p className="mt-1 text-xs leading-relaxed text-brand-ink/65">
+                              {field.helper}
+                            </p>
+                          </div>
+                          <div className="mt-3 flex items-center gap-2">
+                            <Input
+                              id={field.key}
+                              type="number"
+                              min={1}
+                              max={48}
+                              disabled={!canManage}
+                              value={
+                                drafts[field.key] ??
+                                drafts['pagination.default_page_size'] ??
+                                String(DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE)
+                              }
+                              onChange={(e) => setVal(field.key, e.target.value)}
+                              className="w-24"
+                            />
+                            <span className="text-xs text-brand-ink/60">por página</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          )}
 
           {tab === 'ceremonies' && <CeremonyGuidanceConfigPanel />}
 
