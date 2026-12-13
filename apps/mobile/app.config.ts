@@ -52,7 +52,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   extra: {
     appUrl: APP_URL,
     eas: {
-      projectId: process.env.EAS_PROJECT_ID || '',
+      projectId: process.env.EAS_PROJECT_ID || '183b10cd-af3d-494f-8584-db3f92e4b428',
     },
   },
 });
