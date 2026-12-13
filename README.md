@@ -1,28 +1,49 @@
 # Suma Kaugsai — *"Vivir Bonito"*
 
-Plataforma web integral para la Maloca de sanación ancestral **Suma Kaugsai** (*"Vivir Bonito"*): sitio institucional público, gestión de ceremonias y reservas con control de concurrencia, tamizaje de salud cifrado y aislado, tienda virtual con inventario transaccional, finanzas, proveedores, CRM, panel privado para Taitas, notificaciones y auditoría.
+Plataforma web y móvil integral para la Maloca de sanación ancestral **Suma Kaugsai** (*"Vivir Bonito"*): sitio institucional público con portada configurable y rankings reales, gestión de ceremonias y reservas con control de concurrencia, tamizaje de salud cifrado y aislado, **marketplace multi-tienda artesanal y multi-anfitrión de cabañas** con gobernanza de tarifas/comisiones y servicios mensuales, facturación fiscal y cuentas bancarias cifradas, sistema de calificaciones con moderación jerárquica, notificaciones con campanita en vivo, finanzas, proveedores, CRM, panel privado para Taitas y auditoría.
 
 ## Stack Tecnológico
 - **Monorepo:** `pnpm` workspaces + Turborepo
-- **Backend:** NestJS, TypeScript, Prisma ORM, MariaDB 11, Pino, Swagger, Helmet, Argon2id, AES-256-GCM
-- **Frontend:** Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS, shadcn/ui, TanStack Query, Zustand, React Hook Form + Zod
-- **Infraestructura:** Docker, Docker Compose, Nginx
+- **Backend:** NestJS 10, TypeScript, Prisma ORM 5, MariaDB 11, Pino, Swagger, Helmet, Argon2id, AES-256-GCM
+- **Frontend:** Next.js 14 (App Router, `standalone` en Linux), React 18, TypeScript, Tailwind CSS, TanStack Query, Zustand, React Hook Form + Zod
+- **Móvil:** React Native + Expo (`apps/mobile`, WebView híbrido con navegación nativa y perfil EAS Build)
+- **Infraestructura:** Ubuntu Server 26.04 LTS, Apache2 (Reverse Proxy) / Nginx, PM2, MariaDB, Docker Compose
 
 ## Estado Actual del Desarrollo
-- **FASE 1 (Aprobada):** Análisis funcional, arquitectura, ADRs, RBAC/ABAC, modelo ER (45 modelos Prisma), contratos API y marco normativo en [`docs/`](./docs).
-- **FASE 2 (Verificada):** Monorepo, paquetes compartidos, esquema completo Prisma/MariaDB (`20261212172127_init`), seed idempotente, bootstrap seguro de Superadministrador, NestJS base (`/api/health`, `/api/docs`), Next.js con identidad **Suma Kaugsai — Vivir Bonito**, Docker Compose y Nginx.
-- **FASE 3 (Completada y verificada):** Autenticación real (Argon2id, JWT en memoria + Refresh Token `HttpOnly` con rotación y detección de reutilización, bloqueo temporal, recuperación de contraseña y consentimiento Ley 1581), Guards RBAC globales con auditoría de denegaciones `403`, CRUD de Usuarios/Roles/Permisos, Sitio Público inicial, `/mi-cuenta` y Panel Administrativo base (`/admin`, `/admin/usuarios`, `/admin/roles`).
-- **FASE 4 (Completada y verificada):** Taitas (con consentimiento expreso de linaje), Ceremonias con cupos en tiempo real, Reservas transaccionales con `SELECT ... FOR UPDATE`, máquina de 11 estados y promoción automática de lista de espera, Tamizaje de Salud segregado con cifrado AES-256-GCM + política ABAC + `accesos_datos_sensibles` + crypto-shredding, Notificaciones base con filtro anti-datos médicos y vistas públicas y administrativas (`/ceremonias`, `/ceremonias/[slug]`, `/taitas`, `/mi-cuenta`, `/admin/taitas`, `/admin/ceremonias`, `/admin/reservas`).
-- **FASE 5 (Completada y verificada):** Comercio Electrónico e Inventario Transaccional: Categorías, Productos con imágenes y variantes, Inventario con bloqueo `FOR UPDATE`, alertas de stock mínimo, transferencias y Kardex, Carrito persistente, Checkout atómico y Pedidos en 9 estados con reversión idempotente de stock al cancelar/devolver (`/tienda`, `/tienda/[slug]`, `/carrito`, `/admin/productos`, `/admin/inventario`, `/admin/pedidos`).
-- **FASE 6 + Servicios Ceremoniales (Completada y verificada):** Catálogo global reutilizable de servicios ceremoniales (`/api/ceremony-services/catalog`) + servicios configurables por ceremonia (incluidos, opcionales u obligatorios con precio y cupo `FOR UPDATE`) + anticipos parciales; Pagos con comprobantes privados (`storage/private/proofs/`, magic bytes PDF/JPEG/PNG/WebP y descarga autenticada `attachment` + `no-store`), Webhooks HMAC-SHA256 idempotentes (`UNIQUE(provider, external_event_id)`), política `PaymentReconciliationPolicy`, Finanzas con flujo de caja real, **Balance por Ceremonia** (`Ingresos - Egresos`) y exportación CSV UTF-8 BOM anti-inyección de fórmulas (`/admin/pagos`, `/admin/finanzas`, `/admin/ceremonias`, `/ceremonias/[slug]`, `/mi-cuenta`).
-- **FASE 7 (Completada y verificada):** Administración Avanzada: Proveedores y Órdenes de Compra con recepción atómica a Inventario (`FOR UPDATE` + Kardex `entrada_compra`) y generación automática de Egreso/CxP (`/admin/proveedores`), CRM comercial estrictamente aislado de datos de salud (`/admin/crm`), Panel Privado del Taita con aislamiento ABAC por ceremonia y observaciones privadas cifradas con AES-256-GCM + AAD (`/admin/panel-taita`), Gestión de Contenido Público (Testimonios autorizados, FAQs y Bandeja/Formulario de Contacto en `/admin/contenido`, `/contacto` y `/acerca-de`), Reportes reales + Auditoría append-only + Accesos a datos sensibles (`/admin/auditoria`) y Configuración General e Identidad Corporativa dinámica (`/admin/configuracion`).
-- **Módulos de Malocas y Alquiler de Cabañas (Completados y verificados):** Gestión de Malocas con galerías fotográficas e integración al formulario compacto de ceremonias (`/admin/malocas`); Marketplace y gestión de Cabañas (`/cabanas`, `/cabanas/[slug]`, `/admin/cabanas`) con Entidades Anfitrionas vinculadas a usuarios, nuevo rol **`CABIN_ADMIN`** con aislamiento ABAC estricto (puede crear, editar y cambiar disponibilidad/inactivar sus cabañas, sin permiso de eliminación), catálogo clasificado de servicios por ámbito (`ceremonia | cabana | ambos`), privacidad estricta de dirección y contacto hasta confirmar el pago (con ingreso automático `ING_CABANAS`), y calificaciones verificadas 1–5 ★.
-- **App Móvil Híbrida (`apps/mobile`):** Aplicación **React Native + Expo** para Android e iOS que embebe la plataforma web con ícono/splash oficiales de Suma Kaugsai, navegación nativa (botón Atrás Android y pull-to-refresh), enlaces externos a WhatsApp/teléfono/correo/mapas, pantalla nativa sin conexión y perfil `eas.json` para generar `.apk` instalable y paquetes de tienda.
+
+### Plataforma Base (Fases 1–7 + Malocas, Cabañas y App Móvil)
+- **FASE 1–3 (Completadas y verificadas):** Arquitectura, modelo ER, RBAC/ABAC, monorepo, autenticación Argon2id + JWT en memoria + Refresh Token `HttpOnly` rotativo, consentimiento Ley 1581, auditoría de accesos y denegaciones `403`, CRUD de Usuarios/Roles/Permisos (`/admin`, `/admin/usuarios`, `/admin/roles`).
+- **FASE 4 (Completada y verificada):** Taitas con consentimiento de linaje, Malocas (`/admin/malocas`), Ceremonias con cupos en tiempo real, Reservas transaccionales con `SELECT ... FOR UPDATE`, máquina de 11 estados y promoción de lista de espera, Tamizaje de Salud segregado y cifrado con AES-256-GCM + política ABAC + crypto-shredding.
+- **FASE 5–6 (Completadas y verificadas):** Comercio electrónico e inventario transaccional (`FOR UPDATE`, Kardex, alertas de stock mínimo), servicios ceremoniales configurables, Pagos con comprobantes privados (`storage/private/proofs/`), Webhooks HMAC-SHA256 idempotentes y Finanzas con flujo de caja y balance por ceremonia.
+- **FASE 7 (Completada y verificada):** Proveedores y Órdenes de Compra con recepción atómica a Inventario y CxP (`/admin/proveedores`), CRM aislado (`/admin/crm`), Panel Privado del Taita cifrado (`/admin/panel-taita`), Contenido Público (`/admin/contenido`, `/contacto`, `/acerca-de`), Auditoría append-only (`/admin/auditoria`) y Configuración institucional (`/admin/configuracion`).
+- **App Móvil Híbrida (`apps/mobile`):** Expo + WebView con identidad visual Suma Kaugsai, navegación nativa, enlaces externos (WhatsApp, teléfono, correo, mapas), pantalla sin conexión y `eas.json` listo para compilación Android/iOS.
+
+### Actualización Marketplace Multi-Tienda Artesanal y Multi-Anfitrión de Cabañas (Fases 1–6 — Completadas y Desplegadas)
+- **Marketplace Fase 1 — Esquema, Registro Multi-Perfil y Seed:** 2 nuevas migraciones Prisma (`20261213151200_add_marketplace_multistore_billing_tariffs_reviews` y `20261213173000_add_social_links_and_visibility_controls`), **121 permisos y 7 roles** (incl. `STORE_ADMIN` y `CABIN_ADMIN`), registro con selección de perfil (*Participante*, *Tienda Artesanal*, *Anfitrión de Cabañas* o combinado), divulgación transparente de comisiones y servicios mensuales opcionales, y activación de perfil aliado desde `/mi-cuenta`.
+- **Marketplace Fase 2 — Gobernanza, Tarifas y Multi-Unidad:** Panel global de tarifas por venta/reserva y catálogo de servicios mensuales (`/admin/configuracion` → *Tarifas y Servicios*), aprobación cultural y gobernanza individual por tienda (`/admin/tiendas`) y entidad de cabañas (`/admin/cabanas/entidades`) con tarifas personalizadas, matriz de capacidades, contacto rápido + **WhatsApp Web** en revisión, redes sociales con permisos de visibilidad y selector multi-unidad en `AdminShell`.
+- **Marketplace Fase 3 — Facturación Fiscal, Cuentas Bancarias y Finanzas de Aliados:** Módulo `/admin/facturacion` con perfiles fiscales (RUT/Cámara de Comercio privados), cuentas bancarias cifradas con **AES-256-GCM**, verificación documental y libro auxiliar idempotente (`PartnerLedgerEntry` + `PartnerMonthlyCharge`) visible en `/admin/finanzas` (*Balances del Marketplace*).
+- **Marketplace Fase 4 — Operación Multi-Tienda y Privacidad Condicional:** Aislamiento ABAC por tienda/anfitrión en productos, inventario, pedidos y cabañas; carrito agrupado por tienda artesanal (`/carrito`) y checkout atómico multi-tienda (`POST /orders/checkout-multi`) con recaudo centralizado en Suma Kaugsai; overrides de visibilidad de marca/contacto/dirección/redes por ítem y por entidad.
+- **Marketplace Fase 5 — Página Principal Configurable, Rankings Reales y Calificaciones:**
+  - Portada `/` gobernada desde `/admin/configuracion` (*Página Principal*: modo *Mostrar todo* vs *Personalizado*, límites, ordenamiento y visibilidad de tienda) destacando primero **Productos Más Vendidos** y **Cabañas Más Alquiladas**, además de próximas ceremonias, tiendas destacadas, comunidad y convocatoria de aliados.
+  - Sistema de **Calificaciones y Reseñas verificadas** (1–5 ★) para productos y cabañas con moderación jerárquica (*override de tienda/cabaña → política global automática o revisión manual*), pestaña *Moderación de Reseñas* en `/admin/configuracion`, bandeja unificada `/admin/resenas` y recálculo automático de promedios solo sobre reseñas aprobadas.
+- **Marketplace Fase 6 — Vitrinas Públicas Condicionadas, Onboarding del Aliado y Validación Integral:**
+  - Vitrinas públicas condicionadas por servicio (`/tiendas`, `/tiendas/[slug]` y `/cabanas/anfitriones/[slug]`) visibles únicamente para entidades aprobadas con marca pública habilitada, respetando estrictamente la privacidad de contactos, direcciones y redes.
+  - **Checklist de Activación** con barra de progreso y tarjeta **Mi Plan y Tarifas** en `/admin` para aliados (`STORE_ADMIN` / `CABIN_ADMIN`).
+  - Pruebas de seguridad, aislamiento ABAC, privacidad de vitrinas y exactitud financiera (**7/7 suites unitarias, 31/31 pruebas aprobadas**).
+- **Mejoras Transversales de UX y Operación:**
+  - Selects con buscador (`SearchableSelect`), paginación y exportación nativa a Excel `.xlsx` configurable por permiso (`tables:export_excel`) y por capacidad de tienda/entidad en todas las tablas administrativas.
+  - **Mi Cuenta (`/mi-cuenta`)** reorganizado con menú vertical interno (*Resumen, Reservas y Tamizaje, Alquiler de Cabañas, Pedidos, Notificaciones, Datos y Preferencias, Vender o Alquilar*) y accesos directos a paneles especiales según permisos.
+  - **Notificaciones con campanita desplegable** para todos los usuarios autenticados (en sitio público y panel admin), con badge numérico puro de no leídos y navegación directa a la vista correspondiente al hacer clic.
+  - Menú superior con íconos y terminología unificada como **Tienda Artesanal** / **Tiendas Artesanales**.
+  - Script de datos de prueba `pnpm db:seed:demo` (6 elementos de prueba por servicio).
+
+### Estado de Producción
+- **Servidor activo:** Ubuntu Server 26.04 LTS (`185.240.88.10`, `/var/www/suma-kaugsai`) con **Apache2 + PM2 (`pm2-deploy`) + MariaDB**, actualizado y verificado en producción (6 migraciones aplicadas, 43 rutas Next.js standalone y `/api/health` respondiendo `200 OK`). Ver detalle de despliegue y checklist de cierre en [`docs/MANUAL-DESPLIEGUE-UBUNTU-26.04.md`](./docs/MANUAL-DESPLIEGUE-UBUNTU-26.04.md).
 
 ## Instalación y Ejecución Local (Desarrollo)
 
 ### 1. Requisitos previos
-- Node.js >= 20 LTS
+- Node.js >= 20 LTS (recomendado 22 LTS)
 - `pnpm` >= 9 (`corepack enable`)
 - MariaDB 10.6+ / 11.x local (o Docker Desktop)
 
@@ -42,11 +63,13 @@ pnpm install
 pnpm --filter @suma-kaugsai/shared-types build
 pnpm --filter @suma-kaugsai/shared-validation build
 pnpm db:generate
-pnpm db:migrate -- --name init
+pnpm db:migrate:deploy
 pnpm db:seed
+# Opcional en desarrollo: cargar 6 elementos de prueba por servicio
+pnpm db:seed:demo
 ```
 
-### 5. Crear Superadministrador inicial de forma segura (opcional en Fase 2, requerido en Fase 3)
+### 5. Crear Superadministrador inicial de forma segura
 Define temporalmente `BOOTSTRAP_ADMIN_EMAIL` y `BOOTSTRAP_ADMIN_PASSWORD` en tu entorno y ejecuta:
 ```powershell
 pnpm db:bootstrap-admin
@@ -62,7 +85,16 @@ pnpm dev
 
 ### 7. Ejecutar pruebas
 ```powershell
+# Pruebas unitarias (sin requerir BD)
+pnpm --filter @suma-kaugsai/backend exec jest --testPathIgnorePatterns=integration.spec.ts
+
+# Suite completa (incluyendo pruebas de integración contra MariaDB)
 pnpm --filter @suma-kaugsai/backend test
+
+# Verificación de tipos y lint
+pnpm --filter @suma-kaugsai/frontend typecheck
+pnpm --filter @suma-kaugsai/frontend lint
+pnpm --filter @suma-kaugsai/mobile typecheck
 ```
 
 ## Ejecución con Docker Compose

@@ -678,7 +678,7 @@ pm2 status
 
 ## 16. Pendientes para Puesta en Producción Definitiva (Estado del Servidor Actual)
 
-La aplicación ya está instalada, compilada, con acceso funcional por IP pública (`http://185.240.88.10:8080`) y con arranque automático (`mariadb`, `apache2`, `pm2-deploy`). Restan los siguientes pasos para el lanzamiento público oficial:
+La aplicación está instalada, actualizada con las **6 fases completas del Marketplace Multi-Tienda Artesanal y Cabañas** (commit `ebb7177`, 6 migraciones Prisma aplicadas, 121 permisos, 7 roles, 43 rutas Next.js standalone, notificaciones con campanita y vitrinas públicas condicionadas `/tiendas` y `/cabanas/anfitriones/[slug]`), con acceso funcional por IP pública (`http://185.240.88.10:8080`) y con arranque automático (`mariadb`, `apache2`, `pm2-deploy`). Restan los siguientes pasos para el lanzamiento público oficial:
 
 ### A. Infraestructura, Dominio y Seguridad
 - [ ] **Corregir registro DNS `A`** de `sumakaugsai.nexuscloud.com.co.` dentro de la zona principal **`nexuscloud.com.co`** (en cPanel de Gopher Colombia → *Zone Editor → Administrar `nexuscloud.com.co`*) apuntando a `185.240.88.10` y confirmar con `dig @8.8.8.8 +short sumakaugsai.nexuscloud.com.co A`.
@@ -689,11 +689,12 @@ La aplicación ya está instalada, compilada, con acceso funcional por IP públi
   - `NEXT_PUBLIC_API_URL=https://sumakaugsai.nexuscloud.com.co/api`
   - Recompilar el frontend (`pnpm --filter @suma-kaugsai/frontend build`), copiar `.next/static` y `public` al `standalone`, y ejecutar `pm2 reload ecosystem.config.cjs`.
 - [ ] **Cerrar puerto temporal `8080`** (opcional una vez funcione HTTPS): quitar `Listen 8080` / `<VirtualHost *:8080>` y ejecutar `sudo ufw delete allow 8080/tcp`.
-- [ ] **Activar backups automáticos diarios** (Paso 12: script `/usr/local/bin/backup-suma-kaugsai.sh` + `crontab`) y respaldar en lugar seguro externo la clave **`HEALTH_DATA_KEK_V1`**.
-- [ ] **Rotar contraseñas temporales** usadas durante la configuración inicial (Superadministrador y usuario de MariaDB si aplica).
+- [ ] **Activar backups automáticos diarios** (Paso 12: script `/usr/local/bin/backup-suma-kaugsai.sh` + `crontab`) y respaldar en lugar seguro externo la clave **`HEALTH_DATA_KEK_V1`** (que cifra tamizajes de salud, notas privadas de Taitas y números de cuentas bancarias de aliados).
+- [ ] **Rotar contraseñas temporales y llaves de despliegue** usadas durante la configuración inicial (contraseña `sudo` de `pioxii`, Superadministrador y usuario de MariaDB si aplica).
 
 ### B. Integraciones Comerciales y Operativas
 - [ ] **Pasarela de pagos en línea (Wompi / Mercado Pago / Stripe):** completar afiliación comercial, cambiar `PAYMENT_GATEWAY_MODE=production`, cargar las llaves productivas en `.env` / `apps/backend/.env`, configurar la URL del webhook (`https://sumakaugsai.nexuscloud.com.co/api/webhooks/<proveedor>`) y reiniciar el backend.
+- [ ] **Liquidaciones y dispersión de pagos a aliados:** activar el flujo bancario de giros a partir de los balances netos ya calculados en `/admin/finanzas` y las cuentas verificadas en `/admin/facturacion`.
 - [ ] **Correo transaccional real (SMTP):** crear cuenta de correo oficial (ej. `no-reply@sumakaugsai.nexuscloud.com.co` o dominio institucional), configurar `EMAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` y `EMAIL_FROM`.
 - [ ] **WhatsApp Business API (opcional):** configurar `WHATSAPP_PROVIDER`, `WHATSAPP_API_URL`, `WHATSAPP_API_TOKEN` y `WHATSAPP_PHONE_NUMBER_ID`.
-- [ ] **Validación legal y carga de contenidos definitivos:** revisar textos de privacidad Ley 1581 y políticas de cancelación/reembolso; cargar logos, datos reales de contacto en `/admin/configuracion`, fotografías definitivas de Malocas, Taitas, Ceremonias, Cabañas/Entidades Anfitrionas y productos de la Tienda Cultural.
+- [ ] **Validación legal y carga de contenidos definitivos:** revisar textos de privacidad Ley 1581 y políticas de cancelación/reembolso; configurar visibilidad de portada y moderación de reseñas en `/admin/configuracion`, cargar logos y fotografías definitivas de Malocas, Taitas, Ceremonias, Cabañas/Entidades Anfitrionas y Tiendas Artesanales.
