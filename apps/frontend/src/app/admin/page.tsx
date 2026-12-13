@@ -10,13 +10,22 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { adminApi } from '@/features/admin/services/admin-api';
 import { useAuthStore } from '@/features/auth/store/auth-store';
+import { PartnerOnboardingAndPlanPanel } from '@/features/stores/components/partner-onboarding-plan-panel';
 
 export default function AdminDashboardPage() {
   const hasPermission = useAuthStore((s) => s.hasPermission);
+  const hasAnyPermission = useAuthStore((s) => s.hasAnyPermission);
+  const isGlobalAdmin = hasPermission(PERMISSIONS.USERS_READ);
+  const isPartner = hasAnyPermission([
+    PERMISSIONS.STORES_READ_OWN,
+    PERMISSIONS.CABINS_READ_OWN,
+    PERMISSIONS.CABINS_HOSTS_CREATE_OWN,
+  ]);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['admin', 'dashboard-summary'],
     queryFn: () => adminApi.getDashboardSummary(),
+    enabled: isGlobalAdmin,
   });
 
   return (
@@ -24,11 +33,15 @@ export default function AdminDashboardPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-earth">
-            Panel Administrativo · Fase 3
+            {isGlobalAdmin ? 'Panel Administrativo · Suma Kaugsai' : 'Panel de Aliado · Suma Kaugsai'}
           </p>
-          <h1 className="font-serif text-4xl font-semibold text-brand-forest">Dashboard Base</h1>
+          <h1 className="font-serif text-4xl font-semibold text-brand-forest">
+            {isGlobalAdmin ? 'Dashboard General' : 'Mi Espacio de Aliado'}
+          </h1>
           <p className="mt-1 text-sm text-brand-ink/70">
-            Indicadores en tiempo real desde MariaDB y trazabilidad de seguridad.
+            {isGlobalAdmin
+              ? 'Indicadores en tiempo real desde MariaDB y trazabilidad de seguridad.'
+              : 'Estado de activación, tarifas vigentes y accesos rápidos a tus unidades.'}
           </p>
         </div>
 
@@ -46,20 +59,22 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
-      {isLoading && (
+      {isPartner && <PartnerOnboardingAndPlanPanel />}
+
+      {isGlobalAdmin && isLoading && (
         <div className="flex items-center gap-2 text-sm text-brand-forest">
           <Loader2 className="h-4 w-4 animate-spin" />
           Cargando métricas reales desde MariaDB...
         </div>
       )}
 
-      {error && (
+      {isGlobalAdmin && error && (
         <Alert variant="error">
           No fue posible cargar el resumen del dashboard: {(error as Error).message}
         </Alert>
       )}
 
-      {data && (
+      {isGlobalAdmin && data && (
         <>
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             <Card>

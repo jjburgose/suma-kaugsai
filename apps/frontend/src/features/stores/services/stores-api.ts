@@ -2,6 +2,8 @@ import type {
   GlobalTariffConfig,
   MarketplaceAddonAdminItem,
   MarketplaceTariffsOverview,
+  PublicStoreCard,
+  PublicStoreDetail,
   StoreAdminItem,
 } from '@suma-kaugsai/shared-types';
 import type {
@@ -16,6 +18,23 @@ import type {
 import { apiRequest } from '@/services/api-client';
 
 export const storesApi = {
+  // --- Vitrinas Públicas Condicionadas por Servicio ---
+  listPublicStores(params?: { search?: string; city?: string }): Promise<PublicStoreCard[]> {
+    const sp = new URLSearchParams();
+    if (params?.search?.trim()) sp.set('search', params.search.trim());
+    if (params?.city?.trim()) sp.set('city', params.city.trim());
+    const qs = sp.toString();
+    return apiRequest<PublicStoreCard[]>(`/stores/public${qs ? `?${qs}` : ''}`, {
+      skipAuth: true,
+    });
+  },
+
+  getPublicStoreBySlug(slug: string): Promise<PublicStoreDetail> {
+    return apiRequest<PublicStoreDetail>(`/stores/public/${encodeURIComponent(slug)}`, {
+      skipAuth: true,
+    });
+  },
+
   // --- Panel Global de Tarifas y Servicios Adicionales ---
   getTariffsOverview(): Promise<MarketplaceTariffsOverview> {
     return apiRequest<MarketplaceTariffsOverview>('/marketplace/tariffs');

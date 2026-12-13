@@ -455,10 +455,10 @@ export function PublicHomeContent() {
                 </h2>
               </div>
               <Link
-                href="/tienda"
+                href="/tiendas"
                 className="inline-flex items-center gap-1 text-sm font-medium text-brand-forest hover:underline"
               >
-                Explorar catálogo <ArrowRight className="h-4 w-4" />
+                Ver todas las tiendas <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
 
@@ -466,44 +466,46 @@ export function PublicHomeContent() {
               {featuredStores.map((st) => {
                 const logo = resolveMediaUrl(st.logoUrl);
                 return (
-                  <Card key={st.id} className="transition-shadow hover:shadow-md">
-                    <CardContent className="flex items-center gap-4 p-5">
-                      {logo ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={logo}
-                          alt={st.name}
-                          className="h-14 w-14 shrink-0 rounded-full object-cover ring-2 ring-brand-forest/15"
-                        />
-                      ) : (
-                        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-brand-sand text-brand-forest">
-                          <Store className="h-6 w-6" />
-                        </div>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <h3 className="truncate font-serif text-lg font-semibold text-brand-forest">
-                            {st.name}
-                          </h3>
-                          {st.isOfficial && (
-                            <Badge variant="ochre" className="shrink-0 text-[10px]">
-                              Oficial
-                            </Badge>
+                  <Link key={st.id} href={`/tiendas/${st.slug}`} className="group block">
+                    <Card className="h-full transition-all group-hover:-translate-y-0.5 group-hover:shadow-md">
+                      <CardContent className="flex items-center gap-4 p-5">
+                        {logo ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={logo}
+                            alt={st.name}
+                            className="h-14 w-14 shrink-0 rounded-full object-cover ring-2 ring-brand-forest/15"
+                          />
+                        ) : (
+                          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-brand-sand text-brand-forest">
+                            <Store className="h-6 w-6" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <h3 className="truncate font-serif text-lg font-semibold text-brand-forest group-hover:text-brand-moss">
+                              {st.name}
+                            </h3>
+                            {st.isOfficial && (
+                              <Badge variant="ochre" className="shrink-0 text-[10px]">
+                                Oficial
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-xs text-brand-ink/65">
+                            {st.city}
+                            {st.department ? `, ${st.department}` : ''} · {st.productsCount} producto
+                            {st.productsCount === 1 ? '' : 's'}
+                          </p>
+                          {st.shortDesc && (
+                            <p className="mt-1 line-clamp-2 text-xs text-brand-ink/75">
+                              {st.shortDesc}
+                            </p>
                           )}
                         </div>
-                        <p className="text-xs text-brand-ink/65">
-                          {st.city}
-                          {st.department ? `, ${st.department}` : ''} · {st.productsCount} producto
-                          {st.productsCount === 1 ? '' : 's'}
-                        </p>
-                        {st.shortDesc && (
-                          <p className="mt-1 line-clamp-2 text-xs text-brand-ink/75">
-                            {st.shortDesc}
-                          </p>
-                        )}
-                      </div>
-                    </CardContent>
-                  </Card>
+                      </CardContent>
+                    </Card>
+                  </Link>
                 );
               })}
             </div>

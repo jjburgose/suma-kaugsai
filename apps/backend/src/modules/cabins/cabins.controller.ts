@@ -86,6 +86,16 @@ export class CabinsController {
     return this.cabinsService.getPublicCabinBySlug(slug);
   }
 
+  @Public()
+  @Get('hosts/public/:slug')
+  @ApiOperation({
+    summary:
+      'Vitrina pública condicionada de una entidad anfitriona de cabañas (solo si tiene marca pública habilitada)',
+  })
+  getPublicHostBySlug(@Param('slug') slug: string) {
+    return this.cabinsService.getPublicHostBySlug(slug);
+  }
+
   // --- Entidades Anfitrionas ---
   @Get('hosts')
   @ApiBearerAuth()

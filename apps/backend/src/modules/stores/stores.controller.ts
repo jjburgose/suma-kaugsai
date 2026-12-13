@@ -7,6 +7,7 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   Req,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -29,6 +30,7 @@ import {
 } from '@suma-kaugsai/shared-validation';
 import {
   CurrentUser,
+  Public,
   RequireAnyPermission,
   RequirePermissions,
 } from '../../common/auth/auth.decorators';
@@ -118,6 +120,26 @@ export class MarketplaceTariffsController {
 @Controller('stores')
 export class StoresController {
   constructor(private readonly storesService: StoresService) {}
+
+  @Public()
+  @Get('public')
+  @ApiOperation({
+    summary:
+      'Directorio público de tiendas artesanales aprobadas con servicio de marca/vitrina habilitado',
+  })
+  listPublic(@Query('search') search?: string, @Query('city') city?: string) {
+    return this.storesService.listPublicStores({ search, city });
+  }
+
+  @Public()
+  @Get('public/:slug')
+  @ApiOperation({
+    summary:
+      'Vitrina pública condicionada de una tienda artesanal con sus productos y contactos autorizados',
+  })
+  getPublicBySlug(@Param('slug') slug: string) {
+    return this.storesService.getPublicStoreBySlug(slug);
+  }
 
   @Get('admin')
   @ApiBearerAuth()

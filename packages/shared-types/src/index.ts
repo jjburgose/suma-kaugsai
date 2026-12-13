@@ -1334,6 +1334,7 @@ export interface CabinHostPublicBrief {
   city: string;
   department: string | null;
   logoUrl: string | null;
+  showBrandPublicly?: boolean;
 }
 
 export interface CabinHostAdminItem extends CabinHostPublicBrief {
@@ -2013,4 +2014,63 @@ export interface AdminReviewModerationListResponse {
     total: number;
     totalPages: number;
   };
+}
+
+// ============================================================================
+// FASE 6 — VITRINAS PÚBLICAS CONDICIONADAS POR SERVICIO
+// ============================================================================
+
+export interface PublicStoreContact {
+  email: string | null;
+  phone: string | null;
+  whatsapp: string | null;
+}
+
+export interface PublicStoreCard {
+  id: string;
+  slug: string;
+  name: string;
+  shortDesc: string | null;
+  culturalFocus: string | null;
+  city: string;
+  department: string | null;
+  logoUrl: string | null;
+  coverImageUrl: string | null;
+  isOfficial: boolean;
+  productsCount: number;
+  publicContact: PublicStoreContact | null;
+  publicAddress: string | null;
+  publicSocialLinks: Record<string, string> | null;
+}
+
+export interface PublicStoreDetail extends PublicStoreCard {
+  description: string | null;
+  businessHours: string | null;
+  shippingPolicy: string | null;
+  returnPolicy: string | null;
+  allowsNationalShipping: boolean;
+  allowsLocalPickup: boolean;
+  defaultShippingFee: number;
+  products: ProductItem[];
+}
+
+export interface PublicCabinHostDetail {
+  id: string;
+  slug: string;
+  name: string;
+  shortDesc: string | null;
+  description: string | null;
+  culturalFocus: string | null;
+  city: string;
+  department: string | null;
+  logoUrl: string | null;
+  coverImageUrl: string | null;
+  checkInTime: string | null;
+  checkOutTime: string | null;
+  policies: string | null;
+  cabinsCount: number;
+  publicContact: PublicStoreContact | null;
+  publicAddress: string | null;
+  publicSocialLinks: Record<string, string> | null;
+  cabins: CabinPublicItem[];
 }

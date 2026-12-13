@@ -229,7 +229,16 @@ export default function PublicProductDetailPage() {
                         Origen autorizado
                       </p>
                       <p className="font-serif text-base font-semibold text-brand-forest">
-                        {product.storeName ?? 'Tienda Artesanal Aliada'}
+                        {product.storeSlug ? (
+                          <Link
+                            href={`/tiendas/${product.storeSlug}`}
+                            className="hover:underline"
+                          >
+                            {product.storeName ?? 'Tienda Artesanal Aliada'}
+                          </Link>
+                        ) : (
+                          (product.storeName ?? 'Tienda Artesanal Aliada')
+                        )}
                       </p>
                     </div>
                   </div>

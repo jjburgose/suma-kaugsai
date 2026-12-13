@@ -30,6 +30,7 @@ import {
   type CabinPublicItem,
   type CabinReviewItem,
   type GlobalTariffConfig,
+  type PublicCabinHostDetail,
   type ReviewModerationMode as SharedReviewModerationMode,
   type ReviewModerationStatus as SharedReviewModerationStatus,
 } from '@suma-kaugsai/shared-types';
@@ -725,6 +726,65 @@ export class CabinsService {
     return {
       ...this.mapPublicCabin(cabin),
       reviews,
+    };
+  }
+
+  async getPublicHostBySlug(slug: string): Promise<PublicCabinHostDetail> {
+    const host = await this.prisma.cabinHost.findFirst({
+      where: {
+        slug,
+        deletedAt: null,
+        isActive: true,
+        approvalStatus: ApprovalStatus.aprobada,
+        showBrandPublicly: true,
+      },
+      include: {
+        cabins: {
+          where: {
+            deletedAt: null,
+            isPublic: true,
+            availabilityStatus: { not: CabinAvailabilityStatus.inactiva },
+          },
+          include: CABIN_INCLUDE,
+          orderBy: [{ ratingAvg: 'desc' }, { createdAt: 'desc' }],
+        },
+      },
+    });
+
+    if (!host) {
+      throw new NotFoundException({
+        code: 'CABIN_HOST_NOT_FOUND',
+        message: 'Vitrina de entidad anfitriona no encontrada o no habilitada públicamente.',
+      });
+    }
+
+    return {
+      id: host.id,
+      slug: host.slug,
+      name: host.name,
+      shortDesc: host.shortDesc,
+      description: host.description,
+      culturalFocus: host.culturalFocus,
+      city: host.city,
+      department: host.department,
+      logoUrl: host.logoUrl,
+      coverImageUrl: host.coverImageUrl,
+      checkInTime: host.checkInTime,
+      checkOutTime: host.checkOutTime,
+      policies: host.policies,
+      cabinsCount: host.cabins.length,
+      publicContact: host.showContactPublicly
+        ? {
+            email: host.contactEmail,
+            phone: host.contactPhone,
+            whatsapp: host.contactWhatsapp,
+          }
+        : null,
+      publicAddress: host.showAddressPublicly ? host.exactAddress : null,
+      publicSocialLinks: host.showSocialLinksPublicly
+        ? normalizeSocialLinksMap(host.socialLinks)
+        : null,
+      cabins: host.cabins.map((c) => this.mapPublicCabin(c)),
     };
   }
 
@@ -1522,6 +1582,7 @@ export class CabinsService {
         city: c.host.city,
         department: c.host.department,
         logoUrl: c.host.logoUrl,
+        showBrandPublicly: Boolean(c.host.showBrandPublicly),
       },
       slug: c.slug,
       name: c.name,

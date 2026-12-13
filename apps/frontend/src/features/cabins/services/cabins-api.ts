@@ -7,6 +7,7 @@ import type {
   CabinPublicItem,
   CabinReviewItem,
   CeremonyServiceCategory,
+  PublicCabinHostDetail,
 } from '@suma-kaugsai/shared-types';
 import type {
   CreateCabinBookingInput,
@@ -56,6 +57,13 @@ export const cabinsApi = {
     return apiRequest<CabinPublicDetail>(`/cabins/public/${encodeURIComponent(slugOrId)}`, {
       skipAuth: true,
     });
+  },
+
+  getPublicHostDetail(slug: string): Promise<PublicCabinHostDetail> {
+    return apiRequest<PublicCabinHostDetail>(
+      `/cabins/hosts/public/${encodeURIComponent(slug)}`,
+      { skipAuth: true },
+    );
   },
 
   // --- Entidades Anfitrionas (Admin / CABIN_ADMIN propio) ---

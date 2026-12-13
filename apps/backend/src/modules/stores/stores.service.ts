@@ -10,6 +10,7 @@ import {
   ApprovalStatus,
   PartnerEntityType,
   type Prisma,
+  ProductStatus,
   ReviewModerationMode,
 } from '@prisma/client';
 import {
@@ -17,6 +18,9 @@ import {
   PERMISSIONS,
   type ApprovalStatus as SharedApprovalStatus,
   type GlobalTariffConfig,
+  type ProductItem,
+  type PublicStoreCard,
+  type PublicStoreDetail,
   type ReviewModerationMode as SharedReviewModerationMode,
   type StoreAdminItem,
   type StoreCapabilities,
@@ -242,6 +246,17 @@ export class StoresService {
 
     if (!canManageAll) {
       if (existing.userId !== actor.id) {
+        await this.auditService.record({
+          userId: actor.id,
+          module: 'stores',
+          action: 'STORE_ACCESS_DENIED',
+          entityName: 'Store',
+          entityId: id,
+          outcome: 'denied',
+          ipAddress: meta.ipAddress,
+          userAgent: meta.userAgent,
+          requestId: meta.requestId,
+        });
         throw new ForbiddenException({
           code: 'STORE_OWNERSHIP_REQUIRED',
           message: 'Solo puedes modificar tiendas de tu propiedad.',
@@ -517,6 +532,207 @@ export class StoresService {
 
     const tariffs = await this.tariffsService.getGlobalTariffConfig();
     return this.mapStoreAdminItem(updated, tariffs);
+  }
+
+  // ============================================================================
+  // VITRINAS PÚBLICAS CONDICIONADAS POR SERVICIO (FASE 6)
+  // ============================================================================
+
+  async listPublicStores(query: { search?: string; city?: string } = {}): Promise<PublicStoreCard[]> {
+    const where: Prisma.StoreWhereInput = {
+      deletedAt: null,
+      isActive: true,
+      approvalStatus: ApprovalStatus.aprobada,
+      showBrandPublicly: true,
+    };
+
+    if (query.city?.trim()) {
+      where.city = { contains: query.city.trim() };
+    }
+    if (query.search?.trim()) {
+      const term = query.search.trim();
+      where.OR = [
+        { name: { contains: term } },
+        { shortDesc: { contains: term } },
+        { culturalFocus: { contains: term } },
+        { city: { contains: term } },
+        { department: { contains: term } },
+      ];
+    }
+
+    const stores = await this.prisma.store.findMany({
+      where,
+      include: {
+        _count: {
+          select: {
+            products: {
+              where: {
+                deletedAt: null,
+                isVisible: true,
+                status: ProductStatus.activo,
+              },
+            },
+          },
+        },
+      },
+      orderBy: [{ isOfficial: 'desc' }, { createdAt: 'asc' }],
+      take: 60,
+    });
+
+    return stores.map((s) => ({
+      id: s.id,
+      slug: s.slug,
+      name: s.name,
+      shortDesc: s.shortDesc,
+      culturalFocus: s.culturalFocus,
+      city: s.city,
+      department: s.department,
+      logoUrl: s.logoUrl,
+      coverImageUrl: s.coverImageUrl,
+      isOfficial: s.isOfficial,
+      productsCount: s._count.products,
+      publicContact: s.showContactPublicly
+        ? {
+            email: s.contactEmail,
+            phone: s.contactPhone,
+            whatsapp: s.contactWhatsapp,
+          }
+        : null,
+      publicAddress: s.showAddressPublicly ? s.address : null,
+      publicSocialLinks: s.showSocialLinksPublicly ? normalizeSocialLinks(s.socialLinks) : null,
+    }));
+  }
+
+  async getPublicStoreBySlug(slug: string): Promise<PublicStoreDetail> {
+    const store = await this.prisma.store.findFirst({
+      where: {
+        slug,
+        deletedAt: null,
+        isActive: true,
+        approvalStatus: ApprovalStatus.aprobada,
+        showBrandPublicly: true,
+      },
+      include: {
+        products: {
+          where: {
+            deletedAt: null,
+            isVisible: true,
+            status: ProductStatus.activo,
+          },
+          include: {
+            category: { select: { name: true, slug: true } },
+            images: { orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }] },
+            variants: {
+              where: { isActive: true },
+              include: { inventory: { select: { id: true, stockActual: true } } },
+            },
+            inventories: { select: { id: true, variantId: true, stockActual: true } },
+          },
+          orderBy: [{ isFeatured: 'desc' }, { createdAt: 'desc' }],
+          take: 100,
+        },
+      },
+    });
+
+    if (!store) {
+      throw new NotFoundException({
+        code: 'STORE_NOT_FOUND',
+        message: 'Vitrina de tienda no encontrada o no habilitada públicamente.',
+      });
+    }
+
+    const socialMap = store.showSocialLinksPublicly ? normalizeSocialLinks(store.socialLinks) : null;
+
+    const products: ProductItem[] = store.products.map((p) => {
+      const baseInventory = p.inventories.find((inv) => inv.variantId === null);
+      const totalStock = p.inventories.reduce((acc, inv) => acc + inv.stockActual, 0);
+      const price = Number(p.price);
+      const promoPrice = p.promoPrice !== null ? Number(p.promoPrice) : null;
+      const showContact = Boolean(store.showContactPublicly || p.exposeStorePhone);
+      const showAddress = Boolean(store.showAddressPublicly || p.exposeStoreAddress);
+
+      return {
+        id: p.id,
+        storeId: p.storeId,
+        storeName: store.name,
+        storeSlug: store.slug,
+        storeLogoUrl: store.logoUrl,
+        storeCity: store.city,
+        publicContactPhone: showContact ? store.contactPhone : null,
+        publicContactWhatsapp: showContact ? store.contactWhatsapp : null,
+        publicAddress: showAddress ? store.address : null,
+        publicSocialLinks: socialMap,
+        ratingAvg: Number(p.ratingAvg),
+        ratingCount: p.ratingCount,
+        categoryId: p.categoryId,
+        categoryName: p.category.name,
+        categorySlug: p.category.slug,
+        slug: p.slug,
+        sku: p.sku,
+        referenceCode: p.referenceCode,
+        name: p.name,
+        shortDesc: p.shortDesc,
+        description: p.description,
+        price,
+        promoPrice,
+        effectivePrice: promoPrice !== null && promoPrice < price ? promoPrice : price,
+        weightGrams: p.weightGrams !== null ? Number(p.weightGrams) : null,
+        dimensions: p.dimensions,
+        regulatoryNote: p.regulatoryNote,
+        status: p.status,
+        isVisible: p.isVisible,
+        isFeatured: p.isFeatured,
+        totalStock,
+        baseInventoryId: baseInventory?.id ?? null,
+        images: p.images,
+        variants: p.variants.map((v) => ({
+          id: v.id,
+          sku: v.sku,
+          name: v.name,
+          attributes:
+            v.attributes && typeof v.attributes === 'object' && !Array.isArray(v.attributes)
+              ? (v.attributes as Record<string, unknown>)
+              : null,
+          priceOverride: v.priceOverride !== null ? Number(v.priceOverride) : null,
+          isActive: v.isActive,
+          stockActual: v.inventory?.stockActual ?? 0,
+          inventoryId: v.inventory?.id ?? null,
+        })),
+        createdAt: p.createdAt.toISOString(),
+        updatedAt: p.updatedAt.toISOString(),
+      };
+    });
+
+    return {
+      id: store.id,
+      slug: store.slug,
+      name: store.name,
+      shortDesc: store.shortDesc,
+      description: store.description,
+      culturalFocus: store.culturalFocus,
+      city: store.city,
+      department: store.department,
+      logoUrl: store.logoUrl,
+      coverImageUrl: store.coverImageUrl,
+      isOfficial: store.isOfficial,
+      businessHours: store.businessHours,
+      shippingPolicy: store.shippingPolicy,
+      returnPolicy: store.returnPolicy,
+      allowsNationalShipping: store.allowsNationalShipping,
+      allowsLocalPickup: store.allowsLocalPickup,
+      defaultShippingFee: Number(store.defaultShippingFee),
+      productsCount: products.length,
+      publicContact: store.showContactPublicly
+        ? {
+            email: store.contactEmail,
+            phone: store.contactPhone,
+            whatsapp: store.contactWhatsapp,
+          }
+        : null,
+      publicAddress: store.showAddressPublicly ? store.address : null,
+      publicSocialLinks: socialMap,
+      products,
+    };
   }
 
   private mapStoreAdminItem(

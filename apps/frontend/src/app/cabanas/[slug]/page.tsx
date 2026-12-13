@@ -477,6 +477,17 @@ export default function CabinDetailPage() {
                         pago.
                       </span>
                     </div>
+
+                    {cabin.host.showBrandPublicly && (
+                      <div className="pt-1">
+                        <Link
+                          href={`/cabanas/anfitriones/${cabin.host.slug}`}
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-forest hover:underline"
+                        >
+                          Ver perfil y todas las cabañas de {cabin.host.name} →
+                        </Link>
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
 
