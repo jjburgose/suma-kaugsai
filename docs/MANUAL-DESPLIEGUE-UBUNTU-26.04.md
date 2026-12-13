@@ -149,7 +149,7 @@ sudo su - deploy
 
 ### Opción A — Desde repositorio Git (recomendado)
 ```bash
-git clone https://github.com/TU_ORG/SUMA-KAUGSAI.git /var/www/suma-kaugsai
+git clone https://github.com/jjburgose/suma-kaugsai.git /var/www/suma-kaugsai
 cd /var/www/suma-kaugsai
 ```
 
@@ -362,9 +362,12 @@ pm2 save
 pm2 status
 ```
 
-Configura el servicio de arranque del sistema (ejecuta el comando `sudo env PATH=...` que te imprimirá `pm2 startup`):
+Configura el servicio de arranque automático en Ubuntu (ejecutar desde tu usuario con `sudo`, por ejemplo `pioxii`, **sin** necesitar clave para `deploy`):
 ```bash
-pm2 startup systemd -u deploy --hp /home/deploy
+sudo -u deploy pm2 save
+sudo env PATH=$PATH:/usr/bin pm2 startup systemd -u deploy --hp /home/deploy
+sudo systemctl enable mariadb apache2 pm2-deploy
+sudo systemctl is-enabled mariadb apache2 pm2-deploy
 ```
 
 Verifica localmente que ambos respondan antes de pasar a Nginx:
@@ -454,6 +457,101 @@ sudo certbot --nginx -d tudominio.com -d www.tudominio.com --redirect
 Verifica la renovación automática:
 ```bash
 sudo certbot renew --dry-run
+```
+
+---
+
+## 10B. Alternativa: Usar Apache2 como Reverse Proxy (si ya tienes Apache instalado)
+
+Si tu servidor ya tiene **Apache2** escuchando en los puertos `80`/`443`, **no uses Nginx** (entran en conflicto por el mismo puerto). Usa Apache2 directamente:
+
+### 10B.1. Desactivar/quitar Nginx (si lo instalaste y falló al iniciar)
+```bash
+sudo systemctl stop nginx 2>/dev/null || true
+sudo systemctl disable nginx 2>/dev/null || true
+sudo apt remove --purge -y nginx nginx-common
+sudo apt autoremove -y
+```
+
+### 10B.2. Habilitar módulos de Reverse Proxy en Apache2 y permitirlo en UFW
+```bash
+sudo a2enmod proxy proxy_http proxy_wstunnel headers rewrite ssl
+sudo ufw allow 'Apache Full'
+```
+
+### 10B.3. Crear VirtualHost `/etc/apache2/sites-available/suma-kaugsai.conf`
+Reemplaza `tudominio.com` por tu dominio (o subdominio, p. ej. `sumakaugsai.tudominio.com`):
+
+```bash
+sudo tee /etc/apache2/sites-available/suma-kaugsai.conf > /dev/null << 'EOF'
+<VirtualHost *:80>
+    ServerName tudominio.com
+    ServerAlias www.tudominio.com
+
+    ProxyPreserveHost On
+    ProxyRequests Off
+    ProxyTimeout 60
+    LimitRequestBody 10485760
+
+    # Cabeceras de seguridad
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+
+    # Backend NestJS (/api/*) — DEBE ir antes que "/"
+    ProxyPass /api/ http://127.0.0.1:4000/api/
+    ProxyPassReverse /api/ http://127.0.0.1:4000/api/
+
+    # Frontend Next.js (/)
+    ProxyPass / http://127.0.0.1:3000/
+    ProxyPassReverse / http://127.0.0.1:3000/
+
+    ErrorLog ${APACHE_LOG_DIR}/suma-kaugsai-error.log
+    CustomLog ${APACHE_LOG_DIR}/suma-kaugsai-access.log combined
+</VirtualHost>
+EOF
+```
+
+### 10B.4. Activar el sitio y recargar Apache2
+```bash
+sudo a2ensite suma-kaugsai.conf
+sudo apache2ctl configtest
+sudo systemctl reload apache2
+```
+
+### 10B.5. Acceso temporal por IP pública en puerto `8080` (sin afectar otros sitios en puerto `80`)
+Si tu servidor ya aloja otros sitios en Apache2 y el DNS de `sumakaugsai.nexuscloud.com.co` aún no se ha propagado, puedes habilitar temporalmente el puerto `8080`:
+
+```bash
+sudo ufw allow 8080/tcp
+grep -q "Listen 8080" /etc/apache2/ports.conf || echo "Listen 8080" | sudo tee -a /etc/apache2/ports.conf
+```
+Agrega un bloque `<VirtualHost *:8080>` con los mismos `ProxyPass /api/` y `ProxyPass /` en `/etc/apache2/sites-available/sumakaugsai.nexuscloud.com.co.conf`, ajusta temporalmente en `.env`, `apps/backend/.env` y `apps/frontend/.env.production`:
+```env
+CORS_ORIGINS=http://IP_PUBLICA:8080,https://sumakaugsai.nexuscloud.com.co
+COOKIE_SECURE=false
+NEXT_PUBLIC_API_URL=http://IP_PUBLICA:8080/api
+```
+Recompila el frontend, copia `static`/`public` al `standalone` y ejecuta `pm2 reload ecosystem.config.cjs`.
+
+### 10B.6. Activar HTTPS gratuito con Certbot para Apache (cuando el DNS resuelva)
+> **Nota importante sobre DNS en cPanel (Zone Editor):** crea el registro `A` de `sumakaugsai.nexuscloud.com.co.` dentro de la **zona del dominio principal** (`nexuscloud.com.co`), NO como una zona DNS independiente del subdominio. Antes de correr Certbot, verifica que los servidores DNS autoritativos ya respondan tu IP:
+> ```bash
+> dig +short nexuscloud.com.co NS
+> dig @8.8.8.8 +short sumakaugsai.nexuscloud.com.co A
+> ```
+
+```bash
+sudo apt install -y certbot python3-certbot-apache
+sudo certbot --apache -d sumakaugsai.nexuscloud.com.co --redirect
+```
+
+Luego agrega `RequestHeader set X-Forwarded-Proto "https"` dentro del bloque `<VirtualHost *:443>` generado por Certbot y recarga Apache2:
+```bash
+sudo sed -i '/ProxyPreserveHost On/a \    RequestHeader set X-Forwarded-Proto "https"' /etc/apache2/sites-available/sumakaugsai.nexuscloud.com.co-le-ssl.conf
+sudo apache2ctl configtest
+sudo systemctl reload apache2
 ```
 
 ---
@@ -572,4 +670,30 @@ pm2 status
 | **Imágenes o CSS no cargan en Next.js** | Faltó copiar `.next/static` y `public` al directorio `standalone` | Ejecuta los dos comandos `cp -r` del Paso 8.7 y reinicia `suma-kaugsai-frontend`. |
 | **Error `413 Request Entity Too Large` al subir fotos/comprobantes** | Límite por defecto de Nginx (1 MB) | Verifica `client_max_body_size 10m;` en `/etc/nginx/sites-available/suma-kaugsai` y recarga Nginx (`sudo systemctl reload nginx`). |
 | **Error de permisos al subir imágenes** | La carpeta `/var/lib/suma-kaugsai/storage` pertenece a `root` | Ejecuta `sudo chown -R deploy:deploy /var/lib/suma-kaugsai`. |
+| **Login dice `INVALID_CREDENTIALS` tras `bootstrap-admin`** | La contraseña contenía caracteres especiales (`*`, `$`, `!`) entre comillas dobles en Bash, o el usuario ya existía con otra contraseña (`bootstrap-admin` no sobrescribe claves existentes) | Usa **comillas simples** (`'...'`) al pasar `BOOTSTRAP_ADMIN_PASSWORD`, o actualiza el hash Argon2id desde `/var/www/suma-kaugsai/apps/backend` con `PrismaClient` + `@node-rs/argon2`. |
+| **Certbot falla con `NXDOMAIN`** | El registro `A` del subdominio no existe en la zona padre (`nexuscloud.com.co`) o se creó en una zona separada en cPanel | Verifica con `dig +short nexuscloud.com.co NS` y crea el registro `A` dentro de **Manage Zone → `nexuscloud.com.co`**. |
 | **Ver logs en tiempo real** | Diagnóstico general | `pm2 logs suma-kaugsai-backend --lines 100` o `pm2 logs suma-kaugsai-frontend --lines 100`. |
+
+---
+
+## 16. Pendientes para Puesta en Producción Definitiva (Estado del Servidor Actual)
+
+La aplicación ya está instalada, compilada, con acceso funcional por IP pública (`http://185.240.88.10:8080`) y con arranque automático (`mariadb`, `apache2`, `pm2-deploy`). Restan los siguientes pasos para el lanzamiento público oficial:
+
+### A. Infraestructura, Dominio y Seguridad
+- [ ] **Corregir registro DNS `A`** de `sumakaugsai.nexuscloud.com.co.` dentro de la zona principal **`nexuscloud.com.co`** (en cPanel de Gopher Colombia → *Zone Editor → Administrar `nexuscloud.com.co`*) apuntando a `185.240.88.10` y confirmar con `dig @8.8.8.8 +short sumakaugsai.nexuscloud.com.co A`.
+- [ ] **Emitir certificado HTTPS** con `sudo certbot --apache -d sumakaugsai.nexuscloud.com.co --redirect` y añadir `RequestHeader set X-Forwarded-Proto "https"` en el VirtualHost `:443`.
+- [ ] **Pasar variables de entorno a HTTPS** en `.env`, `apps/backend/.env` y `apps/frontend/.env.production`:
+  - `CORS_ORIGINS=https://sumakaugsai.nexuscloud.com.co`
+  - `COOKIE_SECURE=true`
+  - `NEXT_PUBLIC_API_URL=https://sumakaugsai.nexuscloud.com.co/api`
+  - Recompilar el frontend (`pnpm --filter @suma-kaugsai/frontend build`), copiar `.next/static` y `public` al `standalone`, y ejecutar `pm2 reload ecosystem.config.cjs`.
+- [ ] **Cerrar puerto temporal `8080`** (opcional una vez funcione HTTPS): quitar `Listen 8080` / `<VirtualHost *:8080>` y ejecutar `sudo ufw delete allow 8080/tcp`.
+- [ ] **Activar backups automáticos diarios** (Paso 12: script `/usr/local/bin/backup-suma-kaugsai.sh` + `crontab`) y respaldar en lugar seguro externo la clave **`HEALTH_DATA_KEK_V1`**.
+- [ ] **Rotar contraseñas temporales** usadas durante la configuración inicial (Superadministrador y usuario de MariaDB si aplica).
+
+### B. Integraciones Comerciales y Operativas
+- [ ] **Pasarela de pagos en línea (Wompi / Mercado Pago / Stripe):** completar afiliación comercial, cambiar `PAYMENT_GATEWAY_MODE=production`, cargar las llaves productivas en `.env` / `apps/backend/.env`, configurar la URL del webhook (`https://sumakaugsai.nexuscloud.com.co/api/webhooks/<proveedor>`) y reiniciar el backend.
+- [ ] **Correo transaccional real (SMTP):** crear cuenta de correo oficial (ej. `no-reply@sumakaugsai.nexuscloud.com.co` o dominio institucional), configurar `EMAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` y `EMAIL_FROM`.
+- [ ] **WhatsApp Business API (opcional):** configurar `WHATSAPP_PROVIDER`, `WHATSAPP_API_URL`, `WHATSAPP_API_TOKEN` y `WHATSAPP_PHONE_NUMBER_ID`.
+- [ ] **Validación legal y carga de contenidos definitivos:** revisar textos de privacidad Ley 1581 y políticas de cancelación/reembolso; cargar logos, datos reales de contacto en `/admin/configuracion`, fotografías definitivas de Malocas, Taitas, Ceremonias, Cabañas/Entidades Anfitrionas y productos de la Tienda Cultural.
