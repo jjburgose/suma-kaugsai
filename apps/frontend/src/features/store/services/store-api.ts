@@ -225,8 +225,9 @@ export const storeApi = {
     return apiRequest<PaginatedResult<OrderListItem>>(`/orders${qs ? `?${qs}` : ''}`);
   },
 
-  getOrder(id: string): Promise<OrderDetail> {
-    return apiRequest<OrderDetail>(`/orders/${id}`);
+  getOrder(id: string, scope?: 'mine'): Promise<OrderDetail> {
+    const qs = scope === 'mine' ? '?scope=mine' : '';
+    return apiRequest<OrderDetail>(`/orders/${id}${qs}`);
   },
 
   updateOrderStatus(id: string, input: UpdateOrderStatusInput): Promise<OrderDetail> {

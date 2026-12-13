@@ -7,15 +7,3 @@
     @apply bg-brand-cream text-brand-ink antialiased;
   }
 }
-
-/* Patrón geométrico discreto inspirado en cestería natural (sin símbolos rituales sagrados) */
-.woven-divider {
-  height: 10px;
-  background-image: repeating-linear-gradient(
-    45deg,
-    rgba(30, 58, 47, 0.14) 0,
-    rgba(30, 58, 47, 0.14) 6px,
-    transparent 6px,
-    transparent 12px
-  );
-}

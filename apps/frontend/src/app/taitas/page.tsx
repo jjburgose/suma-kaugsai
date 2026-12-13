@@ -21,7 +21,6 @@ export default function PublicTaitasPage() {
   return (
     <div className="flex min-h-screen flex-col bg-brand-cream">
       <SiteHeader />
-      <div className="woven-divider" aria-hidden="true" />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-8 sm:py-10">
         <div className="max-w-3xl space-y-3">

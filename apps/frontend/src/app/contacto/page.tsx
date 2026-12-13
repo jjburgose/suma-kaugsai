@@ -6,7 +6,6 @@ export default function ContactoPage() {
   return (
     <div className="flex min-h-screen flex-col bg-brand-cream">
       <SiteHeader />
-      <div className="woven-divider" aria-hidden="true" />
       <main className="flex-1">
         <ContactFormSection />
       </main>

@@ -27,7 +27,6 @@ export default function PublicStoresDirectoryPage() {
   return (
     <div className="flex min-h-screen flex-col bg-brand-cream">
       <SiteHeader />
-      <div className="woven-divider" aria-hidden="true" />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-10">
         <div className="flex flex-wrap items-end justify-between gap-4">

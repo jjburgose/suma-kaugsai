@@ -479,9 +479,14 @@ export interface MalocaItem {
   contactWhatsapp?: string | null;
   socialLinks?: Record<string, string> | null;
   showSocialLinksPublicly?: boolean;
+  taitaId?: string | null;
+  taitaName?: string | null;
+  lineageOrCabildo?: string | null;
   isActive: boolean;
   isPublic: boolean;
   ceremoniesCount: number;
+  activeCeremoniesCount?: number;
+  deletedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -497,6 +502,9 @@ export interface CeremonyMalocaBrief {
   coverImageUrl: string | null;
   galleryUrls: string[];
   mapUrl: string | null;
+  taitaId?: string | null;
+  taitaName?: string | null;
+  lineageOrCabildo?: string | null;
 }
 
 export interface CeremonyItem {

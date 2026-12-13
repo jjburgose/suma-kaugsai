@@ -2,7 +2,7 @@
 
 import type { EligibleProductReviewItem, OrderListItem } from '@suma-kaugsai/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CreditCard, Loader2, ShoppingBag, Star, XCircle } from 'lucide-react';
+import { CreditCard, Eye, Loader2, ShoppingBag, Star, XCircle } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
@@ -16,6 +16,7 @@ import { PaymentModal } from '@/features/finance/components/payment-modal';
 import { reviewsApi } from '@/features/reviews/services/reviews-api';
 import { ApiClientError } from '@/services/api-client';
 import { storeApi } from '../services/store-api';
+import { OrderDetailModal } from './order-detail-modal';
 import {
   DELIVERY_METHOD_LABELS,
   ORDER_STATUS_LABELS,
@@ -25,6 +26,7 @@ import {
 export function MyOrdersPanel() {
   const queryClient = useQueryClient();
   const [payOrder, setPayOrder] = useState<OrderListItem | null>(null);
+  const [detailOrder, setDetailOrder] = useState<{ id: string; code: string } | null>(null);
   const [reviewOrderId, setReviewOrderId] = useState<string | null>(null);
   const [selectedItem, setSelectedItem] = useState<EligibleProductReviewItem | null>(null);
   const [rating, setRating] = useState(5);
@@ -169,6 +171,14 @@ export function MyOrdersPanel() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setDetailOrder({ id: order.id, code: order.code })}
+                  >
+                    <Eye className="mr-1.5 h-3.5 w-3.5" />
+                    Ver detalle
+                  </Button>
                   {reviewItems.length > 0 && (
                     <Button
                       size="sm"
@@ -215,6 +225,13 @@ export function MyOrdersPanel() {
           })
         )}
       </CardContent>
+
+      <OrderDetailModal
+        orderId={detailOrder?.id ?? null}
+        orderCode={detailOrder?.code}
+        onClose={() => setDetailOrder(null)}
+        scope="mine"
+      />
 
       {payOrder && (
         <PaymentModal

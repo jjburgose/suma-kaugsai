@@ -74,13 +74,13 @@ interface CabinServiceDraft {
   isActive: boolean;
 }
 
-type CabinModalSection = 'general' | 'rates' | 'photos' | 'services';
+type CabinModalSection = 'general' | 'rates' | 'services' | 'photos';
 
 const CABIN_MODAL_SECTIONS: Array<{ id: CabinModalSection; label: string }> = [
   { id: 'general', label: '1. General y Ubicación' },
   { id: 'rates', label: '2. Capacidad y Tarifa' },
-  { id: 'photos', label: '3. Fotografías' },
-  { id: 'services', label: '4. Servicios' },
+  { id: 'services', label: '3. Servicios' },
+  { id: 'photos', label: '4. Fotografías' },
 ];
 
 type HostModalSection = 'public' | 'private';

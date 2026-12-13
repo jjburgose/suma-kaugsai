@@ -25,9 +25,12 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ImageGalleryViewer } from '@/components/ui/image-gallery-viewer';
 import { useAuthStore } from '@/features/auth/store/auth-store';
 import { HealthScreeningFormModal } from '@/features/ceremonies/components/health-screening-form-modal';
 import { ceremoniesApi } from '@/features/ceremonies/services/ceremonies-api';
+import { parseGuidanceTextToItems } from '@/features/ceremonies/utils/ceremony-guidance';
+import { resolveCeremonyImageUrl } from '@/features/ceremonies/utils/ceremony-media';
 import {
   formatCurrencyCOP,
   RESERVATION_STATUS_LABELS,
@@ -104,7 +107,6 @@ export default function PublicCeremonyDetailPage() {
   return (
     <div className="flex min-h-screen flex-col bg-brand-cream">
       <SiteHeader />
-      <div className="woven-divider" aria-hidden="true" />
 
       <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-10">
         <Link
@@ -144,11 +146,11 @@ export default function PublicCeremonyDetailPage() {
                 )}
               </div>
 
-              {resolveMediaUrl(ceremony.coverImageUrl) && (
+              {resolveCeremonyImageUrl(ceremony) && (
                 <div className="overflow-hidden rounded-xl border border-brand-forest/15 bg-brand-sand/40">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={resolveMediaUrl(ceremony.coverImageUrl)!}
+                    src={resolveCeremonyImageUrl(ceremony)!}
                     alt={ceremony.title}
                     className="max-h-96 w-full object-cover"
                   />
@@ -177,6 +179,20 @@ export default function PublicCeremonyDetailPage() {
                         ? ` · ${ceremony.maloca.addressDetails}`
                         : ''}
                     </p>
+                    {(ceremony.maloca.taitaName || ceremony.maloca.lineageOrCabildo) && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {ceremony.maloca.taitaName && (
+                          <Badge variant="ochre" className="text-[11px]">
+                            Taita: {ceremony.maloca.taitaName}
+                          </Badge>
+                        )}
+                        {ceremony.maloca.lineageOrCabildo && (
+                          <Badge variant="muted" className="text-[11px]">
+                            {ceremony.maloca.lineageOrCabildo}
+                          </Badge>
+                        )}
+                      </div>
+                    )}
                   </CardHeader>
                   <CardContent className="space-y-4">
                     {(() => {
@@ -185,30 +201,17 @@ export default function PublicCeremonyDetailPage() {
                           [
                             ceremony.maloca.coverImageUrl,
                             ...(ceremony.maloca.galleryUrls ?? []),
-                          ].filter((u): u is string => Boolean(u)),
+                          ]
+                            .map((u) => resolveMediaUrl(u))
+                            .filter((u): u is string => Boolean(u)),
                         ),
                       );
                       if (photos.length === 0) return null;
                       return (
-                        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                          {photos.slice(0, 6).map((url) => {
-                            const src = resolveMediaUrl(url);
-                            if (!src) return null;
-                            return (
-                              <div
-                                key={url}
-                                className="h-32 overflow-hidden rounded-lg border border-brand-forest/15 bg-brand-sand/30"
-                              >
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img
-                                  src={src}
-                                  alt={ceremony.maloca?.name ?? 'Maloca'}
-                                  className="h-full w-full object-cover"
-                                />
-                              </div>
-                            );
-                          })}
-                        </div>
+                        <ImageGalleryViewer
+                          images={photos}
+                          title={ceremony.maloca.name}
+                        />
                       );
                     })()}
 
@@ -241,16 +244,27 @@ export default function PublicCeremonyDetailPage() {
                 </Card>
               )}
 
-              {ceremony.preparationInfo && (
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-2xl">Guía de preparación</CardTitle>
-                  </CardHeader>
-                  <CardContent className="whitespace-pre-line text-sm leading-relaxed text-brand-ink/85">
-                    {ceremony.preparationInfo}
-                  </CardContent>
-                </Card>
-              )}
+              {ceremony.preparationInfo && (() => {
+                const prepItems = parseGuidanceTextToItems(ceremony.preparationInfo);
+                if (prepItems.length === 0) return null;
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-2xl">Guía de preparación</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <ul className="space-y-2 text-sm leading-relaxed text-brand-ink/85">
+                        {prepItems.map((item, idx) => (
+                          <li key={`prep-${idx}`} className="flex items-start gap-2.5">
+                            <Check className="mt-1 h-4 w-4 shrink-0 text-brand-moss" />
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </CardContent>
+                  </Card>
+                );
+              })()}
 
               {activeServices.length > 0 && (
                 <Card>
@@ -355,27 +369,46 @@ export default function PublicCeremonyDetailPage() {
                 </Card>
               )}
 
-              {(ceremony.requirements || ceremony.conditions) && (
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-2xl">Requisitos y normas de convivencia</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3 text-sm leading-relaxed text-brand-ink/85">
-                    {ceremony.requirements && (
-                      <div>
-                        <p className="font-semibold text-brand-forest">Requisitos</p>
-                        <p className="whitespace-pre-line">{ceremony.requirements}</p>
-                      </div>
-                    )}
-                    {ceremony.conditions && (
-                      <div>
-                        <p className="font-semibold text-brand-forest">Condiciones</p>
-                        <p className="whitespace-pre-line">{ceremony.conditions}</p>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-              )}
+              {(ceremony.requirements || ceremony.conditions) && (() => {
+                const reqItems = parseGuidanceTextToItems(ceremony.requirements);
+                const condItems = parseGuidanceTextToItems(ceremony.conditions);
+                if (reqItems.length === 0 && condItems.length === 0) return null;
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-2xl">Requisitos y normas de convivencia</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-4 text-sm leading-relaxed text-brand-ink/85">
+                      {reqItems.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="font-semibold text-brand-forest">Requisitos</p>
+                          <ul className="space-y-1.5">
+                            {reqItems.map((item, idx) => (
+                              <li key={`req-${idx}`} className="flex items-start gap-2.5">
+                                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-brand-forest" />
+                                <span>{item}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {condItems.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="font-semibold text-brand-forest">Condiciones</p>
+                          <ul className="space-y-1.5">
+                            {condItems.map((item, idx) => (
+                              <li key={`cond-${idx}`} className="flex items-start gap-2.5">
+                                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-brand-earth" />
+                                <span>{item}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                );
+              })()}
 
               {ceremony.taitas.length > 0 && (
                 <Card>

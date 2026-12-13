@@ -6,16 +6,20 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Edit3,
   ExternalLink,
+  HeartHandshake,
   Home,
   ImagePlus,
+  Landmark,
   Loader2,
   MapPin,
   Plus,
+  RotateCcw,
   Search,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useMemo, useRef, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -25,10 +29,20 @@ import { ImageUploadField } from '@/components/ui/image-upload-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Modal } from '@/components/ui/modal';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { SocialLinksFields } from '@/components/ui/social-links-fields';
+import { adminAdvancedApi } from '@/features/admin-advanced/services/admin-advanced-api';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
 import { useAuthStore } from '@/features/auth/store/auth-store';
+import { CeremonyGuidanceField } from '@/features/ceremonies/components/ceremony-guidance-field';
 import { ceremoniesApi } from '@/features/ceremonies/services/ceremonies-api';
+import {
+  CEREMONY_GUIDANCE_SETTING_KEY,
+  getDefaultGuidanceItems,
+  normalizeCeremonyGuidanceCatalog,
+  parseAmenitiesTextToItems,
+  serializeAmenitiesItemsToText,
+} from '@/features/ceremonies/utils/ceremony-guidance';
 import { cleanSocialLinksMap } from '@/lib/contact-links';
 import { resolveMediaUrl, uploadMediaImage } from '@/lib/media';
 import { ApiClientError } from '@/services/api-client';
@@ -39,16 +53,19 @@ function AdminMalocasContent() {
   const canCreate = hasPermission(PERMISSIONS.CEREMONIES_CREATE);
   const canUpdate = hasPermission(PERMISSIONS.CEREMONIES_UPDATE);
   const canDelete = hasPermission(PERMISSIONS.CEREMONIES_DELETE);
+  const canReadTaitas = hasPermission(PERMISSIONS.TAITAS_READ);
 
   const galleryInputRef = useRef<HTMLInputElement>(null);
+  const [viewTab, setViewTab] = useState<'registered' | 'deleted'>('registered');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null,
   );
   const [modalOpen, setModalOpen] = useState(false);
-  const [modalTab, setModalTab] = useState<'info' | 'media'>('info');
+  const [modalTab, setModalTab] = useState<'info' | 'social' | 'media'>('info');
   const [editing, setEditing] = useState<MalocaItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<MalocaItem | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [uploadingGallery, setUploadingGallery] = useState(false);
 
@@ -59,13 +76,15 @@ function AdminMalocasContent() {
     location: '',
     addressDetails: '',
     maxCapacity: 20,
-    amenities: '',
+    amenityItems: [] as string[],
     coverImageUrl: '',
     galleryUrls: [] as string[],
     mapUrl: '',
     contactWhatsapp: '',
     socialLinks: {} as Record<string, string>,
     showSocialLinksPublicly: false,
+    taitaId: '',
+    lineageOrCabildo: '',
     isActive: true,
     isPublic: true,
   });
@@ -75,10 +94,36 @@ function AdminMalocasContent() {
     queryFn: () => ceremoniesApi.listAdminMalocas(true),
   });
 
+  const deletedMalocasQuery = useQuery({
+    queryKey: ['admin', 'malocas', 'deleted'],
+    queryFn: () => ceremoniesApi.listDeletedMalocas(),
+  });
+
+  const taitasQuery = useQuery({
+    queryKey: ['admin', 'malocas', 'taitas', canReadTaitas],
+    queryFn: () =>
+      canReadTaitas ? ceremoniesApi.listAdminTaitas() : ceremoniesApi.listPublicTaitas(),
+    staleTime: 60_000,
+  });
+
+  const publicSettingsQuery = useQuery({
+    queryKey: ['public', 'settings'],
+    queryFn: () => adminAdvancedApi.listPublicSettings(),
+    staleTime: 60_000,
+  });
+
+  const guidanceCatalog = normalizeCeremonyGuidanceCatalog(
+    publicSettingsQuery.data?.[CEREMONY_GUIDANCE_SETTING_KEY],
+  );
+
   const saveMutation = useMutation({
     mutationFn: () => {
+      const { amenityItems, ...restForm } = form;
       const payload = {
-        ...form,
+        ...restForm,
+        taitaId: form.taitaId || null,
+        lineageOrCabildo: form.lineageOrCabildo.trim(),
+        amenities: serializeAmenitiesItemsToText(amenityItems),
         maxCapacity: Number(form.maxCapacity),
         socialLinks: cleanSocialLinksMap(form.socialLinks),
       };
@@ -111,8 +156,48 @@ function AdminMalocasContent() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => ceremoniesApi.deleteMaloca(id),
     onSuccess: (res) => {
+      setDeleteTarget(null);
       setFeedback({ type: 'success', message: res.message });
       void queryClient.invalidateQueries({ queryKey: ['admin', 'malocas'] });
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'malocas', 'deleted'] });
+    },
+    onError: (err) => {
+      setDeleteTarget(null);
+      setFeedback({
+        type: 'error',
+        message: err instanceof ApiClientError ? err.message : (err as Error).message,
+      });
+    },
+  });
+
+  const deactivateMutation = useMutation({
+    mutationFn: (m: MalocaItem) => ceremoniesApi.updateMaloca(m.id, { isActive: false }),
+    onSuccess: (updated) => {
+      setDeleteTarget(null);
+      setFeedback({
+        type: 'success',
+        message: `Maloca "${updated.name}" inactivada. Dejará de aparecer para nuevas ceremonias, pero se mantiene en las ceremonias ya programadas.`,
+      });
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'malocas'] });
+    },
+    onError: (err) => {
+      setDeleteTarget(null);
+      setFeedback({
+        type: 'error',
+        message: err instanceof ApiClientError ? err.message : (err as Error).message,
+      });
+    },
+  });
+
+  const restoreMutation = useMutation({
+    mutationFn: (id: string) => ceremoniesApi.restoreMaloca(id),
+    onSuccess: (restored) => {
+      setFeedback({
+        type: 'success',
+        message: `Maloca "${restored.name}" restaurada y activada nuevamente.`,
+      });
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'malocas'] });
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'malocas', 'deleted'] });
     },
     onError: (err) => {
       setFeedback({
@@ -133,13 +218,15 @@ function AdminMalocasContent() {
       location: 'Valle de Sibundoy · Putumayo',
       addressDetails: '',
       maxCapacity: 20,
-      amenities: 'Zona de hamacas, Baños ecológicos, Cocina de dieta, Jardín de descanso',
+      amenityItems: getDefaultGuidanceItems(guidanceCatalog, 'malocaAmenities'),
       coverImageUrl: '',
       galleryUrls: [],
       mapUrl: '',
       contactWhatsapp: '',
       socialLinks: {},
       showSocialLinksPublicly: false,
+      taitaId: '',
+      lineageOrCabildo: '',
       isActive: true,
       isPublic: true,
     });
@@ -157,13 +244,15 @@ function AdminMalocasContent() {
       location: m.location,
       addressDetails: m.addressDetails ?? '',
       maxCapacity: m.maxCapacity,
-      amenities: m.amenities ?? '',
+      amenityItems: parseAmenitiesTextToItems(m.amenities),
       coverImageUrl: m.coverImageUrl ?? '',
       galleryUrls: m.galleryUrls ?? [],
       mapUrl: m.mapUrl ?? '',
       contactWhatsapp: m.contactWhatsapp ?? '',
       socialLinks: { ...(m.socialLinks ?? {}) },
       showSocialLinksPublicly: Boolean(m.showSocialLinksPublicly),
+      taitaId: m.taitaId ?? '',
+      lineageOrCabildo: m.lineageOrCabildo ?? '',
       isActive: m.isActive,
       isPublic: m.isPublic,
     });
@@ -197,6 +286,12 @@ function AdminMalocasContent() {
   }
 
   const malocas = useMemo(() => malocasQuery.data ?? [], [malocasQuery.data]);
+  const deletedMalocas = useMemo(
+    () => deletedMalocasQuery.data ?? [],
+    [deletedMalocasQuery.data],
+  );
+  const taitas = useMemo(() => taitasQuery.data ?? [], [taitasQuery.data]);
+  const canRestore = canUpdate || canDelete;
 
   const filteredMalocas = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -207,11 +302,26 @@ function AdminMalocasContent() {
       return (
         m.name.toLowerCase().includes(q) ||
         m.location.toLowerCase().includes(q) ||
+        (m.taitaName ?? '').toLowerCase().includes(q) ||
+        (m.lineageOrCabildo ?? '').toLowerCase().includes(q) ||
         (m.shortDesc ?? '').toLowerCase().includes(q) ||
         (m.amenities ?? '').toLowerCase().includes(q)
       );
     });
   }, [malocas, search, statusFilter]);
+
+  const filteredDeletedMalocas = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return deletedMalocas.filter((m) => {
+      if (!q) return true;
+      return (
+        m.name.toLowerCase().includes(q) ||
+        m.location.toLowerCase().includes(q) ||
+        (m.shortDesc ?? '').toLowerCase().includes(q) ||
+        (m.amenities ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [deletedMalocas, search]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -239,11 +349,40 @@ function AdminMalocasContent() {
 
       {feedback && <Alert variant={feedback.type}>{feedback.message}</Alert>}
 
+      {/* Pestañas: Registradas vs Eliminadas */}
+      <div className="flex flex-wrap gap-2 border-b border-brand-forest/15">
+        <button
+          type="button"
+          onClick={() => setViewTab('registered')}
+          className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
+            viewTab === 'registered'
+              ? 'border-brand-forest text-brand-forest'
+              : 'border-transparent text-brand-ink/65 hover:text-brand-forest'
+          }`}
+        >
+          <Home className="h-4 w-4" />
+          Malocas registradas ({malocas.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewTab('deleted')}
+          className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
+            viewTab === 'deleted'
+              ? 'border-brand-forest text-brand-forest'
+              : 'border-transparent text-brand-ink/65 hover:text-brand-forest'
+          }`}
+        >
+          <Trash2 className="h-4 w-4" />
+          Eliminadas ({deletedMalocas.length})
+        </button>
+      </div>
+
       {/* Buscador y filtro de Malocas */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-forest/15 bg-white p-3.5 shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-forest/15 bg-white p-3.5 shadow-sm">
         <p className="text-sm font-medium text-brand-forest">
-          Malocas registradas ({filteredMalocas.length}
-          {filteredMalocas.length !== malocas.length ? ` de ${malocas.length}` : ''})
+          {viewTab === 'registered'
+            ? `Malocas registradas (${filteredMalocas.length}${filteredMalocas.length !== malocas.length ? ` de ${malocas.length}` : ''})`
+            : `Malocas eliminadas (${filteredDeletedMalocas.length}${filteredDeletedMalocas.length !== deletedMalocas.length ? ` de ${deletedMalocas.length}` : ''})`}
         </p>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <div className="relative w-full sm:w-64">
@@ -255,21 +394,121 @@ function AdminMalocasContent() {
               className="h-9 pl-8 text-xs"
             />
           </div>
-          <select
-            value={statusFilter}
-            onChange={(e) =>
-              setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')
-            }
-            className="h-9 rounded-md border border-brand-forest/20 bg-white px-2.5 text-xs text-brand-forest"
-          >
-            <option value="all">Todas</option>
-            <option value="active">Activas</option>
-            <option value="inactive">Inactivas</option>
-          </select>
+          {viewTab === 'registered' && (
+            <select
+              value={statusFilter}
+              onChange={(e) =>
+                setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')
+              }
+              className="h-9 rounded-md border border-brand-forest/20 bg-white px-2.5 text-xs text-brand-forest"
+            >
+              <option value="all">Todas</option>
+              <option value="active">Activas</option>
+              <option value="inactive">Inactivas</option>
+            </select>
+          )}
         </div>
       </div>
 
-      {malocasQuery.isLoading ? (
+      {viewTab === 'deleted' ? (
+        deletedMalocasQuery.isLoading ? (
+          <div className="flex items-center gap-2 py-8 text-sm text-brand-forest">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Cargando Malocas eliminadas...
+          </div>
+        ) : filteredDeletedMalocas.length === 0 ? (
+          <Card>
+            <CardContent className="py-12 text-center">
+              <Trash2 className="mx-auto h-10 w-10 text-brand-forest/25" />
+              <p className="mt-3 font-serif text-2xl font-semibold text-brand-forest">
+                {deletedMalocas.length === 0
+                  ? 'No hay Malocas eliminadas'
+                  : 'No encontramos Malocas eliminadas con esa búsqueda'}
+              </p>
+              <p className="mt-1 text-sm text-brand-ink/65">
+                Cuando elimines una Maloca aparecerá aquí para que puedas restaurarla en cualquier
+                momento.
+              </p>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {filteredDeletedMalocas.map((m) => {
+              const cover = resolveMediaUrl(m.coverImageUrl ?? m.galleryUrls[0]);
+              return (
+                <Card
+                  key={m.id}
+                  className="flex flex-col overflow-hidden border-dashed border-brand-forest/25 bg-brand-sand/35 opacity-80 transition-opacity hover:opacity-100"
+                >
+                  <div className="relative flex h-44 items-center justify-center overflow-hidden bg-brand-sand/60">
+                    {cover ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={cover}
+                        alt={m.name}
+                        className="h-full w-full object-cover grayscale opacity-70"
+                      />
+                    ) : (
+                      <Home className="h-12 w-12 text-brand-forest/30" />
+                    )}
+                    {m.galleryUrls.length > 0 && (
+                      <span className="absolute bottom-2 right-2 rounded-full bg-brand-ink/70 px-2.5 py-0.5 text-[11px] font-medium text-white">
+                        {m.galleryUrls.length} foto(s)
+                      </span>
+                    )}
+                  </div>
+
+                  <CardHeader className="pb-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <Badge variant="earth">Eliminada</Badge>
+                      <span className="text-xs text-brand-ink/60">
+                        {m.ceremoniesCount} ceremonia(s)
+                      </span>
+                    </div>
+                    <CardTitle className="pt-1 text-2xl text-brand-ink/80">{m.name}</CardTitle>
+                  </CardHeader>
+
+                  <CardContent className="flex flex-1 flex-col justify-between space-y-3 text-xs text-brand-ink/70">
+                    <div className="space-y-1.5">
+                      <p className="flex items-center gap-1.5 font-medium text-brand-ink/75">
+                        <MapPin className="h-3.5 w-3.5 text-brand-earth/75" />
+                        {m.location}
+                      </p>
+                      <p className="flex items-center gap-1.5">
+                        <Users className="h-3.5 w-3.5 text-brand-moss/75" />
+                        Capacidad sugerida: {m.maxCapacity} personas
+                      </p>
+                      {m.deletedAt && (
+                        <p className="text-[11px] text-brand-ink/55">
+                          Eliminada el {new Date(m.deletedAt).toLocaleString('es-CO')}
+                        </p>
+                      )}
+                    </div>
+
+                    {canRestore && (
+                      <div className="flex items-center justify-end border-t border-brand-forest/10 pt-3">
+                        <Button
+                          size="sm"
+                          disabled={restoreMutation.isPending}
+                          onClick={() => restoreMutation.mutate(m.id)}
+                          className="gap-1.5"
+                        >
+                          {restoreMutation.isPending ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <RotateCcw className="h-3.5 w-3.5" />
+                          )}
+                          Restaurar Maloca
+                        </Button>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        )
+      ) : malocasQuery.isLoading ? (
         <div className="flex items-center gap-2 py-8 text-sm text-brand-forest">
           <Loader2 className="h-4 w-4 animate-spin" />
           Cargando Malocas...
@@ -300,14 +539,31 @@ function AdminMalocasContent() {
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
           {filteredMalocas.map((m) => {
             const cover = resolveMediaUrl(m.coverImageUrl ?? m.galleryUrls[0]);
+            const isInactive = !m.isActive;
             return (
-              <Card key={m.id} className="flex flex-col overflow-hidden border-brand-forest/15">
+              <Card
+                key={m.id}
+                className={`flex flex-col overflow-hidden transition-all ${
+                  isInactive
+                    ? 'border-dashed border-brand-forest/25 bg-brand-sand/35 opacity-65 hover:opacity-90'
+                    : 'border-brand-forest/15'
+                }`}
+              >
                 <div className="relative flex h-44 items-center justify-center overflow-hidden bg-brand-sand/45">
                   {cover ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={cover} alt={m.name} className="h-full w-full object-cover" />
+                    <img
+                      src={cover}
+                      alt={m.name}
+                      className={`h-full w-full object-cover transition-all ${
+                        isInactive ? 'grayscale-[65%] opacity-75' : ''
+                      }`}
+                    />
                   ) : (
                     <Home className="h-12 w-12 text-brand-forest/30" />
+                  )}
+                  {isInactive && (
+                    <div className="pointer-events-none absolute inset-0 bg-brand-ink/15" />
                   )}
                   {m.galleryUrls.length > 0 && (
                     <span className="absolute bottom-2 right-2 rounded-full bg-brand-ink/70 px-2.5 py-0.5 text-[11px] font-medium text-white">
@@ -322,10 +578,14 @@ function AdminMalocasContent() {
                       {m.isActive ? 'Activa' : 'Inactiva'}
                     </Badge>
                     <span className="text-xs text-brand-ink/60">
-                      {m.ceremoniesCount} ceremonia(s)
+                      {(m.activeCeremoniesCount ?? 0) > 0
+                        ? `${m.activeCeremoniesCount} vigente(s) · ${m.ceremoniesCount} total`
+                        : `${m.ceremoniesCount} ceremonia(s)`}
                     </span>
                   </div>
-                  <CardTitle className="pt-1 text-2xl">{m.name}</CardTitle>
+                  <CardTitle className={`pt-1 text-2xl ${isInactive ? 'text-brand-ink/75' : ''}`}>
+                    {m.name}
+                  </CardTitle>
                 </CardHeader>
 
                 <CardContent className="flex flex-1 flex-col justify-between space-y-3 text-xs text-brand-ink/75">
@@ -338,6 +598,18 @@ function AdminMalocasContent() {
                       <Users className="h-3.5 w-3.5 text-brand-moss" />
                       Capacidad sugerida: {m.maxCapacity} personas
                     </p>
+                    {m.taitaName && (
+                      <p className="flex items-center gap-1.5 text-brand-forest">
+                        <HeartHandshake className="h-3.5 w-3.5 text-brand-earth" />
+                        <span>Taita: {m.taitaName}</span>
+                      </p>
+                    )}
+                    {m.lineageOrCabildo && (
+                      <p className="flex items-center gap-1.5 text-brand-ink/75">
+                        <Landmark className="h-3.5 w-3.5 text-brand-ochre" />
+                        <span>{m.lineageOrCabildo}</span>
+                      </p>
+                    )}
                     {m.shortDesc && <p className="line-clamp-2">{m.shortDesc}</p>}
                     {m.mapUrl && (
                       <a
@@ -363,7 +635,8 @@ function AdminMalocasContent() {
                         variant="ghost"
                         size="sm"
                         className="text-red-700 hover:bg-red-50"
-                        onClick={() => deleteMutation.mutate(m.id)}
+                        onClick={() => setDeleteTarget(m)}
+                        title="Eliminar o archivar Maloca"
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
@@ -400,6 +673,17 @@ function AdminMalocasContent() {
             </button>
             <button
               type="button"
+              onClick={() => setModalTab('social')}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                modalTab === 'social'
+                  ? 'bg-brand-forest text-white'
+                  : 'bg-brand-sand/60 text-brand-forest hover:bg-brand-sand'
+              }`}
+            >
+              2. Sitio Web y Redes
+            </button>
+            <button
+              type="button"
               onClick={() => setModalTab('media')}
               className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                 modalTab === 'media'
@@ -407,13 +691,13 @@ function AdminMalocasContent() {
                   : 'bg-brand-sand/60 text-brand-forest hover:bg-brand-sand'
               }`}
             >
-              2. Fotografías y Comodidades ({form.galleryUrls.length})
+              3. Fotografías y Comodidades ({form.galleryUrls.length})
             </button>
           </div>
 
           {formError && <Alert variant="error">{formError}</Alert>}
 
-          {modalTab === 'info' ? (
+          {modalTab === 'info' && (
             <div className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="space-y-1 sm:col-span-2">
@@ -458,21 +742,41 @@ function AdminMalocasContent() {
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
-                  <Label>Resumen corto (opcional)</Label>
-                  <Input
-                    value={form.shortDesc}
-                    onChange={(e) => setForm((f) => ({ ...f, shortDesc: e.target.value }))}
-                    placeholder="Espacio tradicional rodeado de bosque andino-amazónico"
+                  <Label>Taita vinculado (opcional)</Label>
+                  <SearchableSelect
+                    value={form.taitaId}
+                    onChange={(taitaId) => setForm((f) => ({ ...f, taitaId }))}
+                    placeholder="Sin Taita vinculado"
+                    searchPlaceholder="Buscar Taita por nombre..."
+                    options={[
+                      { value: '', label: 'Sin Taita vinculado' },
+                      ...taitas.map((t) => ({
+                        value: t.id,
+                        label: t.publicName,
+                        description: t.lineage ?? undefined,
+                      })),
+                    ]}
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label>WhatsApp de coordinación (opcional)</Label>
+                  <Label>Linaje o cabildo (opcional)</Label>
                   <Input
-                    value={form.contactWhatsapp}
-                    onChange={(e) => setForm((f) => ({ ...f, contactWhatsapp: e.target.value }))}
-                    placeholder="+57 300 000 0000"
+                    value={form.lineageOrCabildo}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, lineageOrCabildo: e.target.value }))
+                    }
+                    placeholder="Ej: Cabildo Indígena Inga · Linaje Kamëntsá"
                   />
                 </div>
+              </div>
+
+              <div className="space-y-1">
+                <Label>Resumen corto (opcional)</Label>
+                <Input
+                  value={form.shortDesc}
+                  onChange={(e) => setForm((f) => ({ ...f, shortDesc: e.target.value }))}
+                  placeholder="Espacio tradicional rodeado de bosque andino-amazónico"
+                />
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
@@ -497,14 +801,6 @@ function AdminMalocasContent() {
                 </div>
               </div>
 
-              <SocialLinksFields
-                compact
-                title="Sitio web y redes sociales de la Maloca (opcional)"
-                helperText="Controla abajo si estos enlaces son públicos o solo para referencia administrativa."
-                value={form.socialLinks}
-                onChange={(socialLinks) => setForm((f) => ({ ...f, socialLinks }))}
-              />
-
               <div className="flex flex-wrap gap-6 pt-1 text-xs">
                 <label className="flex items-center gap-2">
                   <input
@@ -524,44 +820,60 @@ function AdminMalocasContent() {
                   />
                   Mostrar fotografías y ficha en ceremonias públicas
                 </label>
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={form.showSocialLinksPublicly}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, showSocialLinksPublicly: e.target.checked }))
-                    }
-                    className="accent-brand-forest"
-                  />
-                  Mostrar web, WhatsApp y redes sociales públicamente
-                </label>
               </div>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <ImageUploadField
-                  label="Fotografía principal (portada)"
-                  category="malocas"
-                  shape="landscape"
-                  value={form.coverImageUrl}
-                  onChange={(url) => setForm((f) => ({ ...f, coverImageUrl: url }))}
-                />
 
-                <div className="space-y-2">
-                  <Label>Comodidades / Amenidades del espacio</Label>
-                  <textarea
-                    rows={4}
-                    value={form.amenities}
-                    onChange={(e) => setForm((f) => ({ ...f, amenities: e.target.value }))}
-                    placeholder="Ej: Hamacas, Cabañas privadas, Baños ecológicos, Cocina de dieta, Fogón central"
-                    className="w-full rounded-md border border-brand-forest/20 bg-white px-3 py-2 text-sm"
-                  />
-                  <p className="text-[11px] text-brand-ink/60">
-                    Separa cada comodidad con coma para mostrarla como etiquetas limpias.
-                  </p>
-                </div>
+              {editing && !form.isActive && (editing.activeCeremoniesCount ?? 0) > 0 && (
+                <Alert variant="info">
+                  Esta Maloca está vinculada a{' '}
+                  <strong>{editing.activeCeremoniesCount} ceremonia(s) vigente(s) o en borrador</strong>.
+                  Al dejarla inactiva no podrá seleccionarse en ceremonias nuevas, pero seguirá
+                  mostrando su información en las ceremonias ya programadas.
+                </Alert>
+              )}
+            </div>
+          )}
+
+          {modalTab === 'social' && (
+            <div className="space-y-4">
+              <div className="space-y-1">
+                <Label>WhatsApp de coordinación (opcional)</Label>
+                <Input
+                  value={form.contactWhatsapp}
+                  onChange={(e) => setForm((f) => ({ ...f, contactWhatsapp: e.target.value }))}
+                  placeholder="+57 300 000 0000"
+                />
               </div>
+
+              <SocialLinksFields
+                title="Sitio web y redes sociales de la Maloca (opcional)"
+                helperText="Controla abajo si estos enlaces y el WhatsApp son públicos o solo para referencia administrativa."
+                value={form.socialLinks}
+                onChange={(socialLinks) => setForm((f) => ({ ...f, socialLinks }))}
+              />
+
+              <label className="flex items-center gap-2 rounded-lg border border-brand-forest/15 bg-brand-sand/25 px-3 py-2.5 text-xs font-medium text-brand-forest">
+                <input
+                  type="checkbox"
+                  checked={form.showSocialLinksPublicly}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, showSocialLinksPublicly: e.target.checked }))
+                  }
+                  className="accent-brand-forest"
+                />
+                Mostrar sitio web, WhatsApp y redes sociales públicamente
+              </label>
+            </div>
+          )}
+
+          {modalTab === 'media' && (
+            <div className="space-y-4">
+              <ImageUploadField
+                label="Fotografía principal (portada)"
+                category="malocas"
+                shape="landscape"
+                value={form.coverImageUrl}
+                onChange={(url) => setForm((f) => ({ ...f, coverImageUrl: url }))}
+              />
 
               <div className="space-y-2 rounded-lg border border-brand-forest/15 bg-white p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -627,6 +939,28 @@ function AdminMalocasContent() {
                   </div>
                 )}
               </div>
+
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-brand-ink/70">
+                  <span>
+                    Comodidades precargadas desde la configuración global (puedes quitar o agregar
+                    según esta Maloca).
+                  </span>
+                  <Link
+                    href="/admin/configuracion?tab=ceremonies"
+                    className="shrink-0 font-semibold text-brand-forest hover:underline"
+                  >
+                    Configurar catálogo global →
+                  </Link>
+                </div>
+                <CeremonyGuidanceField
+                  label="Comodidades / Amenidades del espacio"
+                  placeholder="Agregar comodidad personalizada para esta Maloca..."
+                  items={form.amenityItems}
+                  presets={guidanceCatalog.malocaAmenities}
+                  onChange={(amenityItems) => setForm((f) => ({ ...f, amenityItems }))}
+                />
+              </div>
             </div>
           )}
 
@@ -636,13 +970,22 @@ function AdminMalocasContent() {
               Cancelar
             </Button>
             <div className="flex items-center gap-2">
-              {modalTab === 'info' ? (
-                <Button type="button" variant="outline" onClick={() => setModalTab('media')}>
-                  Siguiente: Fotos →
-                </Button>
-              ) : (
-                <Button type="button" variant="outline" onClick={() => setModalTab('info')}>
+              {modalTab !== 'info' && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setModalTab(modalTab === 'media' ? 'social' : 'info')}
+                >
                   ← Anterior
+                </Button>
+              )}
+              {modalTab !== 'media' && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setModalTab(modalTab === 'info' ? 'social' : 'media')}
+                >
+                  Siguiente →
                 </Button>
               )}
               <Button disabled={saveMutation.isPending} onClick={() => saveMutation.mutate()}>
@@ -652,6 +995,89 @@ function AdminMalocasContent() {
             </div>
           </div>
         </div>
+      </Modal>
+
+      {/* Modal de confirmación / protección al eliminar Maloca */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title={
+          deleteTarget && (deleteTarget.activeCeremoniesCount ?? 0) > 0
+            ? `Maloca en uso · ${deleteTarget.name}`
+            : `Eliminar Maloca · ${deleteTarget?.name ?? ''}`
+        }
+        maxWidthClassName="max-w-lg"
+      >
+        {deleteTarget && (
+          <div className="space-y-4 text-sm text-brand-ink/85">
+            {(deleteTarget.activeCeremoniesCount ?? 0) > 0 ? (
+              <>
+                <Alert variant="error">
+                  No puedes enviar <strong>{deleteTarget.name}</strong> a eliminadas porque está
+                  vinculada a{' '}
+                  <strong>
+                    {deleteTarget.activeCeremoniesCount} ceremonia(s) vigente(s) o en borrador
+                  </strong>
+                  . Eliminarla afectaría la ficha, fotos y ubicación de las ceremonias activas.
+                </Alert>
+                <p className="text-xs leading-relaxed text-brand-ink/70">
+                  Puedes <strong>reasignar o cerrar</strong> primero esas ceremonias en{' '}
+                  <Link href="/admin/ceremonias" className="font-semibold text-brand-forest hover:underline">
+                    Admin → Ceremonias
+                  </Link>
+                  , o bien <strong>inactivar esta Maloca</strong> para dejar de ofrecerla en nuevos
+                  encuentros sin afectar las ceremonias ya programadas.
+                </p>
+                <div className="flex flex-wrap justify-end gap-2 border-t border-brand-forest/15 pt-3">
+                  <Button variant="outline" onClick={() => setDeleteTarget(null)}>
+                    Entendido
+                  </Button>
+                  {canUpdate && deleteTarget.isActive && (
+                    <Button
+                      disabled={deactivateMutation.isPending}
+                      onClick={() => deactivateMutation.mutate(deleteTarget)}
+                    >
+                      {deactivateMutation.isPending && (
+                        <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                      )}
+                      Inactivar en su lugar
+                    </Button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <p>
+                  ¿Deseas enviar <strong>{deleteTarget.name}</strong> a la pestaña de{' '}
+                  <strong>Eliminadas</strong>? Podrás restaurarla en cualquier momento si vuelves a
+                  necesitarla.
+                </p>
+                {deleteTarget.ceremoniesCount > 0 && (
+                  <Alert variant="info">
+                    Esta Maloca tiene {deleteTarget.ceremoniesCount} ceremonia(s) histórica(s)
+                    finalizada(s)/cancelada(s). Sus registros conservarán los datos de ubicación
+                    guardados.
+                  </Alert>
+                )}
+                <div className="flex justify-end gap-2 border-t border-brand-forest/15 pt-3">
+                  <Button variant="outline" onClick={() => setDeleteTarget(null)}>
+                    Cancelar
+                  </Button>
+                  <Button
+                    disabled={deleteMutation.isPending}
+                    onClick={() => deleteMutation.mutate(deleteTarget.id)}
+                    className="bg-red-700 text-white hover:bg-red-800"
+                  >
+                    {deleteMutation.isPending && (
+                      <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                    )}
+                    Enviar a eliminadas
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </Modal>
     </div>
   );

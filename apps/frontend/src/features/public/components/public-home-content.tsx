@@ -23,6 +23,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ceremoniesApi } from '@/features/ceremonies/services/ceremonies-api';
+import { resolveCeremonyImageUrl } from '@/features/ceremonies/utils/ceremony-media';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
 import { PublicCommunitySections } from '@/features/public/components/public-community-sections';
 import { PublicHeroSection } from '@/features/public/components/public-hero-section';
@@ -397,46 +398,69 @@ export function PublicHomeContent() {
             </Link>
           </div>
           <div className="grid gap-5 md:grid-cols-3">
-            {ceremonies.map((c) => (
-              <Link key={c.id} href={`/ceremonias/${c.slug}`} className="group block">
-                <Card className="flex h-full flex-col transition-shadow group-hover:shadow-md">
-                  <CardContent className="flex flex-1 flex-col p-5">
-                    <div className="flex items-center justify-between">
-                      <Badge variant="ochre">
-                        <Flame className="mr-1 h-3 w-3" />
-                        {c.taitas[0]?.publicName ?? 'Encuentro Ceremonial'}
-                      </Badge>
-                      <span className="text-xs text-brand-ink/60">
+            {ceremonies.map((c) => {
+              const imgUrl = resolveCeremonyImageUrl(c);
+              return (
+                <Link key={c.id} href={`/ceremonias/${c.slug}`} className="group block">
+                  <Card className="flex h-full flex-col overflow-hidden transition-all group-hover:-translate-y-0.5 group-hover:shadow-md">
+                    <div className="relative h-48 w-full overflow-hidden bg-brand-forest/10">
+                      {imgUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={imgUrl}
+                          alt={c.title}
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
+                      ) : (
+                        <div className="flex h-full items-center justify-center text-brand-forest/35">
+                          <Flame className="h-12 w-12" />
+                        </div>
+                      )}
+                      {c.isFeatured && (
+                        <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-brand-forest/90 px-2.5 py-0.5 text-[11px] font-semibold text-brand-cream shadow">
+                          <Sparkles className="h-3 w-3 text-brand-gold" />
+                          Destacada
+                        </span>
+                      )}
+                      <span className="absolute bottom-2.5 right-2.5 rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-semibold text-brand-forest shadow-sm">
                         {c.availableSpots} cupos disp.
                       </span>
                     </div>
-                    <h3 className="mt-3 font-serif text-xl font-semibold text-brand-forest group-hover:text-brand-moss">
-                      {c.title}
-                    </h3>
-                    <div className="mt-3 space-y-1 text-xs text-brand-ink/70">
-                      <p className="flex items-center gap-1.5">
-                        <Calendar className="h-3.5 w-3.5 text-brand-earth" />
-                        {new Date(c.startAt).toLocaleDateString('es-CO', {
-                          weekday: 'short',
-                          day: '2-digit',
-                          month: 'long',
-                        })}
-                      </p>
-                      <p className="flex items-center gap-1.5">
-                        <MapPin className="h-3.5 w-3.5 text-brand-earth" />
-                        {c.location}
-                      </p>
-                    </div>
-                    <div className="mt-auto flex items-center justify-between border-t border-brand-forest/10 pt-3">
-                      <span className="font-serif text-lg font-semibold text-brand-forest">
-                        {formatCurrencyCOP(c.price, c.currency)}
-                      </span>
-                      <span className="text-xs font-medium text-brand-earth">Ver detalles →</span>
-                    </div>
-                  </CardContent>
-                </Card>
-              </Link>
-            ))}
+                    <CardContent className="flex flex-1 flex-col p-5">
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge variant="ochre">
+                          <Flame className="mr-1 h-3 w-3" />
+                          {c.taitas[0]?.publicName ?? 'Encuentro Ceremonial'}
+                        </Badge>
+                      </div>
+                      <h3 className="mt-3 font-serif text-xl font-semibold text-brand-forest group-hover:text-brand-moss">
+                        {c.title}
+                      </h3>
+                      <div className="mt-3 space-y-1 text-xs text-brand-ink/70">
+                        <p className="flex items-center gap-1.5">
+                          <Calendar className="h-3.5 w-3.5 text-brand-earth" />
+                          {new Date(c.startAt).toLocaleDateString('es-CO', {
+                            weekday: 'short',
+                            day: '2-digit',
+                            month: 'long',
+                          })}
+                        </p>
+                        <p className="flex items-center gap-1.5">
+                          <MapPin className="h-3.5 w-3.5 text-brand-earth" />
+                          {c.location}
+                        </p>
+                      </div>
+                      <div className="mt-auto flex items-center justify-between border-t border-brand-forest/10 pt-3">
+                        <span className="font-serif text-lg font-semibold text-brand-forest">
+                          {formatCurrencyCOP(c.price, c.currency)}
+                        </span>
+                        <span className="text-xs font-medium text-brand-earth">Ver detalles →</span>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </Link>
+              );
+            })}
           </div>
         </section>
       )}

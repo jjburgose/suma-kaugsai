@@ -11,6 +11,7 @@ import {
   MapPin,
   Percent,
   Save,
+  ScrollText,
   Sliders,
   Star,
 } from 'lucide-react';
@@ -23,6 +24,7 @@ import { ImageUploadField } from '@/components/ui/image-upload-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { adminAdvancedApi } from '@/features/admin-advanced/services/admin-advanced-api';
+import { CeremonyGuidanceConfigPanel } from '@/features/admin/components/ceremony-guidance-config-panel';
 import { HomepageConfigPanel } from '@/features/admin/components/homepage-config-panel';
 import { ReviewModerationConfigPanel } from '@/features/admin/components/review-moderation-config-panel';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
@@ -31,7 +33,26 @@ import { TariffsAndAddonsPanel } from '@/features/stores/components/tariffs-and-
 import { resolveMediaUrl } from '@/lib/media';
 import { ApiClientError } from '@/services/api-client';
 
-type ConfigTab = 'branding' | 'company' | 'contact' | 'homepage' | 'reviews' | 'tariffs' | 'system';
+type ConfigTab =
+  | 'branding'
+  | 'company'
+  | 'contact'
+  | 'homepage'
+  | 'ceremonies'
+  | 'reviews'
+  | 'tariffs'
+  | 'system';
+
+const VALID_CONFIG_TABS: readonly ConfigTab[] = [
+  'branding',
+  'company',
+  'contact',
+  'homepage',
+  'ceremonies',
+  'reviews',
+  'tariffs',
+  'system',
+];
 
 const MANAGED_INSTITUTIONAL_KEYS = new Set([
   'site.name',
@@ -154,6 +175,14 @@ function AdminSettingsContent() {
     null,
   );
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const requested = new URLSearchParams(window.location.search).get('tab');
+    if (requested && VALID_CONFIG_TABS.includes(requested as ConfigTab)) {
+      setTab(requested as ConfigTab);
+    }
+  }, []);
+
   const settingsQuery = useQuery({
     queryKey: ['admin', 'settings'],
     queryFn: () => adminAdvancedApi.listSettings(),
@@ -180,6 +209,7 @@ function AdminSettingsContent() {
       ).filter(
         (key) =>
           !key.startsWith('home.') &&
+          !key.startsWith('ceremonies.') &&
           !key.startsWith('reviews.') &&
           !key.startsWith('marketplace.'),
       );
@@ -229,6 +259,7 @@ function AdminSettingsContent() {
     (s) =>
       !MANAGED_INSTITUTIONAL_KEYS.has(s.key) &&
       !s.key.startsWith('home.') &&
+      !s.key.startsWith('ceremonies.') &&
       !s.key.startsWith('reviews.') &&
       !s.key.startsWith('marketplace.'),
   );
@@ -251,7 +282,11 @@ function AdminSettingsContent() {
           </p>
         </div>
 
-        {canManage && tab !== 'tariffs' && tab !== 'homepage' && tab !== 'reviews' && (
+        {canManage &&
+          tab !== 'tariffs' &&
+          tab !== 'homepage' &&
+          tab !== 'ceremonies' &&
+          tab !== 'reviews' && (
           <Button disabled={saveMutation.isPending} onClick={() => saveMutation.mutate()}>
             {saveMutation.isPending ? (
               <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
@@ -273,6 +308,7 @@ function AdminSettingsContent() {
             ['company', 'Misión, Visión y Valores', Compass],
             ['contact', 'Contacto, Ubicación y Redes', MapPin],
             ['homepage', 'Página Principal', LayoutTemplate],
+            ['ceremonies', 'Ceremonias y Malocas', ScrollText],
             ['reviews', 'Moderación de Reseñas', Star],
             ['tariffs', 'Tarifas y Servicios', Percent],
             ['system', 'Sistema y Políticas', Sliders],
@@ -556,6 +592,8 @@ function AdminSettingsContent() {
           )}
 
           {tab === 'homepage' && <HomepageConfigPanel />}
+
+          {tab === 'ceremonies' && <CeremonyGuidanceConfigPanel />}
 
           {tab === 'reviews' && <ReviewModerationConfigPanel />}
 

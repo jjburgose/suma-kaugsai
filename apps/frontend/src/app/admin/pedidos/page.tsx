@@ -8,7 +8,7 @@ import {
   type OrderStatus,
 } from '@suma-kaugsai/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Search, Truck } from 'lucide-react';
+import { Eye, Loader2, Search, Truck } from 'lucide-react';
 import { useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -23,6 +23,7 @@ import { useAdminWorkspaceStore } from '@/features/admin/store/workspace-store';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
 import { useAuthStore } from '@/features/auth/store/auth-store';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
+import { OrderDetailModal } from '@/features/store/components/order-detail-modal';
 import { storeApi } from '@/features/store/services/store-api';
 import {
   DELIVERY_METHOD_LABELS,
@@ -49,6 +50,7 @@ function AdminOrdersContent() {
   );
 
   const [selectedOrder, setSelectedOrder] = useState<OrderListItem | null>(null);
+  const [detailOrder, setDetailOrder] = useState<{ id: string; code: string } | null>(null);
   const [nextStatus, setNextStatus] = useState<OrderStatus>('en_preparacion');
   const [carrier, setCarrier] = useState('');
   const [tracking, setTracking] = useState('');
@@ -254,17 +256,28 @@ function AdminOrdersContent() {
                           </Badge>
                         </td>
                         <td className="py-3 text-right">
-                          {canUpdateStatus && allowedNext.length > 0 && (
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                             <Button
                               size="sm"
-                              variant="outline"
-                              onClick={() => openStatusModal(order)}
-                              className="gap-1.5"
+                              variant="ghost"
+                              onClick={() => setDetailOrder({ id: order.id, code: order.code })}
+                              className="gap-1.5 text-brand-forest hover:bg-brand-sand/60"
                             >
-                              <Truck className="h-3.5 w-3.5" />
-                              Gestionar
+                              <Eye className="h-3.5 w-3.5" />
+                              Ver detalle
                             </Button>
-                          )}
+                            {canUpdateStatus && allowedNext.length > 0 && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => openStatusModal(order)}
+                                className="gap-1.5"
+                              >
+                                <Truck className="h-3.5 w-3.5" />
+                                Gestionar
+                              </Button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -287,6 +300,13 @@ function AdminOrdersContent() {
           />
         </CardContent>
       </Card>
+
+      <OrderDetailModal
+        orderId={detailOrder?.id ?? null}
+        orderCode={detailOrder?.code}
+        onClose={() => setDetailOrder(null)}
+        showInternalNotes
+      />
 
       <Modal
         open={Boolean(selectedOrder)}

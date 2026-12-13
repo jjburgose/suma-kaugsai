@@ -13,7 +13,6 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen flex-col bg-brand-cream">
-      <div className="woven-divider" aria-hidden="true" />
       <header className="px-6 py-4">
         <div className="mx-auto flex max-w-6xl items-center justify-between">
           <Link href="/" className="flex items-center gap-3">

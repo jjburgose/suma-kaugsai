@@ -159,6 +159,14 @@ export const ceremoniesApi = {
     return apiRequest<{ message: string }>(`/malocas/${id}`, { method: 'DELETE' });
   },
 
+  listDeletedMalocas(): Promise<MalocaItem[]> {
+    return apiRequest<MalocaItem[]>('/malocas?onlyDeleted=true');
+  },
+
+  restoreMaloca(id: string): Promise<MalocaItem> {
+    return apiRequest<MalocaItem>(`/malocas/${id}/restore`, { method: 'POST' });
+  },
+
   // --- Reservas ---
   listReservations(params?: {
     page?: number;

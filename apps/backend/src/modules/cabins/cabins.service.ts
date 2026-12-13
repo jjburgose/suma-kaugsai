@@ -1559,6 +1559,7 @@ export class CabinsService {
   }
 
   private mapPublicCabin(c: CabinWithRelations): CabinPublicItem {
+    const showBrand = Boolean(c.host.showBrandPublicly);
     const canExposePhone = Boolean(c.host.showContactPublicly || c.exposeHostPhone);
     const canExposeAddress = Boolean(c.host.showAddressPublicly || c.exposeHostAddress);
     const publicHostContact =
@@ -1575,14 +1576,14 @@ export class CabinsService {
       hostId: c.hostId,
       host: {
         id: c.host.id,
-        slug: c.host.slug,
-        name: c.host.name,
-        shortDesc: c.host.shortDesc,
-        description: c.host.description,
+        slug: showBrand ? c.host.slug : '',
+        name: showBrand ? c.host.name : 'Anfitrión Verificado Suma Kaugsai',
+        shortDesc: showBrand ? c.host.shortDesc : null,
+        description: showBrand ? c.host.description : null,
         city: c.host.city,
         department: c.host.department,
-        logoUrl: c.host.logoUrl,
-        showBrandPublicly: Boolean(c.host.showBrandPublicly),
+        logoUrl: showBrand ? c.host.logoUrl : null,
+        showBrandPublicly: showBrand,
       },
       slug: c.slug,
       name: c.name,

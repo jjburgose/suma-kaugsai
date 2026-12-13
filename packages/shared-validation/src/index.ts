@@ -909,6 +909,8 @@ export const createMalocaSchema = z.object({
   contactWhatsapp: z.string().trim().max(40).optional().or(z.literal('')),
   socialLinks: socialLinksSchema,
   showSocialLinksPublicly: z.boolean().optional().default(false),
+  taitaId: z.string().uuid('Taita vinculado inválido').optional().nullable().or(z.literal('')),
+  lineageOrCabildo: z.string().trim().max(255, 'Máximo 255 caracteres').optional().or(z.literal('')),
   isActive: z.boolean().default(true),
   isPublic: z.boolean().default(true),
 });

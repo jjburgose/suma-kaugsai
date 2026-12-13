@@ -678,7 +678,7 @@ pm2 status
 
 ## 16. Pendientes para Puesta en Producción Definitiva (Estado del Servidor Actual)
 
-La aplicación está instalada, actualizada con las **6 fases completas del Marketplace Multi-Tienda Artesanal y Cabañas** (commit `ebb7177`, 6 migraciones Prisma aplicadas, 121 permisos, 7 roles, 43 rutas Next.js standalone, notificaciones con campanita y vitrinas públicas condicionadas `/tiendas` y `/cabanas/anfitriones/[slug]`), con acceso funcional por IP pública (`http://185.240.88.10:8080`) y con arranque automático (`mariadb`, `apache2`, `pm2-deploy`). Restan los siguientes pasos para el lanzamiento público oficial:
+La aplicación está instalada, actualizada con las **6 fases completas del Marketplace Multi-Tienda Artesanal y Cabañas** y las mejoras operativas de Ceremonias, Malocas, Pedidos y Privacidad (**7 migraciones Prisma aplicadas**, 121 permisos, 7 roles, 43 rutas Next.js standalone, visor Lightbox de galería, catálogo global de guías/comodidades, papelera y restauración de Malocas con vínculo a Taita/cabildo, detalle completo de pedidos, pestaña de permisos/servicios en tiendas y privacidad estricta de marca), con acceso funcional por IP pública (`http://185.240.88.10:8080`) y con arranque automático (`mariadb`, `apache2`, `pm2-deploy`). Restan los siguientes pasos para el lanzamiento público oficial:
 
 ### A. Infraestructura, Dominio y Seguridad
 - [ ] **Corregir registro DNS `A`** de `sumakaugsai.nexuscloud.com.co.` dentro de la zona principal **`nexuscloud.com.co`** (en cPanel de Gopher Colombia → *Zone Editor → Administrar `nexuscloud.com.co`*) apuntando a `185.240.88.10` y confirmar con `dig @8.8.8.8 +short sumakaugsai.nexuscloud.com.co A`.

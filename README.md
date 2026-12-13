@@ -29,16 +29,25 @@ Plataforma web y móvil integral para la Maloca de sanación ancestral **Suma Ka
 - **Marketplace Fase 6 — Vitrinas Públicas Condicionadas, Onboarding del Aliado y Validación Integral:**
   - Vitrinas públicas condicionadas por servicio (`/tiendas`, `/tiendas/[slug]` y `/cabanas/anfitriones/[slug]`) visibles únicamente para entidades aprobadas con marca pública habilitada, respetando estrictamente la privacidad de contactos, direcciones y redes.
   - **Checklist de Activación** con barra de progreso y tarjeta **Mi Plan y Tarifas** en `/admin` para aliados (`STORE_ADMIN` / `CABIN_ADMIN`).
-  - Pruebas de seguridad, aislamiento ABAC, privacidad de vitrinas y exactitud financiera (**7/7 suites unitarias, 31/31 pruebas aprobadas**).
-- **Mejoras Transversales de UX y Operación:**
+  - Pruebas de seguridad, aislamiento ABAC, privacidad de vitrinas y exactitud financiera (**7/7 suites unitarias, 33/33 pruebas aprobadas**).
+- **Mejoras Transversales de UX, Operación y Privacidad:**
   - Selects con buscador (`SearchableSelect`), paginación y exportación nativa a Excel `.xlsx` configurable por permiso (`tables:export_excel`) y por capacidad de tienda/entidad en todas las tablas administrativas.
-  - **Mi Cuenta (`/mi-cuenta`)** reorganizado con menú vertical interno (*Resumen, Reservas y Tamizaje, Alquiler de Cabañas, Pedidos, Notificaciones, Datos y Preferencias, Vender o Alquilar*) y accesos directos a paneles especiales según permisos.
+  - **Mi Cuenta (`/mi-cuenta`)** reorganizado con menú vertical interno (*Resumen, Reservas y Tamizaje, Alquiler de Cabañas, Pedidos, Notificaciones, Datos y Preferencias, Vender o Alquilar*), modal de **Detalle de Pedido** (`GET /orders/:id` disponible también en `/admin/pedidos`) y accesos directos a paneles especiales según permisos.
   - **Notificaciones con campanita desplegable** para todos los usuarios autenticados (en sitio público y panel admin), con badge numérico puro de no leídos y navegación directa a la vista correspondiente al hacer clic.
+  - **Ceremonias y Malocas mejoradas:**
+    - Portada principal y catálogo de ceremonias con respaldo automático en la fotografía de la Maloca cuando la ceremonia no tiene imagen propia.
+    - **Visor profesional de galería horizontal + Lightbox a tamaño real (1:1)** (`ImageGalleryViewer`) en la ficha de Maloca anfitriona (`/ceremonias/[slug]`).
+    - **Catálogo global en `/admin/configuracion` → *Ceremonias y Malocas*** (`ceremonies.guidance_catalog`) para **Guía de preparación, Requisitos, Condiciones y Comodidades de Malocas**, con ítems predeterminados precargables y edición/adición individual por ceremonia o Maloca.
+    - **Gestión avanzada de Malocas (`/admin/malocas`):** nueva migración (`20261213221500_add_maloca_taita_and_lineage`) con **Taita vinculado** (precargado automáticamente al crear ceremonias) y **Linaje o cabildo** opcionales, pestaña dedicada para **Sitio Web y Redes**, tono visual opaco en Malocas inactivas, pestaña **Eliminadas** con **Restaurar Maloca** (`POST /malocas/:id/restore`) y protección contra eliminación (`409 Conflict`) cuando tiene ceremonias vigentes/en borrador.
+  - **Tiendas, Cabañas y Privacidad estricta:**
+    - Pestaña **4. Permisos y Servicios** dentro del modal de Crear/Editar tienda (`/admin/tiendas`) heredando tarifas y servicios mensuales de la configuración global con cálculo en vivo de mensualidad adicional.
+    - Pestaña *Fotografías* al final del modal de Cabañas (`/admin/cabanas`), encabezado limpio sin franja diagonal (`woven-divider`) en todo el sitio.
+    - Enmascaramiento estricto de marca en compras personales (`scope=mine` en pedidos) y en cabañas públicas cuando `showBrandPublicly=false`.
   - Menú superior con íconos y terminología unificada como **Tienda Artesanal** / **Tiendas Artesanales**.
   - Script de datos de prueba `pnpm db:seed:demo` (6 elementos de prueba por servicio).
 
 ### Estado de Producción
-- **Servidor activo:** Ubuntu Server 26.04 LTS (`185.240.88.10`, `/var/www/suma-kaugsai`) con **Apache2 + PM2 (`pm2-deploy`) + MariaDB**, actualizado y verificado en producción (6 migraciones aplicadas, 43 rutas Next.js standalone y `/api/health` respondiendo `200 OK`). Ver detalle de despliegue y checklist de cierre en [`docs/MANUAL-DESPLIEGUE-UBUNTU-26.04.md`](./docs/MANUAL-DESPLIEGUE-UBUNTU-26.04.md).
+- **Servidor activo:** Ubuntu Server 26.04 LTS (`185.240.88.10`, `/var/www/suma-kaugsai`) con **Apache2 + PM2 (`pm2-deploy`) + MariaDB**, actualizado y verificado en producción (**7 migraciones aplicadas**, 43 rutas Next.js standalone y `/api/health` respondiendo `200 OK`). Ver detalle de despliegue y checklist de cierre en [`docs/MANUAL-DESPLIEGUE-UBUNTU-26.04.md`](./docs/MANUAL-DESPLIEGUE-UBUNTU-26.04.md).
 
 ## Instalación y Ejecución Local (Desarrollo)
 

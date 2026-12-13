@@ -1,23 +1,30 @@
 'use client';
 
 import {
+  DEFAULT_STORE_CAPABILITIES,
   PERMISSIONS,
+  type AddonSubscriptionStatus,
   type ApprovalStatus,
+  type ReviewModerationMode,
   type StoreAdminItem,
+  type StoreCapabilities,
 } from '@suma-kaugsai/shared-types';
 import { createStoreSchema } from '@suma-kaugsai/shared-validation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircle2,
   Edit3,
+  Eye,
   Loader2,
   MessageCircle,
+  Percent,
   Plus,
   Search,
   ShieldCheck,
   Sparkles,
   Store,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -57,7 +64,63 @@ const APPROVAL_VARIANTS: Record<ApprovalStatus, 'success' | 'ochre' | 'earth' | 
   suspendida: 'muted',
 };
 
-type StoreFormSection = 'brand' | 'contact' | 'operations';
+type StoreFormSection = 'brand' | 'contact' | 'operations' | 'permissions';
+
+interface StoreModalAddonDraft {
+  addonId: string;
+  addonName: string;
+  description: string | null;
+  featureKey: string;
+  globalMonthlyPrice: number;
+  currency: string;
+  enabled: boolean;
+  status: AddonSubscriptionStatus;
+  useGlobalPrice: boolean;
+  customMonthlyPrice: number;
+  notes: string;
+}
+
+const STORE_MODAL_CAPABILITY_LABELS: Array<{
+  key: keyof StoreCapabilities;
+  label: string;
+  hint: string;
+}> = [
+  {
+    key: 'canManageBranding',
+    label: 'Identidad, logo y perfil de tienda',
+    hint: 'Editar nombre, historia, contacto y políticas',
+  },
+  {
+    key: 'canManageProducts',
+    label: 'Catálogo de productos',
+    hint: 'Crear, editar y publicar productos propios',
+  },
+  {
+    key: 'canManageInventory',
+    label: 'Inventario y Kardex',
+    hint: 'Ajustar existencias y stock mínimo',
+  },
+  {
+    key: 'canManageOrders',
+    label: 'Gestión logística de pedidos',
+    hint: 'Actualizar alistamiento, guía y envío (pagos siempre en Suma Kaugsai)',
+  },
+  {
+    key: 'canManageSuppliers',
+    label: 'Proveedores y compras propias',
+    hint: 'Módulo extendido (incluido en servicio adicional de Proveedores y Analítica)',
+  },
+  {
+    key: 'canViewFinancialSummary',
+    label: 'Resumen financiero propio',
+    hint: 'Consultar ventas, comisiones aplicadas y saldo por girar',
+  },
+  {
+    key: 'canExportExcel',
+    label: 'Exportar tablas a Excel (.xlsx)',
+    hint: 'Descarga en Excel de productos, inventario y pedidos propios',
+  },
+];
 
 function AdminStoresContent() {
   const queryClient = useQueryClient();
@@ -102,6 +165,24 @@ function AdminStoresContent() {
     defaultShippingFee: 18000,
     isActive: true,
   });
+
+  // Configuración de permisos, tarifas y servicios mensuales dentro del modal de tienda
+  const [govForm, setGovForm] = useState({
+    approvalStatus: 'aprobada' as ApprovalStatus,
+    approvalNotes: '',
+    useGlobalCommission: true,
+    commissionPercent: 10,
+    fixedFeeAmount: 0,
+    tariffNotes: '',
+    showBrandPublicly: false,
+    showContactPublicly: false,
+    showAddressPublicly: false,
+    showSocialLinksPublicly: false,
+    reviewModerationMode: 'heredar_global' as ReviewModerationMode,
+    capabilities: { ...DEFAULT_STORE_CAPABILITIES } as StoreCapabilities,
+  });
+  const [modalAddonRows, setModalAddonRows] = useState<StoreModalAddonDraft[]>([]);
+  const [ownerModalRequestedAddonIds, setOwnerModalRequestedAddonIds] = useState<string[]>([]);
 
   // Modal Gobernanza / Aprobación (solo Admin)
   const [governanceTarget, setGovernanceTarget] = useState<StoreAdminItem | null>(null);
@@ -159,8 +240,62 @@ function AdminStoresContent() {
 
   const storesPagination = useClientPagination(filteredStores, 10);
 
+  const globalStoreCommissionPct = tariffsQuery.data?.tariffs.storeDefaultCommissionPercent ?? 10;
+  const globalStoreFixedFee = tariffsQuery.data?.tariffs.storeDefaultFixedFee ?? 0;
+  const globalCurrency = tariffsQuery.data?.tariffs.currency ?? 'COP';
+
+  const modalActiveMonthlyTotal = useMemo(() => {
+    if (canManageAll) {
+      return modalAddonRows.reduce((sum, row) => {
+        if (!row.enabled || row.status !== 'activo') return sum;
+        return sum + (row.useGlobalPrice ? row.globalMonthlyPrice : Number(row.customMonthlyPrice) || 0);
+      }, 0);
+    }
+    const existingActiveTotal = (editing?.addons ?? []).reduce(
+      (sum, sub) => (sub.status === 'activo' ? sum + sub.effectiveMonthlyPrice : sum),
+      0,
+    );
+    const newlySelectedTotal = storeAddonsCatalog
+      .filter((a) => ownerModalRequestedAddonIds.includes(a.id))
+      .reduce((sum, a) => sum + a.monthlyPrice, 0);
+    return existingActiveTotal + newlySelectedTotal;
+  }, [canManageAll, modalAddonRows, editing, storeAddonsCatalog, ownerModalRequestedAddonIds]);
+
+  function toggleModalAddon(idx: number, checked: boolean) {
+    const targetRow = modalAddonRows[idx];
+    setModalAddonRows((prev) =>
+      prev.map((row, i) =>
+        i === idx
+          ? {
+              ...row,
+              enabled: checked,
+              status: checked ? 'activo' : row.status,
+            }
+          : row,
+      ),
+    );
+    if (!targetRow) return;
+    // Sincronizar automáticamente visibilidad/permisos vinculados al servicio adicional
+    if (targetRow.featureKey === 'SHOW_BRAND_STOREFRONT') {
+      setGovForm((g) => ({ ...g, showBrandPublicly: checked }));
+    } else if (targetRow.featureKey === 'SHOW_DIRECT_CONTACT') {
+      setGovForm((g) => ({ ...g, showContactPublicly: checked }));
+    } else if (targetRow.featureKey === 'SHOW_PHYSICAL_ADDRESS') {
+      setGovForm((g) => ({ ...g, showAddressPublicly: checked }));
+    } else if (targetRow.featureKey === 'EXTENDED_ADMIN_SUITE') {
+      setGovForm((g) => ({
+        ...g,
+        capabilities: {
+          ...g.capabilities,
+          canManageSuppliers: checked,
+          canExportExcel: checked,
+        },
+      }));
+    }
+  }
+
   const saveMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const payload = {
         ...(canManageAll && form.userId ? { userId: form.userId } : {}),
         name: form.name.trim(),
@@ -185,15 +320,60 @@ function AdminStoresContent() {
         isActive: form.isActive,
       };
 
+      let savedStore: StoreAdminItem;
       if (editing) {
-        return storesApi.updateStore(editing.id, payload);
+        savedStore = await storesApi.updateStore(editing.id, payload);
+      } else {
+        const parsed = createStoreSchema.safeParse(payload);
+        if (!parsed.success) {
+          throw new Error(parsed.error.issues.map((i) => i.message).join(' · '));
+        }
+        savedStore = await storesApi.createStore(parsed.data);
       }
 
-      const parsed = createStoreSchema.safeParse(payload);
-      if (!parsed.success) {
-        throw new Error(parsed.error.issues.map((i) => i.message).join(' · '));
+      if (canManageAll) {
+        const addonsPayload = modalAddonRows
+          .filter((row) => row.enabled)
+          .map((row) => ({
+            addonId: row.addonId,
+            status: row.status,
+            useGlobalPrice: row.useGlobalPrice,
+            customMonthlyPrice: row.useGlobalPrice ? null : Number(row.customMonthlyPrice),
+            billingDayOfMonth: 1,
+            notes: row.notes,
+          }));
+
+        return storesApi.updateStoreGovernance(savedStore.id, {
+          approvalStatus: editing ? govForm.approvalStatus : savedStore.approvalStatus,
+          approvalNotes: govForm.approvalNotes,
+          isActive: form.isActive,
+          useGlobalCommission: govForm.useGlobalCommission,
+          commissionPercent: govForm.useGlobalCommission
+            ? null
+            : Number(govForm.commissionPercent),
+          fixedFeeAmount: govForm.useGlobalCommission ? null : Number(govForm.fixedFeeAmount),
+          tariffNotes: govForm.tariffNotes,
+          showBrandPublicly: govForm.showBrandPublicly,
+          showContactPublicly: govForm.showContactPublicly,
+          showAddressPublicly: govForm.showAddressPublicly,
+          showSocialLinksPublicly: govForm.showSocialLinksPublicly,
+          capabilities: {
+            ...govForm.capabilities,
+            canExportExcel: Boolean(govForm.capabilities.canExportExcel),
+          },
+          reviewModerationMode: govForm.reviewModerationMode,
+          addons: addonsPayload,
+        });
       }
-      return storesApi.createStore(parsed.data);
+
+      if (ownerModalRequestedAddonIds.length > 0) {
+        return storesApi.requestStoreAddons(savedStore.id, {
+          addonIds: ownerModalRequestedAddonIds,
+          notes: 'Solicitado desde la configuración de tienda.',
+        });
+      }
+
+      return savedStore;
     },
     onSuccess: () => {
       setModalOpen(false);
@@ -202,8 +382,10 @@ function AdminStoresContent() {
       setFeedback({
         type: 'success',
         message: editing
-          ? 'Tienda actualizada correctamente.'
-          : 'Tienda artesanal registrada y enviada a revisión del administrador.',
+          ? 'Tienda, permisos y servicios actualizados correctamente.'
+          : canManageAll
+            ? 'Tienda artesanal registrada con sus tarifas, permisos y servicios configurados.'
+            : 'Tienda artesanal registrada y enviada a revisión del administrador.',
       });
       void queryClient.invalidateQueries({ queryKey: ['admin', 'stores'] });
     },
@@ -268,6 +450,36 @@ function AdminStoresContent() {
       defaultShippingFee: 18000,
       isActive: true,
     });
+    setGovForm({
+      approvalStatus: 'aprobada',
+      approvalNotes: '',
+      useGlobalCommission: true,
+      commissionPercent: globalStoreCommissionPct,
+      fixedFeeAmount: globalStoreFixedFee,
+      tariffNotes: '',
+      showBrandPublicly: false,
+      showContactPublicly: false,
+      showAddressPublicly: false,
+      showSocialLinksPublicly: false,
+      reviewModerationMode: 'heredar_global',
+      capabilities: { ...DEFAULT_STORE_CAPABILITIES },
+    });
+    setModalAddonRows(
+      storeAddonsCatalog.map((addon) => ({
+        addonId: addon.id,
+        addonName: addon.name,
+        description: addon.description,
+        featureKey: addon.featureKey,
+        globalMonthlyPrice: addon.monthlyPrice,
+        currency: addon.currency,
+        enabled: false,
+        status: 'activo',
+        useGlobalPrice: true,
+        customMonthlyPrice: addon.monthlyPrice,
+        notes: '',
+      })),
+    );
+    setOwnerModalRequestedAddonIds([]);
     setModalOpen(true);
   }
 
@@ -298,6 +510,44 @@ function AdminStoresContent() {
       defaultShippingFee: store.defaultShippingFee,
       isActive: store.isActive,
     });
+    setGovForm({
+      approvalStatus: store.approvalStatus,
+      approvalNotes: store.approvalNotes ?? '',
+      useGlobalCommission: store.useGlobalCommission,
+      commissionPercent: store.commissionPercent ?? globalStoreCommissionPct,
+      fixedFeeAmount: store.fixedFeeAmount ?? globalStoreFixedFee,
+      tariffNotes: store.tariffNotes ?? '',
+      showBrandPublicly: store.showBrandPublicly,
+      showContactPublicly: store.showContactPublicly,
+      showAddressPublicly: store.showAddressPublicly,
+      showSocialLinksPublicly: Boolean(store.showSocialLinksPublicly),
+      reviewModerationMode: store.reviewModerationMode,
+      capabilities: {
+        ...DEFAULT_STORE_CAPABILITIES,
+        ...store.capabilities,
+        canExportExcel: Boolean(store.capabilities.canExportExcel),
+      },
+    });
+    const existingByAddonId = new Map(store.addons.map((sub) => [sub.addonId, sub]));
+    setModalAddonRows(
+      storeAddonsCatalog.map((addon) => {
+        const sub = existingByAddonId.get(addon.id);
+        return {
+          addonId: addon.id,
+          addonName: addon.name,
+          description: addon.description,
+          featureKey: addon.featureKey,
+          globalMonthlyPrice: addon.monthlyPrice,
+          currency: addon.currency,
+          enabled: Boolean(sub),
+          status: sub?.status ?? 'activo',
+          useGlobalPrice: sub?.useGlobalPrice ?? true,
+          customMonthlyPrice: sub?.customMonthlyPrice ?? addon.monthlyPrice,
+          notes: sub?.notes ?? '',
+        };
+      }),
+    );
+    setOwnerModalRequestedAddonIds([]);
     setModalOpen(true);
   }
 
@@ -599,6 +849,7 @@ function AdminStoresContent() {
                 ['brand', '1. Identidad y Cultura'],
                 ['contact', '2. Contacto y Ubicación'],
                 ['operations', '3. Envíos y Políticas'],
+                ['permissions', '4. Permisos y Servicios'],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -822,6 +1073,382 @@ function AdminStoresContent() {
                   className="w-full rounded-md border border-brand-forest/20 bg-white px-3 py-2 text-sm"
                 />
               </div>
+            </div>
+          )}
+
+          {section === 'permissions' && (
+            <div className="space-y-4">
+              {/* Resumen comercial en vivo */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-forest/20 bg-brand-sand/35 p-3.5 text-xs">
+                <div className="space-y-0.5">
+                  <p className="font-semibold text-brand-forest">
+                    Comisión por venta:{' '}
+                    {govForm.useGlobalCommission
+                      ? `${globalStoreCommissionPct}%${globalStoreFixedFee > 0 ? ` + ${formatCurrencyCOP(globalStoreFixedFee, globalCurrency)}` : ''} (Global)`
+                      : `${govForm.commissionPercent}%${govForm.fixedFeeAmount > 0 ? ` + ${formatCurrencyCOP(govForm.fixedFeeAmount, globalCurrency)}` : ''} (Personalizada)`}
+                  </p>
+                  <p className="text-brand-ink/70">
+                    Valores iniciales tomados de la configuración global. Los servicios adicionales
+                    activos suman un costo mensual fijo.
+                  </p>
+                </div>
+                <div className="flex flex-col items-end gap-1">
+                  <Badge variant={modalActiveMonthlyTotal > 0 ? 'ochre' : 'success'}>
+                    Mensualidad adicional: {formatCurrencyCOP(modalActiveMonthlyTotal, globalCurrency)}
+                    /mes
+                  </Badge>
+                  {canManageAll && (
+                    <Link
+                      href="/admin/configuracion?tab=tariffs"
+                      className="text-[11px] font-medium text-brand-forest hover:underline"
+                    >
+                      Editar tarifas globales →
+                    </Link>
+                  )}
+                </div>
+              </div>
+
+              {canManageAll ? (
+                <>
+                  {/* 1. Tarifa por venta */}
+                  <div className="space-y-2.5 rounded-xl border border-brand-forest/15 bg-white p-3.5">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-brand-forest">
+                      <Percent className="h-3.5 w-3.5 text-brand-earth" />
+                      Tarifa por venta
+                    </p>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setGovForm((g) => ({
+                            ...g,
+                            useGlobalCommission: true,
+                            commissionPercent: globalStoreCommissionPct,
+                            fixedFeeAmount: globalStoreFixedFee,
+                          }))
+                        }
+                        className={`rounded-lg border p-2.5 text-left text-xs transition-colors ${
+                          govForm.useGlobalCommission
+                            ? 'border-brand-forest bg-brand-forest/5 ring-1 ring-brand-forest/30'
+                            : 'border-brand-forest/15 bg-white'
+                        }`}
+                      >
+                        <p className="font-semibold text-brand-forest">
+                          Heredar global ({globalStoreCommissionPct}%)
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-brand-ink/65">
+                          Se actualiza automáticamente si cambias la tarifa global.
+                        </p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setGovForm((g) => ({ ...g, useGlobalCommission: false }))}
+                        className={`rounded-lg border p-2.5 text-left text-xs transition-colors ${
+                          !govForm.useGlobalCommission
+                            ? 'border-brand-forest bg-brand-forest/5 ring-1 ring-brand-forest/30'
+                            : 'border-brand-forest/15 bg-white'
+                        }`}
+                      >
+                        <p className="font-semibold text-brand-forest">Tarifa personalizada</p>
+                        <p className="mt-0.5 text-[11px] text-brand-ink/65">
+                          Define un porcentaje y/o cargo fijo exclusivo para esta tienda.
+                        </p>
+                      </button>
+                    </div>
+                    {!govForm.useGlobalCommission && (
+                      <div className="grid gap-2.5 pt-1 sm:grid-cols-2">
+                        <div className="space-y-1">
+                          <Label className="text-xs">Porcentaje comisión (%)</Label>
+                          <Input
+                            type="number"
+                            step="0.1"
+                            min={0}
+                            max={100}
+                            value={govForm.commissionPercent}
+                            onChange={(e) =>
+                              setGovForm((g) => ({
+                                ...g,
+                                commissionPercent: Number(e.target.value),
+                              }))
+                            }
+                            className="h-9 text-xs"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-xs">Cargo fijo ({globalCurrency})</Label>
+                          <Input
+                            type="number"
+                            min={0}
+                            value={govForm.fixedFeeAmount}
+                            onChange={(e) =>
+                              setGovForm((g) => ({
+                                ...g,
+                                fixedFeeAmount: Number(e.target.value),
+                              }))
+                            }
+                            className="h-9 text-xs"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 2. Servicios adicionales mensuales */}
+                  <div className="space-y-2.5 rounded-xl border border-brand-forest/15 bg-white p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-brand-forest">
+                        <Sparkles className="h-3.5 w-3.5 text-brand-ochre" />
+                        Servicios adicionales mensuales (suman costo mensual)
+                      </p>
+                      <span className="text-[11px] text-brand-ink/65">
+                        {modalAddonRows.filter((r) => r.enabled && r.status === 'activo').length}{' '}
+                        activo(s)
+                      </span>
+                    </div>
+                    {modalAddonRows.length === 0 ? (
+                      <p className="text-xs text-brand-ink/65">
+                        No hay servicios adicionales activos en la configuración global.
+                      </p>
+                    ) : (
+                      <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+                        {modalAddonRows.map((row, idx) => (
+                          <div
+                            key={row.addonId}
+                            className={`rounded-lg border p-2.5 text-xs ${
+                              row.enabled
+                                ? 'border-brand-forest/35 bg-brand-sand/25'
+                                : 'border-brand-forest/10 bg-white'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label className="flex cursor-pointer items-center gap-2 font-semibold text-brand-forest">
+                                <input
+                                  type="checkbox"
+                                  checked={row.enabled}
+                                  onChange={(e) => toggleModalAddon(idx, e.target.checked)}
+                                  className="accent-brand-forest"
+                                />
+                                <span>{row.addonName}</span>
+                              </label>
+                              <span className="font-semibold text-brand-earth">
+                                +{' '}
+                                {formatCurrencyCOP(
+                                  row.useGlobalPrice
+                                    ? row.globalMonthlyPrice
+                                    : Number(row.customMonthlyPrice) || 0,
+                                  row.currency,
+                                )}
+                                /mes
+                              </span>
+                            </div>
+                            {row.description && (
+                              <p className="mt-0.5 pl-5 text-[11px] text-brand-ink/65">
+                                {row.description}
+                              </p>
+                            )}
+                            {row.enabled && (
+                              <div className="mt-2 flex flex-wrap items-center gap-3 pl-5">
+                                <label className="flex items-center gap-1.5 text-[11px] text-brand-ink/75">
+                                  <input
+                                    type="checkbox"
+                                    checked={row.useGlobalPrice}
+                                    onChange={(e) =>
+                                      setModalAddonRows((prev) =>
+                                        prev.map((item, i) =>
+                                          i === idx
+                                            ? { ...item, useGlobalPrice: e.target.checked }
+                                            : item,
+                                        ),
+                                      )
+                                    }
+                                    className="accent-brand-forest"
+                                  />
+                                  Precio global ({formatCurrencyCOP(row.globalMonthlyPrice, row.currency)})
+                                </label>
+                                {!row.useGlobalPrice && (
+                                  <Input
+                                    type="number"
+                                    min={0}
+                                    value={row.customMonthlyPrice}
+                                    onChange={(e) =>
+                                      setModalAddonRows((prev) =>
+                                        prev.map((item, i) =>
+                                          i === idx
+                                            ? {
+                                                ...item,
+                                                customMonthlyPrice: Number(e.target.value),
+                                              }
+                                            : item,
+                                        ),
+                                      )
+                                    }
+                                    className="h-7 w-32 bg-white text-xs"
+                                    placeholder="Valor mensual"
+                                  />
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 3. Visibilidad pública */}
+                  <div className="space-y-2 rounded-xl border border-brand-forest/15 bg-brand-sand/25 p-3.5">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-brand-forest">
+                      <Eye className="h-3.5 w-3.5 text-brand-ochre" />
+                      Visibilidad pública de marca y contacto (ocultos por defecto)
+                    </p>
+                    <div className="grid gap-2 text-xs sm:grid-cols-2">
+                      <label className="flex items-center gap-2 rounded-lg border border-brand-forest/10 bg-white p-2">
+                        <input
+                          type="checkbox"
+                          checked={govForm.showBrandPublicly}
+                          onChange={(e) =>
+                            setGovForm((g) => ({ ...g, showBrandPublicly: e.target.checked }))
+                          }
+                          className="accent-brand-forest"
+                        />
+                        <span>Mostrar marca / vitrina</span>
+                      </label>
+                      <label className="flex items-center gap-2 rounded-lg border border-brand-forest/10 bg-white p-2">
+                        <input
+                          type="checkbox"
+                          checked={govForm.showContactPublicly}
+                          onChange={(e) =>
+                            setGovForm((g) => ({ ...g, showContactPublicly: e.target.checked }))
+                          }
+                          className="accent-brand-forest"
+                        />
+                        <span>Mostrar teléfono / WhatsApp</span>
+                      </label>
+                      <label className="flex items-center gap-2 rounded-lg border border-brand-forest/10 bg-white p-2">
+                        <input
+                          type="checkbox"
+                          checked={govForm.showAddressPublicly}
+                          onChange={(e) =>
+                            setGovForm((g) => ({ ...g, showAddressPublicly: e.target.checked }))
+                          }
+                          className="accent-brand-forest"
+                        />
+                        <span>Mostrar dirección física</span>
+                      </label>
+                      <label className="flex items-center gap-2 rounded-lg border border-brand-forest/10 bg-white p-2">
+                        <input
+                          type="checkbox"
+                          checked={govForm.showSocialLinksPublicly}
+                          onChange={(e) =>
+                            setGovForm((g) => ({
+                              ...g,
+                              showSocialLinksPublicly: e.target.checked,
+                            }))
+                          }
+                          className="accent-brand-forest"
+                        />
+                        <span>Mostrar sitio web y redes</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* 4. Permisos operativos (capacidades) */}
+                  <div className="space-y-2 rounded-xl border border-brand-forest/15 bg-white p-3.5">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-brand-forest">
+                      <ShieldCheck className="h-3.5 w-3.5 text-brand-forest" />
+                      Permisos operativos de la tienda
+                    </p>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {STORE_MODAL_CAPABILITY_LABELS.map((cap) => (
+                        <label
+                          key={cap.key}
+                          className="flex items-start gap-2 rounded-lg border border-brand-forest/10 bg-brand-sand/15 p-2 text-xs"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={Boolean(govForm.capabilities[cap.key])}
+                            onChange={(e) =>
+                              setGovForm((g) => ({
+                                ...g,
+                                capabilities: {
+                                  ...g.capabilities,
+                                  [cap.key]: e.target.checked,
+                                },
+                              }))
+                            }
+                            className="mt-0.5 accent-brand-forest"
+                          />
+                          <span>
+                            <strong className="block text-brand-forest">{cap.label}</strong>
+                            <span className="text-[11px] text-brand-ink/65">{cap.hint}</span>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                /* Vista para STORE_ADMIN: ver permisos heredados y seleccionar servicios adicionales a solicitar */
+                <div className="space-y-3">
+                  <Alert variant="info">
+                    Por defecto tu tienda opera únicamente con la comisión por venta (sin costos
+                    fijos obligatorios) y mantiene ocultos marca, teléfono y dirección. Puedes
+                    seleccionar servicios adicionales mensuales opcionales para solicitar su
+                    activación al administrador.
+                  </Alert>
+
+                  <div className="space-y-2">
+                    {storeAddonsCatalog.map((addon) => {
+                      const existingSub = editing?.addons.find((a) => a.addonId === addon.id);
+                      const isLocked =
+                        existingSub?.status === 'activo' || existingSub?.status === 'solicitado';
+                      const isChecked =
+                        isLocked || ownerModalRequestedAddonIds.includes(addon.id);
+                      return (
+                        <label
+                          key={addon.id}
+                          className={`flex items-start justify-between gap-3 rounded-xl border p-3 text-xs ${
+                            isChecked
+                              ? 'border-brand-forest/35 bg-brand-sand/25'
+                              : 'border-brand-forest/15 bg-white'
+                          } ${isLocked ? 'opacity-80' : 'cursor-pointer'}`}
+                        >
+                          <div className="flex items-start gap-2">
+                            <input
+                              type="checkbox"
+                              disabled={isLocked}
+                              checked={isChecked}
+                              onChange={(e) =>
+                                setOwnerModalRequestedAddonIds((prev) =>
+                                  e.target.checked
+                                    ? [...prev, addon.id]
+                                    : prev.filter((id) => id !== addon.id),
+                                )
+                              }
+                              className="mt-0.5 accent-brand-forest"
+                            />
+                            <div>
+                              <p className="font-semibold text-brand-forest">{addon.name}</p>
+                              {addon.description && (
+                                <p className="mt-0.5 text-[11px] text-brand-ink/65">
+                                  {addon.description}
+                                </p>
+                              )}
+                              {existingSub && (
+                                <Badge variant="ochre" className="mt-1 text-[10px]">
+                                  Estado actual: {existingSub.status}
+                                </Badge>
+                              )}
+                            </div>
+                          </div>
+                          <span className="shrink-0 font-semibold text-brand-earth">
+                            + {formatCurrencyCOP(addon.monthlyPrice, addon.currency)}/mes
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

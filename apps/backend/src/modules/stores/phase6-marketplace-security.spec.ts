@@ -3,16 +3,23 @@ import { ApprovalStatus, ProductStatus } from '@prisma/client';
 import { PERMISSIONS } from '@suma-kaugsai/shared-types';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
 import { resolveNotificationActionUrl } from '../notifications/notifications.service';
+import { OrdersService } from '../orders/orders.service';
 import { CabinsService } from '../cabins/cabins.service';
 import { StoresService } from './stores.service';
 
 function makeActor(id: string, permissions: string[] = []): AuthenticatedUser {
+  const typedPerms = permissions as AuthenticatedUser['permissions'];
   return {
     id,
     email: `${id}@test.local`,
+    isActive: true,
+    emailVerified: true,
+    lastLoginAt: null,
+    createdAt: new Date().toISOString(),
+    profile: null,
     roles: [],
-    permissions: permissions as AuthenticatedUser['permissions'],
-    permissionSet: new Set(permissions),
+    permissions: typedPerms,
+    permissionSet: new Set(typedPerms),
   };
 }
 
@@ -261,6 +268,145 @@ describe('Fase 6 — Seguridad de Aislamiento, Privacidad de Vitrinas y Exactitu
       expect(resolveNotificationActionUrl('UNKNOWN_EVENT')).toBe(
         '/mi-cuenta?seccion=notificaciones',
       );
+    });
+  });
+
+  describe('Privacidad estricta de marca en pedidos personales y cabañas públicas', () => {
+    it('oculta el nombre real de otra tienda sin marca pública cuando un STORE_ADMIN consulta sus compras (scope=mine)', async () => {
+      const now = new Date();
+      const prismaMock = {
+        $transaction: jest.fn().mockResolvedValue([
+          1,
+          [
+            {
+              id: 'order-1',
+              code: 'PED-20261213-0001',
+              checkoutGroupCode: null,
+              storeId: 'store-other',
+              store: {
+                id: 'store-other',
+                userId: 'other-owner',
+                name: 'Taller Privado Secreto',
+                showBrandPublicly: false,
+                isOfficial: false,
+              },
+              userId: 'seller-a',
+              user: {
+                email: 'seller-a@test.local',
+                profile: { firstName: 'Ana', lastName: 'Artesana' },
+              },
+              deliveryMethod: 'recogida_maloca',
+              status: 'pendiente_pago',
+              subtotal: 100000,
+              discountAmount: 0,
+              shippingAmount: 0,
+              taxAmount: 0,
+              total: 100000,
+              currency: 'COP',
+              _count: { items: 1 },
+              shippingCarrier: null,
+              trackingNumber: null,
+              createdAt: now,
+            },
+          ],
+        ]),
+        order: {
+          count: jest.fn(),
+          findMany: jest.fn(),
+        },
+      };
+
+      const ordersService = new OrdersService(
+        prismaMock as never,
+        {} as never,
+        { record: jest.fn() } as never,
+        {} as never,
+      );
+
+      const sellerA = makeActor('seller-a', [
+        PERMISSIONS.ORDERS_READ_OWN,
+        PERMISSIONS.ORDERS_READ_OWN_STORE,
+      ]);
+
+      const result = await ordersService.listForActor(sellerA, {
+        page: 1,
+        limit: 10,
+        scope: 'mine',
+      });
+
+      expect(result.items[0].storeName).toBe('Tienda Artesanal Suma Kaugsai');
+    });
+
+    it('enmascara nombre, slug y logo del anfitrión de cabaña pública cuando showBrandPublicly=false', async () => {
+      const now = new Date();
+      const prismaMock = {
+        cabin: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: 'cabin-1',
+              hostId: 'host-priv',
+              host: {
+                id: 'host-priv',
+                slug: 'glamping-privado',
+                name: 'Glamping Privado Secreto',
+                shortDesc: 'Descripción privada',
+                description: 'Detalle privado',
+                city: 'Mocoa',
+                department: 'Putumayo',
+                logoUrl: '/api/media/public/cabins/logo.png',
+                contactPhone: '3001112222',
+                contactWhatsapp: '3001112222',
+                socialLinks: { instagram: 'https://instagram.com/privado' },
+                showBrandPublicly: false,
+                showContactPublicly: false,
+                showAddressPublicly: false,
+                showSocialLinksPublicly: false,
+              },
+              slug: 'cabana-bosque',
+              name: 'Cabaña del Bosque',
+              city: 'Mocoa',
+              department: 'Putumayo',
+              approxLocation: 'Sector rural Mocoa',
+              exactAddress: 'Finca Secreta Km 3',
+              shortDesc: 'Cabaña tranquila',
+              description: 'Rodeada de naturaleza',
+              maxGuests: 4,
+              bedrooms: 2,
+              beds: 2,
+              bathrooms: 1,
+              pricePerNight: 220000,
+              currency: 'COP',
+              availabilityStatus: 'disponible',
+              coverImageUrl: null,
+              galleryUrls: [],
+              ratingAvg: 0,
+              ratingCount: 0,
+              isPublic: true,
+              reviewModerationMode: 'heredar_global',
+              exposeHostPhone: false,
+              exposeHostAddress: false,
+              services: [],
+              _count: { bookings: 0 },
+              createdAt: now,
+              updatedAt: now,
+            },
+          ]),
+        },
+      };
+
+      const cabinsService = new CabinsService(
+        prismaMock as never,
+        { record: jest.fn() } as never,
+        {} as never,
+      );
+
+      const cabins = await cabinsService.listPublicCabins({});
+      expect(cabins[0].host.name).toBe('Anfitrión Verificado Suma Kaugsai');
+      expect(cabins[0].host.slug).toBe('');
+      expect(cabins[0].host.logoUrl).toBeNull();
+      expect(cabins[0].host.showBrandPublicly).toBe(false);
+      expect(cabins[0].publicHostContact).toBeNull();
+      expect(cabins[0].publicSocialLinks).toBeNull();
     });
   });
 });

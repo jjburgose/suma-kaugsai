@@ -34,9 +34,18 @@ import { Label } from '@/components/ui/label';
 import { Modal } from '@/components/ui/modal';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { TableExportButton, TablePagination } from '@/components/ui/table-pagination';
+import { adminAdvancedApi } from '@/features/admin-advanced/services/admin-advanced-api';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
 import { useAuthStore } from '@/features/auth/store/auth-store';
+import { CeremonyGuidanceField } from '@/features/ceremonies/components/ceremony-guidance-field';
 import { ceremoniesApi } from '@/features/ceremonies/services/ceremonies-api';
+import {
+  CEREMONY_GUIDANCE_SETTING_KEY,
+  getDefaultGuidanceItems,
+  normalizeCeremonyGuidanceCatalog,
+  parseGuidanceTextToItems,
+  serializeGuidanceItemsToText,
+} from '@/features/ceremonies/utils/ceremony-guidance';
 import {
   CEREMONY_STATUS_LABELS,
   formatCurrencyCOP,
@@ -109,9 +118,9 @@ function AdminCeremoniesContent() {
     locationDetails: '',
     maxCapacity: 15,
     price: 350000,
-    requirements: '',
-    preparationInfo: '',
-    conditions: '',
+    preparationItems: [] as string[],
+    requirementItems: [] as string[],
+    conditionItems: [] as string[],
     bookingOpenAt: toLocalDatetimeInput(now.toISOString()),
     bookingCloseAt: toLocalDatetimeInput(defaultStart.toISOString()),
     allowPartialPayment: false,
@@ -142,6 +151,16 @@ function AdminCeremoniesContent() {
     enabled: canReadTaitas,
   });
 
+  const publicSettingsQuery = useQuery({
+    queryKey: ['public', 'settings'],
+    queryFn: () => adminAdvancedApi.listPublicSettings(),
+    staleTime: 60_000,
+  });
+
+  const guidanceCatalog = normalizeCeremonyGuidanceCatalog(
+    publicSettingsQuery.data?.[CEREMONY_GUIDANCE_SETTING_KEY],
+  );
+
   const saveMutation = useMutation({
     mutationFn: () => {
       const normalizedServices = form.services.map((s, idx) => ({
@@ -158,8 +177,13 @@ function AdminCeremoniesContent() {
         isActive: s.isActive,
       }));
 
+      const { preparationItems, requirementItems, conditionItems, ...restForm } = form;
+
       const payload = {
-        ...form,
+        ...restForm,
+        preparationInfo: serializeGuidanceItemsToText(preparationItems),
+        requirements: serializeGuidanceItemsToText(requirementItems),
+        conditions: serializeGuidanceItemsToText(conditionItems),
         malocaId: form.malocaId || null,
         startAt: new Date(form.startAt).toISOString(),
         endAt: new Date(form.endAt).toISOString(),
@@ -243,7 +267,7 @@ function AdminCeremoniesContent() {
       title: '',
       summary: '',
       description: '',
-      coverImageUrl: firstMaloca?.coverImageUrl ?? '',
+      coverImageUrl: '',
       malocaId: firstMaloca?.id ?? '',
       startAt: toLocalDatetimeInput(s.toISOString()),
       endAt: toLocalDatetimeInput(e.toISOString()),
@@ -252,15 +276,15 @@ function AdminCeremoniesContent() {
       locationDetails: firstMaloca?.addressDetails ?? '',
       maxCapacity: firstMaloca?.maxCapacity ?? 15,
       price: 350000,
-      requirements: '',
-      preparationInfo: '',
-      conditions: '',
+      preparationItems: getDefaultGuidanceItems(guidanceCatalog, 'preparation'),
+      requirementItems: getDefaultGuidanceItems(guidanceCatalog, 'requirements'),
+      conditionItems: getDefaultGuidanceItems(guidanceCatalog, 'conditions'),
       bookingOpenAt: toLocalDatetimeInput(n.toISOString()),
       bookingCloseAt: toLocalDatetimeInput(s.toISOString()),
       allowPartialPayment: false,
       minDepositPercent: 50,
       isFeatured: false,
-      taitaIds: [],
+      taitaIds: firstMaloca?.taitaId ? [firstMaloca.taitaId] : [],
       services: [],
     });
     setModalOpen(true);
@@ -283,9 +307,9 @@ function AdminCeremoniesContent() {
       locationDetails: c.locationDetails ?? '',
       maxCapacity: c.maxCapacity,
       price: c.price,
-      requirements: c.requirements ?? '',
-      preparationInfo: c.preparationInfo ?? '',
-      conditions: c.conditions ?? '',
+      preparationItems: parseGuidanceTextToItems(c.preparationInfo),
+      requirementItems: parseGuidanceTextToItems(c.requirements),
+      conditionItems: parseGuidanceTextToItems(c.conditions),
       bookingOpenAt: toLocalDatetimeInput(c.bookingOpenAt),
       bookingCloseAt: toLocalDatetimeInput(c.bookingCloseAt),
       allowPartialPayment: c.allowPartialPayment,
@@ -318,7 +342,9 @@ function AdminCeremoniesContent() {
             location: `${selected.name} · ${selected.location}`,
             locationDetails: selected.addressDetails ?? f.locationDetails,
             maxCapacity: selected.maxCapacity,
-            coverImageUrl: f.coverImageUrl || selected.coverImageUrl || '',
+            ...(selected.taitaId && f.taitaIds.length === 0
+              ? { taitaIds: [selected.taitaId] }
+              : {}),
           }
         : {}),
     }));
@@ -385,7 +411,19 @@ function AdminCeremoniesContent() {
   const activeCatalogItems = catalogItems.filter((c) => c.isActive);
   const taitas: TaitaAdminItem[] = taitasQuery.data ?? [];
 
-  const selectedMaloca = malocas.find((m) => m.id === form.malocaId) ?? null;
+  const inactiveLinkedMaloca =
+    editing?.maloca && !malocas.some((m) => m.id === editing.maloca?.id)
+      ? editing.maloca
+      : null;
+
+  const selectedMaloca =
+    malocas.find((m) => m.id === form.malocaId) ??
+    (inactiveLinkedMaloca && form.malocaId === inactiveLinkedMaloca.id
+      ? inactiveLinkedMaloca
+      : null);
+  const selectedMalocaIsInactive = Boolean(
+    inactiveLinkedMaloca && form.malocaId === inactiveLinkedMaloca.id,
+  );
   const currentSectionIdx = MODAL_SECTIONS.findIndex((s) => s.id === modalSection);
 
   return (
@@ -655,7 +693,7 @@ function AdminCeremoniesContent() {
                   shape="landscape"
                   value={form.coverImageUrl}
                   onChange={(url) => setForm((f) => ({ ...f, coverImageUrl: url }))}
-                  helperText="Si eliges una Maloca, puedes heredar su foto o subir una propia."
+                  helperText="Opcional. Si no cargas una imagen propia, se mostrará por defecto la imagen de la Maloca vinculada."
                 />
               </div>
             </div>
@@ -685,6 +723,15 @@ function AdminCeremoniesContent() {
                     searchPlaceholder="Buscar Maloca por nombre o ciudad..."
                     options={[
                       { value: '', label: 'Ubicación personalizada (sin Maloca vinculada)' },
+                      ...(inactiveLinkedMaloca
+                        ? [
+                            {
+                              value: inactiveLinkedMaloca.id,
+                              label: `${inactiveLinkedMaloca.name} (Inactiva)`,
+                              description: `${inactiveLinkedMaloca.location} · Cap. ${inactiveLinkedMaloca.maxCapacity} · Solo lectura en esta ceremonia`,
+                            },
+                          ]
+                        : []),
                       ...malocas.map((m) => ({
                         value: m.id,
                         label: m.name,
@@ -706,6 +753,11 @@ function AdminCeremoniesContent() {
                     <div className="min-w-0">
                       <p className="truncate font-semibold text-brand-forest">
                         {selectedMaloca.name}
+                        {selectedMalocaIsInactive && (
+                          <span className="ml-1.5 rounded bg-brand-sand px-1.5 py-0.5 text-[10px] font-medium text-brand-ink/70">
+                            Inactiva
+                          </span>
+                        )}
                       </p>
                       <p className="flex items-center gap-1 truncate text-brand-ink/65">
                         <MapPin className="h-3 w-3 shrink-0" />
@@ -996,36 +1048,45 @@ function AdminCeremoniesContent() {
                 </div>
               )}
 
-              <div className="space-y-1">
-                <Label>Guía de preparación (dieta, elementos a llevar)</Label>
-                <textarea
-                  rows={2}
-                  value={form.preparationInfo}
-                  onChange={(e) => setForm((f) => ({ ...f, preparationInfo: e.target.value }))}
-                  className="w-full rounded-md border border-brand-forest/20 bg-white px-3 py-2 text-sm"
-                />
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-brand-forest/15 bg-brand-sand/30 px-3 py-2 text-xs text-brand-ink/75">
+                <span>
+                  Los ítems predeterminados provienen de la configuración global; aquí puedes
+                  quitar, editar o agregar puntos solo para esta ceremonia.
+                </span>
+                <Link
+                  href="/admin/configuracion?tab=ceremonies"
+                  className="shrink-0 font-semibold text-brand-forest hover:underline"
+                >
+                  Configurar catálogo global →
+                </Link>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <Label>Requisitos (opcional)</Label>
-                  <textarea
-                    rows={2}
-                    value={form.requirements}
-                    onChange={(e) => setForm((f) => ({ ...f, requirements: e.target.value }))}
-                    className="w-full rounded-md border border-brand-forest/20 bg-white px-3 py-2 text-sm"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label>Condiciones / Normas (opcional)</Label>
-                  <textarea
-                    rows={2}
-                    value={form.conditions}
-                    onChange={(e) => setForm((f) => ({ ...f, conditions: e.target.value }))}
-                    className="w-full rounded-md border border-brand-forest/20 bg-white px-3 py-2 text-sm"
-                  />
-                </div>
-              </div>
+              <CeremonyGuidanceField
+                label="Guía de preparación"
+                helperText="Dieta previa, vestimenta y elementos a llevar."
+                placeholder="Agregar recomendación personalizada para esta ceremonia..."
+                items={form.preparationItems}
+                presets={guidanceCatalog.preparation}
+                onChange={(preparationItems) => setForm((f) => ({ ...f, preparationItems }))}
+              />
+
+              <CeremonyGuidanceField
+                label="Requisitos"
+                helperText="Condiciones previas requeridas para participar."
+                placeholder="Agregar requisito personalizado para esta ceremonia..."
+                items={form.requirementItems}
+                presets={guidanceCatalog.requirements}
+                onChange={(requirementItems) => setForm((f) => ({ ...f, requirementItems }))}
+              />
+
+              <CeremonyGuidanceField
+                label="Condiciones / Normas"
+                helperText="Normas de convivencia, confirmación y cancelación."
+                placeholder="Agregar condición o norma personalizada para esta ceremonia..."
+                items={form.conditionItems}
+                presets={guidanceCatalog.conditions}
+                onChange={(conditionItems) => setForm((f) => ({ ...f, conditionItems }))}
+              />
             </div>
           )}
 

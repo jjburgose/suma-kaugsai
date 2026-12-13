@@ -767,7 +767,15 @@ export class OrdersService {
         take: query.limit,
         orderBy: { createdAt: 'desc' },
         include: {
-          store: { select: { id: true, name: true, showBrandPublicly: true, isOfficial: true } },
+          store: {
+            select: {
+              id: true,
+              userId: true,
+              name: true,
+              showBrandPublicly: true,
+              isOfficial: true,
+            },
+          },
           user: {
             select: {
               email: true,
@@ -779,34 +787,44 @@ export class OrdersService {
       }),
     ]);
 
+    const isPersonalScope = query.scope === 'mine';
+
     return {
-      items: rows.map((o) => ({
-        id: o.id,
-        code: o.code,
-        checkoutGroupCode: o.checkoutGroupCode,
-        storeId: o.storeId,
-        storeName:
-          canReadAll || canReadOwnStore || o.store?.showBrandPublicly || o.store?.isOfficial
+      items: rows.map((o) => {
+        const isOwnStore = canReadOwnStore && o.store?.userId === actor.id;
+        const canSeeRealStoreName =
+          (!isPersonalScope && canReadAll) ||
+          isOwnStore ||
+          Boolean(o.store?.showBrandPublicly) ||
+          Boolean(o.store?.isOfficial);
+
+        return {
+          id: o.id,
+          code: o.code,
+          checkoutGroupCode: o.checkoutGroupCode,
+          storeId: o.storeId,
+          storeName: canSeeRealStoreName
             ? (o.store?.name ?? null)
             : 'Tienda Artesanal Suma Kaugsai',
-        userId: o.userId,
-        customerName: o.user.profile
-          ? `${o.user.profile.firstName} ${o.user.profile.lastName}`
-          : o.user.email,
-        customerEmail: o.user.email,
-        deliveryMethod: o.deliveryMethod,
-        status: o.status,
-        subtotal: Number(o.subtotal),
-        discountAmount: Number(o.discountAmount),
-        shippingAmount: Number(o.shippingAmount),
-        taxAmount: Number(o.taxAmount),
-        total: Number(o.total),
-        currency: o.currency,
-        itemsCount: o._count.items,
-        shippingCarrier: o.shippingCarrier,
-        trackingNumber: o.trackingNumber,
-        createdAt: o.createdAt.toISOString(),
-      })),
+          userId: o.userId,
+          customerName: o.user.profile
+            ? `${o.user.profile.firstName} ${o.user.profile.lastName}`
+            : o.user.email,
+          customerEmail: o.user.email,
+          deliveryMethod: o.deliveryMethod,
+          status: o.status,
+          subtotal: Number(o.subtotal),
+          discountAmount: Number(o.discountAmount),
+          shippingAmount: Number(o.shippingAmount),
+          taxAmount: Number(o.taxAmount),
+          total: Number(o.total),
+          currency: o.currency,
+          itemsCount: o._count.items,
+          shippingCarrier: o.shippingCarrier,
+          trackingNumber: o.trackingNumber,
+          createdAt: o.createdAt.toISOString(),
+        };
+      }),
       pagination: {
         page: query.page,
         limit: query.limit,
@@ -816,7 +834,11 @@ export class OrdersService {
     };
   }
 
-  async findByIdForActor(id: string, actor: AuthenticatedUser): Promise<OrderDetail> {
+  async findByIdForActor(
+    id: string,
+    actor: AuthenticatedUser,
+    scope?: 'mine',
+  ): Promise<OrderDetail> {
     const order = await this.prisma.order.findFirst({
       where: { id, deletedAt: null },
       include: {
@@ -859,15 +881,21 @@ export class OrdersService {
       });
     }
 
+    const isPersonalScope = scope === 'mine';
+    const canSeeRealStoreName =
+      (!isPersonalScope && canReadAll) ||
+      isOwnStoreOrder ||
+      Boolean(order.store?.showBrandPublicly) ||
+      Boolean(order.store?.isOfficial);
+
     return {
       id: order.id,
       code: order.code,
       checkoutGroupCode: order.checkoutGroupCode,
       storeId: order.storeId,
-      storeName:
-        canReadAll || isOwnStoreOrder || order.store?.showBrandPublicly || order.store?.isOfficial
-          ? (order.store?.name ?? null)
-          : 'Tienda Artesanal Suma Kaugsai',
+      storeName: canSeeRealStoreName
+        ? (order.store?.name ?? null)
+        : 'Tienda Artesanal Suma Kaugsai',
       userId: order.userId,
       customerName: order.user.profile
         ? `${order.user.profile.firstName} ${order.user.profile.lastName}`

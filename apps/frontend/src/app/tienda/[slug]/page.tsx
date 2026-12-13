@@ -97,7 +97,6 @@ export default function PublicProductDetailPage() {
   return (
     <div className="flex min-h-screen flex-col bg-brand-cream">
       <SiteHeader />
-      <div className="woven-divider" aria-hidden="true" />
 
       <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-10">
         <Link

@@ -19,7 +19,7 @@ export function PublicHeroSection() {
   const logoUrl = resolveMediaUrl(overview?.logoUrl) ?? '/images/logo-icon.jpg';
 
   return (
-    <section id="proposito" className="mx-auto max-w-6xl px-6 pb-12 pt-8 lg:pb-16 lg:pt-10">
+    <section id="proposito" className="mx-auto max-w-6xl px-6 pb-10 pt-4 lg:pb-14 lg:pt-5">
       <div className="grid items-center gap-8 lg:grid-cols-12 lg:gap-10">
         <div className="space-y-5 lg:col-span-7">
           <Badge variant="earth" className="uppercase tracking-[0.18em]">

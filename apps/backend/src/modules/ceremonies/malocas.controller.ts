@@ -1,5 +1,7 @@
 import {
+  BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Delete,
   Get,
@@ -12,8 +14,12 @@ import {
   Req,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Prisma } from '@prisma/client';
-import { PERMISSIONS, type MalocaItem } from '@suma-kaugsai/shared-types';
+import { CeremonyStatus, Prisma, ReservationStatus } from '@prisma/client';
+import {
+  PERMISSIONS,
+  RESERVATION_CAPACITY_CONSUMING_STATUSES,
+  type MalocaItem,
+} from '@suma-kaugsai/shared-types';
 import {
   createMalocaSchema,
   updateMalocaSchema,
@@ -57,6 +63,32 @@ function normalizeSocialLinks(raw: Prisma.JsonValue | null): Record<string, stri
   return Object.keys(out).length > 0 ? out : null;
 }
 
+const ACTIVE_RESERVATION_STATUSES: ReservationStatus[] = [
+  ...(RESERVATION_CAPACITY_CONSUMING_STATUSES as ReservationStatus[]),
+  ReservationStatus.lista_espera,
+];
+
+const ACTIVE_CEREMONY_WHERE: Prisma.CeremonyWhereInput = {
+  deletedAt: null,
+  OR: [
+    { status: { in: [CeremonyStatus.publicada, CeremonyStatus.borrador] } },
+    {
+      reservations: {
+        some: {
+          deletedAt: null,
+          status: { in: ACTIVE_RESERVATION_STATUSES },
+        },
+      },
+    },
+  ],
+};
+
+const TAITA_BRIEF_SELECT = {
+  id: true,
+  publicName: true,
+  deletedAt: true,
+} as const;
+
 @ApiTags('Malocas')
 @Controller('malocas')
 export class MalocasController {
@@ -71,7 +103,14 @@ export class MalocasController {
   async listPublic(): Promise<MalocaItem[]> {
     const rows = await this.prisma.maloca.findMany({
       where: { isActive: true, isPublic: true, deletedAt: null },
-      include: { _count: { select: { ceremonies: { where: { deletedAt: null } } } } },
+      include: {
+        taita: { select: TAITA_BRIEF_SELECT },
+        _count: {
+          select: {
+            ceremonies: { where: { deletedAt: null } },
+          },
+        },
+      },
       orderBy: [{ name: 'asc' }],
     });
     return rows.map((m) => this.mapMaloca(m, true));
@@ -81,16 +120,31 @@ export class MalocasController {
   @ApiBearerAuth()
   @RequireAnyPermission(PERMISSIONS.CEREMONIES_READ, PERMISSIONS.CEREMONIES_READ_ASSIGNED)
   @ApiOperation({ summary: 'Lista todas las Malocas para administración y creación de ceremonias' })
-  async listAdmin(@Query('includeInactive') includeInactive?: string): Promise<MalocaItem[]> {
+  async listAdmin(
+    @Query('includeInactive') includeInactive?: string,
+    @Query('onlyDeleted') onlyDeleted?: string,
+  ): Promise<MalocaItem[]> {
+    const isDeletedView = onlyDeleted === 'true';
     const rows = await this.prisma.maloca.findMany({
-      where: {
-        deletedAt: null,
-        ...(includeInactive === 'true' ? {} : { isActive: true }),
+      where: isDeletedView
+        ? { deletedAt: { not: null } }
+        : {
+            deletedAt: null,
+            ...(includeInactive === 'true' ? {} : { isActive: true }),
+          },
+      include: {
+        taita: { select: TAITA_BRIEF_SELECT },
+        _count: { select: { ceremonies: { where: { deletedAt: null } } } },
+        ceremonies: {
+          where: ACTIVE_CEREMONY_WHERE,
+          select: { id: true },
+        },
       },
-      include: { _count: { select: { ceremonies: { where: { deletedAt: null } } } } },
-      orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
+      orderBy: isDeletedView
+        ? [{ deletedAt: 'desc' }, { name: 'asc' }]
+        : [{ isActive: 'desc' }, { name: 'asc' }],
     });
-    return rows.map((m) => this.mapMaloca(m, false));
+    return rows.map((m) => this.mapMaloca(m, false, m.ceremonies.length));
   }
 
   @Post()
@@ -107,6 +161,20 @@ export class MalocasController {
     let counter = 1;
     while (await this.prisma.maloca.findUnique({ where: { slug }, select: { id: true } })) {
       slug = `${baseSlug}-${counter++}`;
+    }
+
+    const normalizedTaitaId = body.taitaId?.trim() || null;
+    if (normalizedTaitaId) {
+      const taitaExists = await this.prisma.taita.findFirst({
+        where: { id: normalizedTaitaId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!taitaExists) {
+        throw new BadRequestException({
+          code: 'INVALID_TAITA',
+          message: 'El Taita seleccionado no existe o fue archivado.',
+        });
+      }
     }
 
     const created = await this.prisma.maloca.create({
@@ -127,10 +195,15 @@ export class MalocasController {
           ? (normalizeSocialLinks(body.socialLinks as Prisma.JsonValue) ?? undefined)
           : undefined,
         showSocialLinksPublicly: Boolean(body.showSocialLinksPublicly),
+        taitaId: normalizedTaitaId,
+        lineageOrCabildo: body.lineageOrCabildo?.trim() || null,
         isActive: body.isActive,
         isPublic: body.isPublic,
       },
-      include: { _count: { select: { ceremonies: { where: { deletedAt: null } } } } },
+      include: {
+        taita: { select: TAITA_BRIEF_SELECT },
+        _count: { select: { ceremonies: { where: { deletedAt: null } } } },
+      },
     });
 
     await this.auditService.record({
@@ -170,6 +243,21 @@ export class MalocasController {
       });
     }
 
+    const normalizedTaitaId =
+      body.taitaId !== undefined ? body.taitaId?.trim() || null : undefined;
+    if (normalizedTaitaId) {
+      const taitaExists = await this.prisma.taita.findFirst({
+        where: { id: normalizedTaitaId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!taitaExists) {
+        throw new BadRequestException({
+          code: 'INVALID_TAITA',
+          message: 'El Taita seleccionado no existe o fue archivado.',
+        });
+      }
+    }
+
     const updated = await this.prisma.maloca.update({
       where: { id },
       data: {
@@ -199,10 +287,17 @@ export class MalocasController {
         ...(body.showSocialLinksPublicly !== undefined
           ? { showSocialLinksPublicly: body.showSocialLinksPublicly }
           : {}),
+        ...(normalizedTaitaId !== undefined ? { taitaId: normalizedTaitaId } : {}),
+        ...(body.lineageOrCabildo !== undefined
+          ? { lineageOrCabildo: body.lineageOrCabildo.trim() || null }
+          : {}),
         ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
         ...(body.isPublic !== undefined ? { isPublic: body.isPublic } : {}),
       },
-      include: { _count: { select: { ceremonies: { where: { deletedAt: null } } } } },
+      include: {
+        taita: { select: TAITA_BRIEF_SELECT },
+        _count: { select: { ceremonies: { where: { deletedAt: null } } } },
+      },
     });
 
     await this.auditService.record({
@@ -232,12 +327,43 @@ export class MalocasController {
   ): Promise<{ message: string }> {
     const existing = await this.prisma.maloca.findFirst({
       where: { id, deletedAt: null },
-      select: { id: true, name: true },
+      select: {
+        id: true,
+        name: true,
+        ceremonies: {
+          where: ACTIVE_CEREMONY_WHERE,
+          select: { id: true, title: true, status: true },
+          take: 5,
+        },
+      },
     });
     if (!existing) {
       throw new NotFoundException({
         code: 'RESOURCE_NOT_FOUND',
         message: 'Maloca no encontrada.',
+      });
+    }
+
+    if (existing.ceremonies.length > 0) {
+      const sampleTitles = existing.ceremonies
+        .slice(0, 3)
+        .map((c) => `"${c.title}" (${c.status})`)
+        .join(', ');
+      await this.auditService.record({
+        userId: actor.id,
+        module: 'malocas',
+        action: 'MALOCA_DELETE_BLOCKED',
+        entityName: 'Maloca',
+        entityId: id,
+        outcome: 'denied',
+        after: { blockingCeremonies: existing.ceremonies.length },
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+        requestId: req.id ? String(req.id) : undefined,
+      });
+      throw new ConflictException({
+        code: 'MALOCA_IN_USE',
+        message: `No puedes eliminar "${existing.name}" porque está vinculada a ${existing.ceremonies.length} ceremonia(s) vigente(s) o en borrador (${sampleTitles}). Reasigna o cierra esas ceremonias primero, o usa "Inactivar" para dejar de ofrecerla en nuevos encuentros.`,
       });
     }
 
@@ -262,6 +388,51 @@ export class MalocasController {
     return { message: `Maloca "${existing.name}" archivada correctamente.` };
   }
 
+  @Post(':id/restore')
+  @ApiBearerAuth()
+  @RequireAnyPermission(PERMISSIONS.CEREMONIES_UPDATE, PERMISSIONS.CEREMONIES_DELETE)
+  @ApiOperation({ summary: 'Restaura una Maloca archivada/eliminada' })
+  async restore(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: RequestWithAuth,
+  ): Promise<MalocaItem> {
+    const existing = await this.prisma.maloca.findFirst({
+      where: { id, deletedAt: { not: null } },
+      select: { id: true, name: true },
+    });
+    if (!existing) {
+      throw new NotFoundException({
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Maloca eliminada no encontrada.',
+      });
+    }
+
+    const restored = await this.prisma.maloca.update({
+      where: { id },
+      data: { deletedAt: null, isActive: true },
+      include: {
+        taita: { select: TAITA_BRIEF_SELECT },
+        _count: { select: { ceremonies: { where: { deletedAt: null } } } },
+      },
+    });
+
+    await this.auditService.record({
+      userId: actor.id,
+      module: 'malocas',
+      action: 'MALOCA_RESTORED',
+      entityName: 'Maloca',
+      entityId: id,
+      outcome: 'success',
+      after: { name: restored.name, isActive: restored.isActive },
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      requestId: req.id ? String(req.id) : undefined,
+    });
+
+    return this.mapMaloca(restored, false);
+  }
+
   private mapMaloca(
     m: {
       id: string;
@@ -279,15 +450,21 @@ export class MalocasController {
       contactWhatsapp: string | null;
       socialLinks: Prisma.JsonValue | null;
       showSocialLinksPublicly: boolean;
+      taitaId: string | null;
+      taita?: { id: string; publicName: string; deletedAt: Date | null } | null;
+      lineageOrCabildo: string | null;
       isActive: boolean;
       isPublic: boolean;
+      deletedAt?: Date | null;
       createdAt: Date;
       updatedAt: Date;
       _count: { ceremonies: number };
     },
     publicOnly = false,
+    activeCeremoniesCount?: number,
   ): MalocaItem {
     const parsedLinks = normalizeSocialLinks(m.socialLinks);
+    const activeTaita = m.taita && m.taita.deletedAt === null ? m.taita : null;
     return {
       id: m.id,
       slug: m.slug,
@@ -304,9 +481,14 @@ export class MalocasController {
       contactWhatsapp: !publicOnly || m.showSocialLinksPublicly ? m.contactWhatsapp : null,
       socialLinks: !publicOnly || m.showSocialLinksPublicly ? parsedLinks : null,
       showSocialLinksPublicly: m.showSocialLinksPublicly,
+      taitaId: activeTaita ? activeTaita.id : null,
+      taitaName: activeTaita ? activeTaita.publicName : null,
+      lineageOrCabildo: m.lineageOrCabildo,
       isActive: m.isActive,
       isPublic: m.isPublic,
       ceremoniesCount: m._count.ceremonies,
+      ...(activeCeremoniesCount !== undefined ? { activeCeremoniesCount } : {}),
+      deletedAt: m.deletedAt ? m.deletedAt.toISOString() : null,
       createdAt: m.createdAt.toISOString(),
       updatedAt: m.updatedAt.toISOString(),
     };

@@ -754,6 +754,97 @@ async function main() {
       description: 'Mostrar convocatoria para nuevos vendedores culturales y anfitriones de cabañas',
       isPublic: true,
     },
+    {
+      key: 'ceremonies.guidance_catalog',
+      value: {
+        preparation: [
+          {
+            id: 'prep-dieta',
+            text: 'Mantener alimentación liviana 3 días antes (evitar carnes rojas, embutidos, lácteos pesados y fritos).',
+            isDefault: true,
+          },
+          {
+            id: 'prep-alcohol',
+            text: 'Evitar alcohol y sustancias psicoactivas al menos 72 horas antes de la ceremonia.',
+            isDefault: true,
+          },
+          {
+            id: 'prep-ropa',
+            text: 'Traer ropa abrigada y cómoda, linterna pequeña, manta o sleeping y termo de agua.',
+            isDefault: true,
+          },
+          {
+            id: 'prep-energia',
+            text: 'Evitar relaciones sexuales 24 a 48 horas antes del encuentro para cuidar la energía personal.',
+            isDefault: false,
+          },
+          {
+            id: 'prep-calzado',
+            text: 'Llevar repelente natural y calzado cerrado apto para terreno rural.',
+            isDefault: false,
+          },
+        ],
+        requirements: [
+          {
+            id: 'req-tamizaje',
+            text: 'Completar el tamizaje confidencial de salud antes de confirmar la reserva.',
+            isDefault: true,
+          },
+          {
+            id: 'req-edad',
+            text: 'Ser mayor de edad (o asistir con autorización y acompañamiento de un acudiente).',
+            isDefault: true,
+          },
+          {
+            id: 'req-medicamentos',
+            text: 'Informar oportunamente cualquier medicamento, alergia o antecedente relevante.',
+            isDefault: true,
+          },
+          {
+            id: 'req-puntualidad',
+            text: 'Llegar al menos 30 minutos antes del inicio para el registro y orientación previa.',
+            isDefault: false,
+          },
+        ],
+        conditions: [
+          {
+            id: 'cond-confirmacion',
+            text: 'La reserva se confirma únicamente tras validación del tamizaje y pago verificado en Suma Kaugsai.',
+            isDefault: true,
+          },
+          {
+            id: 'cond-respeto',
+            text: 'Mantener respeto, silencio y cuidado por el espacio sagrado y los demás participantes.',
+            isDefault: true,
+          },
+          {
+            id: 'cond-celulares',
+            text: 'No usar teléfonos, cámaras ni realizar grabaciones durante el desarrollo de la ceremonia.',
+            isDefault: true,
+          },
+          {
+            id: 'cond-cancelacion',
+            text: 'Cancelaciones o reprogramaciones deben notificarse con al menos 48 horas de anticipación.',
+            isDefault: false,
+          },
+        ],
+        malocaAmenities: [
+          { id: 'amen-hamacas', text: 'Zona de hamacas', isDefault: true },
+          { id: 'amen-banos', text: 'Baños ecológicos', isDefault: true },
+          { id: 'amen-cocina', text: 'Cocina de dieta', isDefault: true },
+          { id: 'amen-jardin', text: 'Jardín de descanso', isDefault: true },
+          { id: 'amen-fogon', text: 'Fogón central', isDefault: false },
+          { id: 'amen-duchas', text: 'Duchas con agua caliente', isDefault: false },
+          { id: 'amen-parqueadero', text: 'Parqueadero privado', isDefault: false },
+          { id: 'amen-sendero', text: 'Sendero natural', isDefault: false },
+          { id: 'amen-cabanas', text: 'Cabañas privadas de descanso', isDefault: false },
+        ],
+      },
+      groupName: 'ceremonies',
+      description:
+        'Catálogo global de ítems de Guía de preparación, Requisitos, Condiciones y Comodidades de Malocas',
+      isPublic: true,
+    },
   ];
 
   for (const setting of defaultSettings) {

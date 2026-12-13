@@ -99,8 +99,9 @@ export class OrdersController {
   findById(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: AuthenticatedUser,
+    @Query('scope') scope?: string,
   ) {
-    return this.ordersService.findByIdForActor(id, actor);
+    return this.ordersService.findByIdForActor(id, actor, scope === 'mine' ? 'mine' : undefined);
   }
 
   @Patch(':id/status')

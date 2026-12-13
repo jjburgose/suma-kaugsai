@@ -53,7 +53,11 @@ export class CeremoniesService {
       },
       orderBy: [{ isFeatured: 'desc' }, { startAt: 'asc' }],
       include: {
-        maloca: true,
+        maloca: {
+          include: {
+            taita: { select: { id: true, publicName: true, deletedAt: true } },
+          },
+        },
         services: {
           where: { isActive: true },
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
@@ -81,7 +85,11 @@ export class CeremoniesService {
     const ceremony = await this.prisma.ceremony.findFirst({
       where,
       include: {
-        maloca: true,
+        maloca: {
+          include: {
+            taita: { select: { id: true, publicName: true, deletedAt: true } },
+          },
+        },
         services: {
           where: { isActive: true },
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
@@ -134,7 +142,11 @@ export class CeremoniesService {
       where,
       orderBy: [{ startAt: 'desc' }],
       include: {
-        maloca: true,
+        maloca: {
+          include: {
+            taita: { select: { id: true, publicName: true, deletedAt: true } },
+          },
+        },
         services: {
           where: { isActive: true },
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
@@ -158,7 +170,11 @@ export class CeremoniesService {
     const ceremony = await this.prisma.ceremony.findFirst({
       where: { id, deletedAt: null },
       include: {
-        maloca: true,
+        maloca: {
+          include: {
+            taita: { select: { id: true, publicName: true, deletedAt: true } },
+          },
+        },
         services: {
           where: { isActive: true },
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
@@ -229,6 +245,20 @@ export class CeremoniesService {
       }
     }
 
+    if (input.malocaId) {
+      const maloca = await this.prisma.maloca.findFirst({
+        where: { id: input.malocaId, deletedAt: null, isActive: true },
+        select: { id: true },
+      });
+      if (!maloca) {
+        throw new BadRequestException({
+          code: 'INVALID_MALOCA',
+          message:
+            'La Maloca seleccionada está inactiva o eliminada. Elige una Maloca activa para la ceremonia.',
+        });
+      }
+    }
+
     const created = await this.prisma.ceremony.create({
       data: {
         slug,
@@ -276,7 +306,11 @@ export class CeremoniesService {
         },
       },
       include: {
-        maloca: true,
+        maloca: {
+          include: {
+            taita: { select: { id: true, publicName: true, deletedAt: true } },
+          },
+        },
         services: {
           where: { isActive: true },
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
@@ -352,6 +386,20 @@ export class CeremoniesService {
             message: 'Uno o más Taitas seleccionados no existen.',
           });
         }
+      }
+    }
+
+    if (input.malocaId && input.malocaId !== existing.malocaId) {
+      const maloca = await this.prisma.maloca.findFirst({
+        where: { id: input.malocaId, deletedAt: null, isActive: true },
+        select: { id: true },
+      });
+      if (!maloca) {
+        throw new BadRequestException({
+          code: 'INVALID_MALOCA',
+          message:
+            'La Maloca seleccionada está inactiva o eliminada. Elige una Maloca activa para reasignar la ceremonia.',
+        });
       }
     }
 
@@ -443,7 +491,11 @@ export class CeremoniesService {
           ...(input.isFeatured !== undefined ? { isFeatured: input.isFeatured } : {}),
         },
         include: {
-          maloca: true,
+          maloca: {
+          include: {
+            taita: { select: { id: true, publicName: true, deletedAt: true } },
+          },
+        },
           services: {
             where: { isActive: true },
             orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
@@ -507,7 +559,11 @@ export class CeremoniesService {
       where: { id },
       data: { status: input.status as CeremonyStatus },
       include: {
-        maloca: true,
+        maloca: {
+          include: {
+            taita: { select: { id: true, publicName: true, deletedAt: true } },
+          },
+        },
         services: {
           where: { isActive: true },
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
@@ -620,6 +676,9 @@ export class CeremoniesService {
         coverImageUrl: string | null;
         galleryUrls: Prisma.JsonValue | null;
         mapUrl: string | null;
+        taitaId: string | null;
+        taita?: { id: string; publicName: string; deletedAt: Date | null } | null;
+        lineageOrCabildo: string | null;
         deletedAt: Date | null;
       } | null;
       maxCapacity: number;
@@ -745,6 +804,13 @@ export class CeremoniesService {
                     )
                   : [],
                 mapUrl: c.maloca.mapUrl,
+                taitaId:
+                  c.maloca.taita && c.maloca.taita.deletedAt === null ? c.maloca.taita.id : null,
+                taitaName:
+                  c.maloca.taita && c.maloca.taita.deletedAt === null
+                    ? c.maloca.taita.publicName
+                    : null,
+                lineageOrCabildo: c.maloca.lineageOrCabildo,
               }
             : null,
         maxCapacity: c.maxCapacity,

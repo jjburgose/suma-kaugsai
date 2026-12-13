@@ -46,7 +46,6 @@ export default function PublicStorefrontDetailPage() {
   return (
     <div className="flex min-h-screen flex-col bg-brand-cream">
       <SiteHeader />
-      <div className="woven-divider" aria-hidden="true" />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-10">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">

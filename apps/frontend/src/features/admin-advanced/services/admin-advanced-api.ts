@@ -164,6 +164,9 @@ export const adminAdvancedApi = {
   },
 
   // --- Configuración General ---
+  listPublicSettings(): Promise<Record<string, unknown>> {
+    return apiRequest<Record<string, unknown>>('/settings/public', { skipAuth: true });
+  },
   listSettings(): Promise<SettingItem[]> {
     return apiRequest<SettingItem[]>('/settings');
   },

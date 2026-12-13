@@ -10,9 +10,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ceremoniesApi } from '@/features/ceremonies/services/ceremonies-api';
+import { resolveCeremonyImageUrl } from '@/features/ceremonies/utils/ceremony-media';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
 import { usePublicOverview } from '@/features/public/hooks/use-public-overview';
-import { resolveMediaUrl } from '@/lib/media';
 
 export default function PublicCeremoniesPage() {
   const siteName = usePublicOverview().data?.siteName ?? 'Suma Kaugsai';
@@ -24,7 +24,6 @@ export default function PublicCeremoniesPage() {
   return (
     <div className="flex min-h-screen flex-col bg-brand-cream">
       <SiteHeader />
-      <div className="woven-divider" aria-hidden="true" />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-8 sm:py-10">
         <div className="max-w-3xl space-y-3">
@@ -67,7 +66,7 @@ export default function PublicCeremoniesPage() {
             <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
               {data.map((ceremony) => {
                 const isFull = ceremony.availableSpots === 0;
-                const coverSrc = resolveMediaUrl(ceremony.coverImageUrl);
+                const coverSrc = resolveCeremonyImageUrl(ceremony);
                 return (
                   <Card
                     key={ceremony.id}
