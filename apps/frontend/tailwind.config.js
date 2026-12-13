@@ -15,6 +15,7 @@ module.exports = {
           sage: '#6B8F71',
           earth: '#8C5A3C',
           ochre: '#C88A3B',
+          gold: '#EAB308',
           cream: '#F7F4ED',
           sand: '#EAE3D2',
           ink: '#1F2421',

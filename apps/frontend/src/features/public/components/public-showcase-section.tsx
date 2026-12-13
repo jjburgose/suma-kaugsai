@@ -138,7 +138,7 @@ export function PublicShowcaseSection() {
         )}
       </div>
 
-      {/* Tienda Cultural Destacada */}
+      {/* Tienda Artesanal Destacada */}
       {products.length > 0 && (
         <div className="space-y-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
@@ -147,7 +147,7 @@ export function PublicShowcaseSection() {
                 Artesanías y Saberes
               </p>
               <h2 className="font-serif text-4xl font-semibold text-brand-forest">
-                Tienda cultural
+                Tienda artesanal
               </h2>
               <p className="text-sm text-brand-ink/75">
                 Tejidos, libros, piezas artesanales y elementos tradicionales elaborados con

@@ -19,6 +19,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Modal } from '@/components/ui/modal';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { TableExportButton, TablePagination } from '@/components/ui/table-pagination';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
 import { useAuthStore } from '@/features/auth/store/auth-store';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
@@ -38,6 +40,8 @@ function AdminPaymentsContent() {
 
   const [statusFilter, setStatusFilter] = useState('');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null,
   );
@@ -48,11 +52,11 @@ function AdminPaymentsContent() {
   const [verifyNotes, setVerifyNotes] = useState('');
 
   const paymentsQuery = useQuery({
-    queryKey: ['admin', 'payments', statusFilter, search],
+    queryKey: ['admin', 'payments', { statusFilter, search, page, pageSize }],
     queryFn: () =>
       financeApi.listPayments({
-        page: 1,
-        limit: 40,
+        page,
+        limit: pageSize,
         status: statusFilter || undefined,
         search: search.trim() || undefined,
       }),
@@ -119,17 +123,53 @@ function AdminPaymentsContent() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-earth">
-          Control Financiero y Recaudo
-        </p>
-        <h1 className="font-serif text-4xl font-semibold text-brand-forest">
-          Pagos y Comprobantes Privados
-        </h1>
-        <p className="mt-1 text-sm text-brand-ink/70">
-          Verifica comprobantes privados, confirma reservas/pedidos automáticamente y concilia pagos
-          cerrados.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-earth">
+            Control Financiero y Recaudo
+          </p>
+          <h1 className="font-serif text-4xl font-semibold text-brand-forest">
+            Pagos y Comprobantes Privados
+          </h1>
+          <p className="mt-1 text-sm text-brand-ink/70">
+            Verifica comprobantes privados, confirma reservas/pedidos automáticamente y concilia pagos
+            cerrados.
+          </p>
+        </div>
+        <TableExportButton
+          fileName="pagos_y_recaudo"
+          sheetName="Pagos"
+          fetchRows={async () => {
+            const res = await financeApi.listPayments({
+              page: 1,
+              limit: 100,
+              status: statusFilter || undefined,
+              search: search.trim() || undefined,
+            });
+            return res.items;
+          }}
+          columns={[
+            { header: 'Referencia', value: (p) => p.referenceCode },
+            {
+              header: 'Origen',
+              value: (p) =>
+                p.reservationCode
+                  ? `Reserva ${p.reservationCode}`
+                  : p.cabinBookingCode
+                    ? `Cabaña ${p.cabinBookingCode}`
+                    : p.orderCode
+                      ? `Pedido ${p.orderCode}`
+                      : 'Directo',
+            },
+            { header: 'Participante', value: (p) => p.userName },
+            { header: 'Correo', value: (p) => p.userEmail },
+            { header: 'Método', value: (p) => PAYMENT_METHOD_LABELS[p.method] },
+            { header: 'Monto (COP)', value: (p) => p.amount },
+            { header: 'Estado', value: (p) => PAYMENT_STATUS_LABELS[p.status] },
+            { header: 'Conciliado', value: (p) => p.reconciled },
+            { header: 'Fecha', value: (p) => new Date(p.createdAt).toLocaleString('es-CO') },
+          ]}
+        />
       </div>
 
       {feedback && <Alert variant={feedback.type}>{feedback.message}</Alert>}
@@ -142,22 +182,32 @@ function AdminPaymentsContent() {
               <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-brand-ink/45" />
               <Input
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
                 placeholder="Referencia, email, código..."
                 className="h-9 w-full pl-8 text-xs sm:w-56"
               />
             </div>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-9 rounded-md border border-brand-forest/20 bg-white px-2.5 text-xs"
-            >
-              <option value="">Todos los estados</option>
-              <option value="pendiente">Pendiente</option>
-              <option value="en_verificacion">En verificación</option>
-              <option value="verificado">Verificado</option>
-              <option value="rechazado">Rechazado</option>
-            </select>
+            <div className="w-44">
+              <SearchableSelect
+                size="sm"
+                value={statusFilter}
+                onChange={(val) => {
+                  setStatusFilter(val);
+                  setPage(1);
+                }}
+                searchPlaceholder="Buscar estado..."
+                options={[
+                  { value: '', label: 'Todos los estados' },
+                  { value: 'pendiente', label: 'Pendiente' },
+                  { value: 'en_verificacion', label: 'En verificación' },
+                  { value: 'verificado', label: 'Verificado' },
+                  { value: 'rechazado', label: 'Rechazado' },
+                ]}
+              />
+            </div>
           </div>
         </CardHeader>
         <CardContent>
@@ -296,6 +346,18 @@ function AdminPaymentsContent() {
               </table>
             </div>
           )}
+          <TablePagination
+            page={paymentsQuery.data?.pagination.page ?? page}
+            totalPages={paymentsQuery.data?.pagination.totalPages ?? 1}
+            totalItems={paymentsQuery.data?.pagination.total ?? payments.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(next) => {
+              setPageSize(next);
+              setPage(1);
+            }}
+            itemLabel="pagos"
+          />
         </CardContent>
       </Card>
 

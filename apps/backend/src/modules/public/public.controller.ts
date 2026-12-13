@@ -1,7 +1,12 @@
 import { Body, Controller, Get, Post } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CeremonyStatus, ProductStatus } from '@prisma/client';
-import type { ContactMessageItem, PublicOverview } from '@suma-kaugsai/shared-types';
+import type {
+  AddonScope,
+  ContactMessageItem,
+  PublicOverview,
+  PublicRegistrationCommercialInfo,
+} from '@suma-kaugsai/shared-types';
 import {
   createContactMessageSchema,
   type CreateContactMessageInput,
@@ -112,6 +117,79 @@ export class PublicController {
       message: created.message,
       status: created.status,
       createdAt: created.createdAt.toISOString(),
+    };
+  }
+
+  @Public()
+  @Get('registration-commercial-info')
+  @ApiOperation({
+    summary:
+      'Tarifas globales por venta y catálogo público de servicios adicionales mensuales para el registro de aliados',
+  })
+  async getRegistrationCommercialInfo(): Promise<PublicRegistrationCommercialInfo> {
+    const [settings, addons] = await this.prisma.$transaction([
+      this.prisma.setting.findMany({
+        where: {
+          key: {
+            in: [
+              'general.currency',
+              'marketplace.store_default_commission_percent',
+              'marketplace.store_default_fixed_fee',
+              'marketplace.cabin_default_commission_percent',
+              'marketplace.cabin_default_fixed_fee',
+              'marketplace.require_store_approval',
+              'marketplace.require_cabin_host_approval',
+            ],
+          },
+        },
+        select: { key: true, value: true },
+      }),
+      this.prisma.marketplaceAddon.findMany({
+        where: { isActive: true, deletedAt: null },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      }),
+    ]);
+
+    const map = Object.fromEntries(settings.map((s) => [s.key, s.value]));
+    const readNumber = (key: string, fallback: number): number => {
+      const val = map[key];
+      if (typeof val === 'number' && Number.isFinite(val)) return val;
+      if (typeof val === 'string' && val.trim() !== '' && !Number.isNaN(Number(val))) {
+        return Number(val);
+      }
+      return fallback;
+    };
+    const readBool = (key: string, fallback: boolean): boolean => {
+      const val = map[key];
+      if (typeof val === 'boolean') return val;
+      if (val === 'true') return true;
+      if (val === 'false') return false;
+      return fallback;
+    };
+
+    const currency =
+      typeof map['general.currency'] === 'string' && map['general.currency'].trim()
+        ? map['general.currency'].trim()
+        : 'COP';
+
+    return {
+      currency,
+      storeDefaultCommissionPercent: readNumber('marketplace.store_default_commission_percent', 10),
+      storeDefaultFixedFee: readNumber('marketplace.store_default_fixed_fee', 0),
+      cabinDefaultCommissionPercent: readNumber('marketplace.cabin_default_commission_percent', 12),
+      cabinDefaultFixedFee: readNumber('marketplace.cabin_default_fixed_fee', 0),
+      requireStoreApproval: readBool('marketplace.require_store_approval', true),
+      requireCabinHostApproval: readBool('marketplace.require_cabin_host_approval', true),
+      addons: addons.map((addon) => ({
+        id: addon.id,
+        code: addon.code,
+        featureKey: addon.featureKey,
+        name: addon.name,
+        description: addon.description,
+        scope: addon.scope as AddonScope,
+        monthlyPrice: Number(addon.monthlyPrice),
+        currency: addon.currency,
+      })),
     };
   }
 }

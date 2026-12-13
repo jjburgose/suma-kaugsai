@@ -182,6 +182,85 @@ enum NotificationStatus {
   leida
 }
 
+enum ApprovalStatus {
+  borrador
+  pendiente_revision
+  aprobada
+  rechazada
+  suspendida
+}
+
+enum LegalPersonType {
+  natural
+  juridica
+}
+
+enum TaxRegime {
+  no_responsable_iva
+  responsable_iva
+  regimen_simple
+  gran_contribuyente
+}
+
+enum BankAccountType {
+  ahorros
+  corriente
+  billetera_digital
+}
+
+enum DocumentVerificationStatus {
+  incompleto
+  pendiente_revision
+  verificado
+  rechazado
+}
+
+enum AddonScope {
+  tienda
+  cabana
+  ambos
+}
+
+enum AddonSubscriptionStatus {
+  solicitado
+  activo
+  pausado
+  cancelado
+  rechazado
+}
+
+enum PartnerEntityType {
+  tienda
+  cabana_host
+}
+
+enum SettlementStatus {
+  pendiente_liquidacion
+  incluido_en_corte
+  girado
+  anulado
+}
+
+enum MonthlyChargeStatus {
+  pendiente
+  pagado
+  descontado_de_liquidacion
+  anulado
+}
+
+enum ReviewModerationMode {
+  heredar_global
+  automatica
+  revision_manual
+}
+
+enum ReviewModerationStatus {
+  pendiente_revision
+  aprobada
+  rechazada
+  oculta
+}
+
 // ============================================================================
 // 1. IDENTIDAD, RBAC, PERFILES Y SESIONES
 // ============================================================================
@@ -222,9 +301,19 @@ model User {
   auditLogs             AuditLog[]
   crmNotesReceived      CrmNote[]              @relation("CrmNoteUser")
   crmNotesAuthored      CrmNote[]              @relation("CrmNoteAuthor")
-  cabinHosts            CabinHost[]
-  cabinBookings         CabinBooking[]
-  cabinReviews          CabinReview[]
+  cabinHosts                 CabinHost[]
+  cabinBookings              CabinBooking[]
+  cabinReviews               CabinReview[]
+  stores                     Store[]
+  billingProfiles            BillingProfile[]
+  approvedStores             Store[]                   @relation("StoreApprovedBy")
+  approvedCabinHosts         CabinHost[]               @relation("CabinHostApprovedBy")
+  verifiedBillingProfiles    BillingProfile[]          @relation("BillingProfileVerifiedBy")
+  verifiedBankAccounts       BankAccount[]             @relation("BankAccountVerifiedBy")
+  approvedAddonSubscriptions EntityAddonSubscription[] @relation("AddonSubscriptionApprovedBy")
+  productReviews             ProductReview[]           @relation("ProductReviewUser")
+  moderatedProductReviews    ProductReview[]           @relation("ProductReviewModeratedBy")
+  moderatedCabinReviews      CabinReview[]             @relation("CabinReviewModeratedBy")
 
   @@index([isActive, deletedAt])
   @@map("usuarios")
@@ -242,6 +331,7 @@ model Profile {
   preferredChannel String    @default("email") @map("preferred_channel") @db.VarChar(30)
   marketingConsent Boolean   @default(false) @map("marketing_consent")
   avatarUrl        String?   @map("avatar_url") @db.VarChar(500)
+  socialLinks      Json?     @map("social_links")
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
@@ -445,9 +535,12 @@ model Maloca {
   maxCapacity    Int       @default(20) @map("max_capacity")
   amenities      String?   @db.Text
   coverImageUrl  String?   @map("cover_image_url") @db.VarChar(500)
-  galleryUrls    Json?     @map("gallery_urls")
-  mapUrl         String?   @map("map_url") @db.VarChar(500)
-  isActive       Boolean   @default(true) @map("is_active")
+  galleryUrls             Json?     @map("gallery_urls")
+  mapUrl                  String?   @map("map_url") @db.VarChar(500)
+  contactWhatsapp         String?   @map("contact_whatsapp") @db.VarChar(40)
+  socialLinks             Json?     @map("social_links")
+  showSocialLinksPublicly Boolean   @default(false) @map("show_social_links_publicly")
+  isActive                Boolean   @default(true) @map("is_active")
   isPublic       Boolean   @default(true) @map("is_public")
   deletedAt      DateTime? @map("deleted_at")
   createdAt      DateTime  @default(now()) @map("created_at")
@@ -708,26 +801,33 @@ model Category {
 }
 
 model Product {
-  id             String        @id @default(uuid()) @db.Char(36)
-  categoryId     String        @map("categoria_id") @db.Char(36)
-  slug           String        @unique @db.VarChar(180)
-  sku            String        @unique @db.VarChar(80)
-  referenceCode  String?       @map("reference_code") @db.VarChar(80)
-  name           String        @db.VarChar(200)
-  shortDesc      String?       @map("short_desc") @db.VarChar(500)
-  description    String        @db.Text
-  price          Decimal       @db.Decimal(14, 2)
-  promoPrice     Decimal?      @map("promo_price") @db.Decimal(14, 2)
-  weightGrams    Decimal?      @map("weight_grams") @db.Decimal(10, 2)
-  dimensions     String?       @db.VarChar(100)
-  regulatoryNote String?       @map("regulatory_note") @db.VarChar(500)
-  status         ProductStatus @default(borrador)
-  isVisible      Boolean       @default(true) @map("is_visible")
-  isFeatured     Boolean       @default(false) @map("is_featured")
-  deletedAt      DateTime?     @map("deleted_at")
-  createdAt      DateTime      @default(now()) @map("created_at")
-  updatedAt      DateTime      @updatedAt @map("updated_at")
+  id                 String        @id @default(uuid()) @db.Char(36)
+  storeId            String?       @map("tienda_id") @db.Char(36)
+  categoryId         String        @map("categoria_id") @db.Char(36)
+  slug               String        @unique @db.VarChar(180)
+  sku                String        @unique @db.VarChar(80)
+  referenceCode      String?       @map("reference_code") @db.VarChar(80)
+  name               String        @db.VarChar(200)
+  shortDesc          String?       @map("short_desc") @db.VarChar(500)
+  description        String        @db.Text
+  price              Decimal       @db.Decimal(14, 2)
+  promoPrice         Decimal?      @map("promo_price") @db.Decimal(14, 2)
+  weightGrams        Decimal?      @map("weight_grams") @db.Decimal(10, 2)
+  dimensions         String?       @db.VarChar(100)
+  regulatoryNote     String?       @map("regulatory_note") @db.VarChar(500)
+  status             ProductStatus @default(borrador)
+  isVisible          Boolean       @default(true) @map("is_visible")
+  isFeatured         Boolean       @default(false) @map("is_featured")
+  ratingAvg          Decimal       @default(0) @map("rating_avg") @db.Decimal(3, 2)
+  ratingCount        Int           @default(0) @map("rating_count")
+  exposeStoreName    Boolean       @default(false) @map("expose_store_name")
+  exposeStorePhone   Boolean       @default(false) @map("expose_store_phone")
+  exposeStoreAddress Boolean       @default(false) @map("expose_store_address")
+  deletedAt          DateTime?     @map("deleted_at")
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
 
+  store              Store?              @relation(fields: [storeId], references: [id], onDelete: SetNull)
   category           Category            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   images             ProductImage[]
   variants           ProductVariant[]
@@ -735,7 +835,9 @@ model Product {
   cartItems          CartItem[]
   orderItems         OrderItem[]
   purchaseOrderItems PurchaseOrderItem[]
+  reviews            ProductReview[]
 
+  @@index([storeId, status, isVisible])
   @@index([categoryId, status, isVisible])
   @@index([isFeatured, deletedAt])
   @@map("productos")
@@ -780,6 +882,7 @@ model ProductVariant {
 
 model Inventory {
   id            String   @id @default(uuid()) @db.Char(36)
+  storeId       String?  @map("tienda_id") @db.Char(36)
   productId     String   @map("producto_id") @db.Char(36)
   variantId     String?  @unique @map("variante_id") @db.Char(36)
   skuKey        String   @unique @map("sku_key") @db.VarChar(120)
@@ -790,10 +893,12 @@ model Inventory {
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
+  store     Store?              @relation(fields: [storeId], references: [id], onDelete: SetNull)
   product   Product             @relation(fields: [productId], references: [id], onDelete: Restrict)
   variant   ProductVariant?     @relation(fields: [variantId], references: [id], onDelete: Restrict)
   movements InventoryMovement[]
 
+  @@index([storeId])
   @@index([productId])
   @@index([stockActual, stockMinimo])
   @@map("inventarios")
@@ -857,35 +962,42 @@ model CartItem {
 }
 
 model Order {
-  id              String         @id @default(uuid()) @db.Char(36)
-  code            String         @unique @db.VarChar(40)
-  userId          String         @map("usuario_id") @db.Char(36)
-  addressId       String?        @map("direccion_id") @db.Char(36)
-  deliveryMethod  DeliveryMethod @map("delivery_method")
-  status          OrderStatus    @default(pendiente)
-  subtotal        Decimal        @db.Decimal(14, 2)
-  discountAmount  Decimal        @default(0) @map("discount_amount") @db.Decimal(14, 2)
-  shippingAmount  Decimal        @default(0) @map("shipping_amount") @db.Decimal(14, 2)
-  taxAmount       Decimal        @default(0) @map("tax_amount") @db.Decimal(14, 2)
-  total           Decimal        @db.Decimal(14, 2)
-  currency        String         @default("COP") @db.VarChar(10)
-  shippingCarrier String?        @map("shipping_carrier") @db.VarChar(100)
-  trackingNumber  String?        @map("tracking_number") @db.VarChar(120)
-  customerNotes   String?        @map("customer_notes") @db.Text
-  internalNotes   String?        @map("internal_notes") @db.Text
-  paidAt          DateTime?      @map("paid_at")
-  shippedAt       DateTime?      @map("shipped_at")
-  deliveredAt     DateTime?      @map("delivered_at")
-  cancelledAt     DateTime?      @map("cancelled_at")
-  deletedAt       DateTime?      @map("deleted_at")
-  createdAt       DateTime       @default(now()) @map("created_at")
-  updatedAt       DateTime       @updatedAt @map("updated_at")
+  id                String         @id @default(uuid()) @db.Char(36)
+  code              String         @unique @db.VarChar(40)
+  checkoutGroupCode String?        @map("checkout_group_code") @db.VarChar(50)
+  storeId           String?        @map("tienda_id") @db.Char(36)
+  userId            String         @map("usuario_id") @db.Char(36)
+  addressId         String?        @map("direccion_id") @db.Char(36)
+  deliveryMethod    DeliveryMethod @map("delivery_method")
+  status            OrderStatus    @default(pendiente)
+  subtotal          Decimal        @db.Decimal(14, 2)
+  discountAmount    Decimal        @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  shippingAmount    Decimal        @default(0) @map("shipping_amount") @db.Decimal(14, 2)
+  taxAmount         Decimal        @default(0) @map("tax_amount") @db.Decimal(14, 2)
+  total             Decimal        @db.Decimal(14, 2)
+  currency          String         @default("COP") @db.VarChar(10)
+  shippingCarrier   String?        @map("shipping_carrier") @db.VarChar(100)
+  trackingNumber    String?        @map("tracking_number") @db.VarChar(120)
+  customerNotes     String?        @map("customer_notes") @db.Text
+  internalNotes     String?        @map("internal_notes") @db.Text
+  paidAt            DateTime?      @map("paid_at")
+  shippedAt         DateTime?      @map("shipped_at")
+  deliveredAt       DateTime?      @map("delivered_at")
+  cancelledAt       DateTime?      @map("cancelled_at")
+  deletedAt         DateTime?      @map("deleted_at")
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
 
-  user     User        @relation(fields: [userId], references: [id], onDelete: Restrict)
-  address  Address?    @relation(fields: [addressId], references: [id], onDelete: SetNull)
-  items    OrderItem[]
-  payments Payment[]
+  store          Store?               @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  user           User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  address        Address?             @relation(fields: [addressId], references: [id], onDelete: SetNull)
+  items          OrderItem[]
+  payments       Payment[]
+  ledgerEntries  PartnerLedgerEntry[]
+  productReviews ProductReview[]
 
+  @@index([storeId, status, createdAt])
+  @@index([checkoutGroupCode])
   @@index([userId, createdAt])
   @@index([status, createdAt])
   @@index([addressId])
@@ -907,6 +1019,7 @@ model OrderItem {
   order   Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
   product Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
   variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  review  ProductReview?
 
   @@index([orderId])
   @@index([productId])
@@ -946,6 +1059,7 @@ model Payment {
   gatewayTransactions GatewayTransaction[]
   proofs              PaymentProof[]
   income              Income?
+  ledgerEntries       PartnerLedgerEntry[]
 
   @@index([reservationId])
   @@index([orderId])
@@ -1100,10 +1214,11 @@ model Income {
   createdAt     DateTime             @default(now()) @map("created_at")
   updatedAt     DateTime             @updatedAt @map("updated_at")
 
-  category   FinancialCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  payment    Payment?          @relation(fields: [paymentId], references: [id], onDelete: SetNull)
-  ceremony   Ceremony?         @relation(fields: [ceremonyId], references: [id], onDelete: SetNull)
-  recordedBy User              @relation("IncomeRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+  category       FinancialCategory      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  payment        Payment?               @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  ceremony       Ceremony?              @relation(fields: [ceremonyId], references: [id], onDelete: SetNull)
+  recordedBy     User                   @relation("IncomeRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+  monthlyCharges PartnerMonthlyCharge[]
 
   @@index([occurredAt, categoryId])
   @@index([ceremonyId])
@@ -1298,62 +1413,94 @@ model ContactMessage {
 // ============================================================================
 
 /// Entidad o empresa que administra una o más cabañas, vinculada a un usuario del sistema.
-/// Los datos de contacto y dirección exacta permanecen privados hasta confirmar el pago.
+/// Los datos de contacto y dirección exacta permanecen privados por defecto hasta confirmar el pago
+/// (salvo activación de servicio adicional o excepción del administrador de Suma Kaugsai).
 model CabinHost {
-  id              String    @id @default(uuid()) @db.Char(36)
-  userId          String    @map("usuario_id") @db.Char(36)
-  slug            String    @unique @db.VarChar(160)
-  name            String    @db.VarChar(180)
-  shortDesc       String?   @map("short_desc") @db.VarChar(500)
-  description     String?   @db.Text
-  city            String    @db.VarChar(120)
-  department      String?   @db.VarChar(120)
-  taxId           String?   @map("tax_id") @db.VarChar(60)
-  contactEmail    String?   @map("contact_email") @db.VarChar(191)
-  contactPhone    String?   @map("contact_phone") @db.VarChar(40)
-  contactWhatsapp String?   @map("contact_whatsapp") @db.VarChar(40)
-  exactAddress    String?   @map("exact_address") @db.Text
-  logoUrl         String?   @map("logo_url") @db.VarChar(500)
-  isActive        Boolean   @default(true) @map("is_active")
-  deletedAt       DateTime? @map("deleted_at")
-  createdAt       DateTime  @default(now()) @map("created_at")
-  updatedAt       DateTime  @updatedAt @map("updated_at")
+  id                  String         @id @default(uuid()) @db.Char(36)
+  userId              String         @map("usuario_id") @db.Char(36)
+  billingProfileId    String?        @map("perfil_facturacion_id") @db.Char(36)
+  slug                String         @unique @db.VarChar(160)
+  name                String         @db.VarChar(180)
+  shortDesc           String?        @map("short_desc") @db.VarChar(500)
+  description         String?        @db.Text
+  culturalFocus       String?        @map("cultural_focus") @db.Text
+  city                String         @db.VarChar(120)
+  department          String?        @db.VarChar(120)
+  taxId               String?        @map("tax_id") @db.VarChar(60)
+  contactEmail        String?        @map("contact_email") @db.VarChar(191)
+  contactPhone        String?        @map("contact_phone") @db.VarChar(40)
+  contactWhatsapp     String?        @map("contact_whatsapp") @db.VarChar(40)
+  exactAddress        String?        @map("exact_address") @db.Text
+  logoUrl             String?        @map("logo_url") @db.VarChar(500)
+  coverImageUrl       String?        @map("cover_image_url") @db.VarChar(500)
+  socialLinks         Json?          @map("social_links")
+  checkInTime         String?        @map("check_in_time") @db.VarChar(20)
+  checkOutTime        String?        @map("check_out_time") @db.VarChar(20)
+  policies            String?        @db.Text
+  approvalStatus      ApprovalStatus @default(aprobada) @map("approval_status")
+  approvalNotes       String?        @map("approval_notes") @db.Text
+  approvedById        String?        @map("approved_by") @db.Char(36)
+  approvedAt          DateTime?      @map("approved_at")
+  useGlobalCommission Boolean        @default(true) @map("use_global_commission")
+  commissionPercent   Decimal?       @map("commission_percent") @db.Decimal(5, 2)
+  fixedFeeAmount      Decimal?       @map("fixed_fee_amount") @db.Decimal(14, 2)
+  tariffNotes         String?        @map("tariff_notes") @db.Text
+  showBrandPublicly       Boolean        @default(false) @map("show_brand_publicly")
+  showContactPublicly     Boolean        @default(false) @map("show_contact_publicly")
+  showAddressPublicly     Boolean        @default(false) @map("show_address_publicly")
+  showSocialLinksPublicly Boolean        @default(false) @map("show_social_links_publicly")
+  capabilities            Json?
+  payoutMetadata      Json?          @map("payout_metadata")
+  isActive            Boolean        @default(true) @map("is_active")
+  deletedAt           DateTime?      @map("deleted_at")
+  createdAt           DateTime       @default(now()) @map("created_at")
+  updatedAt           DateTime       @updatedAt @map("updated_at")
 
-  user   User    @relation(fields: [userId], references: [id], onDelete: Restrict)
-  cabins Cabin[]
+  user               User                      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  billingProfile     BillingProfile?           @relation(fields: [billingProfileId], references: [id], onDelete: SetNull)
+  approvedBy         User?                     @relation("CabinHostApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  cabins             Cabin[]
+  addonSubscriptions EntityAddonSubscription[]
+  ledgerEntries      PartnerLedgerEntry[]
+  monthlyCharges     PartnerMonthlyCharge[]
 
   @@index([userId])
+  @@index([billingProfileId])
+  @@index([approvalStatus, isActive, deletedAt])
   @@index([city, isActive, deletedAt])
   @@map("entidades_cabanas")
 }
 
 model Cabin {
-  id                  String                  @id @default(uuid()) @db.Char(36)
-  hostId              String                  @map("entidad_id") @db.Char(36)
-  slug                String                  @unique @db.VarChar(180)
-  name                String                  @db.VarChar(180)
-  city                String                  @db.VarChar(120)
-  department          String?                 @db.VarChar(120)
-  approxLocation      String                  @map("approx_location") @db.VarChar(255)
-  exactAddress        String                  @map("exact_address") @db.Text
-  arrivalInstructions String?                 @map("arrival_instructions") @db.Text
-  shortDesc           String?                 @map("short_desc") @db.VarChar(500)
-  description         String                  @db.Text
-  maxGuests           Int                     @default(2) @map("max_guests")
-  bedrooms            Int                     @default(1)
-  beds                Int                     @default(1)
-  bathrooms           Int                     @default(1)
-  pricePerNight       Decimal                 @map("price_per_night") @db.Decimal(14, 2)
-  currency            String                  @default("COP") @db.VarChar(10)
-  availabilityStatus  CabinAvailabilityStatus @default(disponible) @map("availability_status")
-  coverImageUrl       String?                 @map("cover_image_url") @db.VarChar(500)
-  galleryUrls         Json?                   @map("gallery_urls")
-  ratingAvg           Decimal                 @default(0) @map("rating_avg") @db.Decimal(3, 2)
-  ratingCount         Int                     @default(0) @map("rating_count")
-  isPublic            Boolean                 @default(true) @map("is_public")
-  deletedAt           DateTime?               @map("deleted_at")
-  createdAt           DateTime                @default(now()) @map("created_at")
-  updatedAt           DateTime                @updatedAt @map("updated_at")
+  id                   String                  @id @default(uuid()) @db.Char(36)
+  hostId               String                  @map("entidad_id") @db.Char(36)
+  slug                 String                  @unique @db.VarChar(180)
+  name                 String                  @db.VarChar(180)
+  city                 String                  @db.VarChar(120)
+  department           String?                 @db.VarChar(120)
+  approxLocation       String                  @map("approx_location") @db.VarChar(255)
+  exactAddress         String                  @map("exact_address") @db.Text
+  arrivalInstructions  String?                 @map("arrival_instructions") @db.Text
+  shortDesc            String?                 @map("short_desc") @db.VarChar(500)
+  description          String                  @db.Text
+  maxGuests            Int                     @default(2) @map("max_guests")
+  bedrooms             Int                     @default(1)
+  beds                 Int                     @default(1)
+  bathrooms            Int                     @default(1)
+  pricePerNight        Decimal                 @map("price_per_night") @db.Decimal(14, 2)
+  currency             String                  @default("COP") @db.VarChar(10)
+  availabilityStatus   CabinAvailabilityStatus @default(disponible) @map("availability_status")
+  coverImageUrl        String?                 @map("cover_image_url") @db.VarChar(500)
+  galleryUrls          Json?                   @map("gallery_urls")
+  ratingAvg            Decimal                 @default(0) @map("rating_avg") @db.Decimal(3, 2)
+  ratingCount          Int                     @default(0) @map("rating_count")
+  reviewModerationMode ReviewModerationMode    @default(heredar_global) @map("review_moderation_mode")
+  exposeHostPhone      Boolean                 @default(false) @map("expose_host_phone")
+  exposeHostAddress    Boolean                 @default(false) @map("expose_host_address")
+  isPublic             Boolean                 @default(true) @map("is_public")
+  deletedAt            DateTime?               @map("deleted_at")
+  createdAt            DateTime                @default(now()) @map("created_at")
+  updatedAt            DateTime                @updatedAt @map("updated_at")
 
   host     CabinHost      @relation(fields: [hostId], references: [id], onDelete: Restrict)
   services CabinService[]
@@ -1408,10 +1555,11 @@ model CabinBooking {
   createdAt                DateTime           @default(now()) @map("created_at")
   updatedAt                DateTime           @updatedAt @map("updated_at")
 
-  cabin    Cabin        @relation(fields: [cabinId], references: [id], onDelete: Restrict)
-  user     User         @relation(fields: [userId], references: [id], onDelete: Restrict)
-  payments Payment[]
-  review   CabinReview?
+  cabin         Cabin                @relation(fields: [cabinId], references: [id], onDelete: Restrict)
+  user          User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  payments      Payment[]
+  review        CabinReview?
+  ledgerEntries PartnerLedgerEntry[]
 
   @@index([cabinId, status, checkIn, checkOut])
   @@index([userId, createdAt])
@@ -1419,20 +1567,315 @@ model CabinBooking {
 }
 
 model CabinReview {
-  id        String   @id @default(uuid()) @db.Char(36)
-  cabinId   String   @map("cabana_id") @db.Char(36)
-  bookingId String   @unique @map("reserva_cabana_id") @db.Char(36)
-  userId    String   @map("usuario_id") @db.Char(36)
-  rating    Int
-  comment   String   @db.Text
-  isPublic  Boolean  @default(true) @map("is_public")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id               String                 @id @default(uuid()) @db.Char(36)
+  cabinId          String                 @map("cabana_id") @db.Char(36)
+  bookingId        String                 @unique @map("reserva_cabana_id") @db.Char(36)
+  userId           String                 @map("usuario_id") @db.Char(36)
+  rating           Int
+  comment          String                 @db.Text
+  moderationStatus ReviewModerationStatus @default(aprobada) @map("moderation_status")
+  moderationNotes  String?                @map("moderation_notes") @db.Text
+  moderatedById    String?                @map("moderated_by") @db.Char(36)
+  moderatedAt      DateTime?              @map("moderated_at")
+  isPublic         Boolean                @default(true) @map("is_public")
+  createdAt        DateTime               @default(now()) @map("created_at")
+  updatedAt        DateTime               @updatedAt @map("updated_at")
 
-  cabin   Cabin        @relation(fields: [cabinId], references: [id], onDelete: Cascade)
-  booking CabinBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
-  user    User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  cabin       Cabin        @relation(fields: [cabinId], references: [id], onDelete: Cascade)
+  booking     CabinBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  user        User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  moderatedBy User?        @relation("CabinReviewModeratedBy", fields: [moderatedById], references: [id], onDelete: SetNull)
 
-  @@index([cabinId, isPublic, createdAt])
+  @@index([cabinId, moderationStatus, isPublic, createdAt])
+  @@index([moderatedById])
   @@map("resenas_cabanas")
+}
+
+// ============================================================================
+// 7. MARKETPLACE MULTI-TIENDA, FACTURACIÓN, TARIFAS, SERVICIOS Y RESEÑAS
+// ============================================================================
+
+/// Perfil fiscal y de facturación reutilizable por un usuario para una o varias tiendas/entidades.
+model BillingProfile {
+  id                 String                     @id @default(uuid()) @db.Char(36)
+  userId             String                     @map("usuario_id") @db.Char(36)
+  label              String                     @db.VarChar(120)
+  personType         LegalPersonType            @default(natural) @map("person_type")
+  documentType       String                     @map("document_type") @db.VarChar(30)
+  documentNumber     String                     @map("document_number") @db.VarChar(50)
+  verificationDigit  String?                    @map("verification_digit") @db.VarChar(5)
+  legalName          String                     @map("legal_name") @db.VarChar(200)
+  taxRegime          TaxRegime                  @default(no_responsable_iva) @map("tax_regime")
+  ciiuCode           String?                    @map("ciiu_code") @db.VarChar(20)
+  billingEmail       String                     @map("billing_email") @db.VarChar(191)
+  billingPhone       String?                    @map("billing_phone") @db.VarChar(40)
+  fiscalAddress      String                     @map("fiscal_address") @db.VarChar(255)
+  city               String                     @db.VarChar(120)
+  department         String?                    @db.VarChar(120)
+  rutStorageKey      String?                    @map("rut_storage_key") @db.VarChar(255)
+  chamberStorageKey  String?                    @map("chamber_storage_key") @db.VarChar(255)
+  verificationStatus DocumentVerificationStatus @default(incompleto) @map("verification_status")
+  verificationNotes  String?                    @map("verification_notes") @db.Text
+  verifiedById       String?                    @map("verified_by") @db.Char(36)
+  verifiedAt         DateTime?                  @map("verified_at")
+  isDefault          Boolean                    @default(false) @map("is_default")
+  deletedAt          DateTime?                  @map("deleted_at")
+  createdAt          DateTime                   @default(now()) @map("created_at")
+  updatedAt          DateTime                   @updatedAt @map("updated_at")
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  verifiedBy   User?         @relation("BillingProfileVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+  bankAccounts BankAccount[]
+  stores       Store[]
+  cabinHosts   CabinHost[]
+
+  @@index([userId, deletedAt])
+  @@index([verificationStatus])
+  @@map("perfiles_facturacion")
+}
+
+/// Cuenta bancaria para futuras liquidaciones/giros. Número cifrado con AES-256-GCM.
+model BankAccount {
+  id                     String                     @id @default(uuid()) @db.Char(36)
+  billingProfileId       String                     @map("perfil_facturacion_id") @db.Char(36)
+  bankName               String                     @map("bank_name") @db.VarChar(120)
+  accountType            BankAccountType            @default(ahorros) @map("account_type")
+  encryptedAccountNumber String                     @map("encrypted_account_number") @db.Text
+  encryptedDek           String?                    @map("encrypted_dek") @db.Text
+  iv                     String?                    @db.VarChar(64)
+  authTag                String?                    @map("auth_tag") @db.VarChar(64)
+  keyVersion             String                     @default("v1") @map("key_version") @db.VarChar(20)
+  accountLast4           String                     @map("account_last4") @db.VarChar(8)
+  holderName             String                     @map("holder_name") @db.VarChar(180)
+  holderDocumentType     String                     @map("holder_document_type") @db.VarChar(30)
+  holderDocumentNumber   String                     @map("holder_document_number") @db.VarChar(50)
+  interbankKey           String?                    @map("interbank_key") @db.VarChar(120)
+  certificateStorageKey  String?                    @map("certificate_storage_key") @db.VarChar(255)
+  isPrimary              Boolean                    @default(false) @map("is_primary")
+  verificationStatus     DocumentVerificationStatus @default(pendiente_revision) @map("verification_status")
+  verificationNotes      String?                    @map("verification_notes") @db.Text
+  verifiedById           String?                    @map("verified_by") @db.Char(36)
+  verifiedAt             DateTime?                  @map("verified_at")
+  deletedAt              DateTime?                  @map("deleted_at")
+  createdAt              DateTime                   @default(now()) @map("created_at")
+  updatedAt              DateTime                   @updatedAt @map("updated_at")
+
+  billingProfile BillingProfile @relation(fields: [billingProfileId], references: [id], onDelete: Cascade)
+  verifiedBy     User?          @relation("BankAccountVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+
+  @@index([billingProfileId, deletedAt])
+  @@index([verificationStatus])
+  @@map("cuentas_bancarias")
+}
+
+/// Tienda o local cultural vinculado a un usuario vendedor (1 usuario puede administrar N tiendas).
+model Store {
+  id                     String               @id @default(uuid()) @db.Char(36)
+  userId                 String               @map("usuario_id") @db.Char(36)
+  billingProfileId       String?              @map("perfil_facturacion_id") @db.Char(36)
+  slug                   String               @unique @db.VarChar(160)
+  name                   String               @db.VarChar(180)
+  shortDesc              String?              @map("short_desc") @db.VarChar(500)
+  description            String?              @db.Text
+  culturalFocus          String?              @map("cultural_focus") @db.Text
+  logoUrl                String?              @map("logo_url") @db.VarChar(500)
+  coverImageUrl          String?              @map("cover_image_url") @db.VarChar(500)
+  city                   String               @db.VarChar(120)
+  department             String?              @db.VarChar(120)
+  address                String?              @db.Text
+  contactEmail           String?              @map("contact_email") @db.VarChar(191)
+  contactPhone           String?              @map("contact_phone") @db.VarChar(40)
+  contactWhatsapp        String?              @map("contact_whatsapp") @db.VarChar(40)
+  businessHours          String?              @map("business_hours") @db.VarChar(255)
+  socialLinks            Json?                @map("social_links")
+  shippingPolicy         String?              @map("shipping_policy") @db.Text
+  returnPolicy           String?              @map("return_policy") @db.Text
+  allowsNationalShipping Boolean              @default(true) @map("allows_national_shipping")
+  allowsLocalPickup      Boolean              @default(false) @map("allows_local_pickup")
+  defaultShippingFee     Decimal              @default(18000) @map("default_shipping_fee") @db.Decimal(14, 2)
+  isOfficial             Boolean              @default(false) @map("is_official")
+  approvalStatus         ApprovalStatus       @default(pendiente_revision) @map("approval_status")
+  approvalNotes          String?              @map("approval_notes") @db.Text
+  approvedById           String?              @map("approved_by") @db.Char(36)
+  approvedAt             DateTime?            @map("approved_at")
+  useGlobalCommission    Boolean              @default(true) @map("use_global_commission")
+  commissionPercent      Decimal?             @map("commission_percent") @db.Decimal(5, 2)
+  fixedFeeAmount         Decimal?             @map("fixed_fee_amount") @db.Decimal(14, 2)
+  tariffNotes            String?              @map("tariff_notes") @db.Text
+  showBrandPublicly       Boolean              @default(false) @map("show_brand_publicly")
+  showContactPublicly     Boolean              @default(false) @map("show_contact_publicly")
+  showAddressPublicly     Boolean              @default(false) @map("show_address_publicly")
+  showSocialLinksPublicly Boolean              @default(false) @map("show_social_links_publicly")
+  capabilities            Json?
+  reviewModerationMode   ReviewModerationMode @default(heredar_global) @map("review_moderation_mode")
+  payoutMetadata         Json?                @map("payout_metadata")
+  isActive               Boolean              @default(true) @map("is_active")
+  deletedAt              DateTime?            @map("deleted_at")
+  createdAt              DateTime             @default(now()) @map("created_at")
+  updatedAt              DateTime             @updatedAt @map("updated_at")
+
+  user               User                      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  billingProfile     BillingProfile?           @relation(fields: [billingProfileId], references: [id], onDelete: SetNull)
+  approvedBy         User?                     @relation("StoreApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  products           Product[]
+  inventories        Inventory[]
+  orders             Order[]
+  addonSubscriptions EntityAddonSubscription[]
+  ledgerEntries      PartnerLedgerEntry[]
+  monthlyCharges     PartnerMonthlyCharge[]
+
+  @@index([userId, deletedAt])
+  @@index([billingProfileId])
+  @@index([approvalStatus, isActive, deletedAt])
+  @@index([city, isActive, deletedAt])
+  @@map("tiendas")
+}
+
+/// Catálogo global de servicios adicionales con cobro mensual administrado por Suma Kaugsai.
+model MarketplaceAddon {
+  id           String     @id @default(uuid()) @db.Char(36)
+  code         String     @unique @db.VarChar(60)
+  featureKey   String     @map("feature_key") @db.VarChar(80)
+  name         String     @db.VarChar(150)
+  description  String?    @db.Text
+  scope        AddonScope @default(ambos)
+  monthlyPrice Decimal    @map("monthly_price") @db.Decimal(14, 2)
+  currency     String     @default("COP") @db.VarChar(10)
+  sortOrder    Int        @default(0) @map("sort_order")
+  isActive     Boolean    @default(true) @map("is_active")
+  deletedAt    DateTime?  @map("deleted_at")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  subscriptions EntityAddonSubscription[]
+
+  @@index([scope, isActive, sortOrder])
+  @@map("servicios_adicionales_plataforma")
+}
+
+/// Suscripción de una tienda o entidad anfitriona a un servicio adicional mensual.
+model EntityAddonSubscription {
+  id                 String                  @id @default(uuid()) @db.Char(36)
+  addonId            String                  @map("servicio_adicional_id") @db.Char(36)
+  entityType         PartnerEntityType       @map("entity_type")
+  storeId            String?                 @map("tienda_id") @db.Char(36)
+  cabinHostId        String?                 @map("entidad_cabana_id") @db.Char(36)
+  status             AddonSubscriptionStatus @default(solicitado)
+  useGlobalPrice     Boolean                 @default(true) @map("use_global_price")
+  customMonthlyPrice Decimal?                @map("custom_monthly_price") @db.Decimal(14, 2)
+  billingDayOfMonth  Int                     @default(1) @map("billing_day_of_month")
+  startsAt           DateTime?               @map("starts_at")
+  endsAt             DateTime?               @map("ends_at")
+  notes              String?                 @db.Text
+  approvedById       String?                 @map("approved_by") @db.Char(36)
+  approvedAt         DateTime?               @map("approved_at")
+  createdAt          DateTime                @default(now()) @map("created_at")
+  updatedAt          DateTime                @updatedAt @map("updated_at")
+
+  addon          MarketplaceAddon       @relation(fields: [addonId], references: [id], onDelete: Restrict)
+  store          Store?                 @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  cabinHost      CabinHost?             @relation(fields: [cabinHostId], references: [id], onDelete: Cascade)
+  approvedBy     User?                  @relation("AddonSubscriptionApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  monthlyCharges PartnerMonthlyCharge[]
+
+  @@index([storeId, status])
+  @@index([cabinHostId, status])
+  @@index([addonId, status])
+  @@map("suscripciones_servicios_aliados")
+}
+
+/// Libro inmutable de comisiones retenidas por Suma Kaugsai y saldos netos por girar a cada aliado.
+model PartnerLedgerEntry {
+  id                        String            @id @default(uuid()) @db.Char(36)
+  entityType                PartnerEntityType @map("entity_type")
+  storeId                   String?           @map("tienda_id") @db.Char(36)
+  cabinHostId               String?           @map("entidad_cabana_id") @db.Char(36)
+  paymentId                 String?           @map("pago_id") @db.Char(36)
+  orderId                   String?           @map("pedido_id") @db.Char(36)
+  cabinBookingId            String?           @map("reserva_cabana_id") @db.Char(36)
+  grossAmount               Decimal           @map("gross_amount") @db.Decimal(14, 2)
+  commissionPercentSnapshot Decimal           @map("commission_percent_snapshot") @db.Decimal(5, 2)
+  fixedFeeSnapshot          Decimal           @default(0) @map("fixed_fee_snapshot") @db.Decimal(14, 2)
+  platformFeeAmount         Decimal           @map("platform_fee_amount") @db.Decimal(14, 2)
+  netPartnerAmount          Decimal           @map("net_partner_amount") @db.Decimal(14, 2)
+  currency                  String            @default("COP") @db.VarChar(10)
+  settlementStatus          SettlementStatus  @default(pendiente_liquidacion) @map("settlement_status")
+  settledAt                 DateTime?         @map("settled_at")
+  notes                     String?           @db.Text
+  createdAt                 DateTime          @default(now()) @map("created_at")
+  updatedAt                 DateTime          @updatedAt @map("updated_at")
+
+  store        Store?        @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  cabinHost    CabinHost?    @relation(fields: [cabinHostId], references: [id], onDelete: SetNull)
+  payment      Payment?      @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  order        Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  cabinBooking CabinBooking? @relation(fields: [cabinBookingId], references: [id], onDelete: SetNull)
+
+  @@index([storeId, settlementStatus, createdAt])
+  @@index([cabinHostId, settlementStatus, createdAt])
+  @@index([paymentId])
+  @@index([orderId])
+  @@index([cabinBookingId])
+  @@map("libro_comisiones_aliados")
+}
+
+/// Cargos mensuales generados por servicios adicionales activos de cada tienda o entidad de cabañas.
+model PartnerMonthlyCharge {
+  id             String              @id @default(uuid()) @db.Char(36)
+  entityType     PartnerEntityType   @map("entity_type")
+  storeId        String?             @map("tienda_id") @db.Char(36)
+  cabinHostId    String?             @map("entidad_cabana_id") @db.Char(36)
+  subscriptionId String?             @map("suscripcion_id") @db.Char(36)
+  billingPeriod  String              @map("billing_period") @db.VarChar(7)
+  concept        String              @db.VarChar(255)
+  amount         Decimal             @db.Decimal(14, 2)
+  currency       String              @default("COP") @db.VarChar(10)
+  status         MonthlyChargeStatus @default(pendiente)
+  dueDate        DateTime?           @map("due_date")
+  paidAt         DateTime?           @map("paid_at")
+  incomeId       String?             @map("ingreso_id") @db.Char(36)
+  notes          String?             @db.Text
+  createdAt      DateTime            @default(now()) @map("created_at")
+  updatedAt      DateTime            @updatedAt @map("updated_at")
+
+  store        Store?                   @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  cabinHost    CabinHost?               @relation(fields: [cabinHostId], references: [id], onDelete: SetNull)
+  subscription EntityAddonSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  income       Income?                  @relation(fields: [incomeId], references: [id], onDelete: SetNull)
+
+  @@index([storeId, billingPeriod, status])
+  @@index([cabinHostId, billingPeriod, status])
+  @@index([billingPeriod, status])
+  @@map("cargos_mensuales_aliados")
+}
+
+/// Calificación y reseña verificada de un producto comprado, sujeta a moderación jerárquica.
+model ProductReview {
+  id               String                 @id @default(uuid()) @db.Char(36)
+  productId        String                 @map("producto_id") @db.Char(36)
+  orderId          String                 @map("pedido_id") @db.Char(36)
+  orderItemId      String                 @unique @map("detalle_pedido_id") @db.Char(36)
+  userId           String                 @map("usuario_id") @db.Char(36)
+  rating           Int
+  title            String?                @db.VarChar(140)
+  comment          String                 @db.Text
+  moderationStatus ReviewModerationStatus @default(pendiente_revision) @map("moderation_status")
+  moderationNotes  String?                @map("moderation_notes") @db.Text
+  moderatedById    String?                @map("moderated_by") @db.Char(36)
+  moderatedAt      DateTime?              @map("moderated_at")
+  isPublic         Boolean                @default(false) @map("is_public")
+  createdAt        DateTime               @default(now()) @map("created_at")
+  updatedAt        DateTime               @updatedAt @map("updated_at")
+
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  order       Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  user        User      @relation("ProductReviewUser", fields: [userId], references: [id], onDelete: Restrict)
+  moderatedBy User?     @relation("ProductReviewModeratedBy", fields: [moderatedById], references: [id], onDelete: SetNull)
+
+  @@index([productId, moderationStatus, isPublic, createdAt])
+  @@index([userId, createdAt])
+  @@index([orderId])
+  @@index([moderatedById])
+  @@map("resenas_productos")
 }

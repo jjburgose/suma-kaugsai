@@ -3,6 +3,7 @@ import type {
   CategoryItem,
   InventoryItem,
   InventoryMovementItem,
+  MultiOrderCheckoutResponse,
   OrderDetail,
   OrderListItem,
   PaginatedResult,
@@ -12,6 +13,7 @@ import type {
   AddCartItemInput,
   AdjustInventoryInput,
   CancelOrderInput,
+  CheckoutMultiStoreInput,
   CheckoutOrderInput,
   CreateCategoryInput,
   CreateProductInput,
@@ -57,6 +59,8 @@ export const storeApi = {
     search?: string;
     categorySlug?: string;
     featured?: boolean;
+    storeId?: string;
+    storeSlug?: string;
   }): Promise<PaginatedResult<ProductItem>> {
     const sp = new URLSearchParams();
     if (params?.page) sp.set('page', String(params.page));
@@ -64,6 +68,8 @@ export const storeApi = {
     if (params?.search?.trim()) sp.set('search', params.search.trim());
     if (params?.categorySlug) sp.set('categorySlug', params.categorySlug);
     if (params?.featured) sp.set('featured', 'true');
+    if (params?.storeId) sp.set('storeId', params.storeId);
+    if (params?.storeSlug) sp.set('storeSlug', params.storeSlug);
     const qs = sp.toString();
     return apiRequest<PaginatedResult<ProductItem>>(`/products/public${qs ? `?${qs}` : ''}`, {
       skipAuth: true,
@@ -82,6 +88,7 @@ export const storeApi = {
     search?: string;
     categoryId?: string;
     status?: string;
+    storeId?: string;
   }): Promise<PaginatedResult<ProductItem>> {
     const sp = new URLSearchParams();
     if (params?.page) sp.set('page', String(params.page));
@@ -89,6 +96,7 @@ export const storeApi = {
     if (params?.search?.trim()) sp.set('search', params.search.trim());
     if (params?.categoryId) sp.set('categoryId', params.categoryId);
     if (params?.status) sp.set('status', params.status);
+    if (params?.storeId) sp.set('storeId', params.storeId);
     const qs = sp.toString();
     return apiRequest<PaginatedResult<ProductItem>>(`/products${qs ? `?${qs}` : ''}`);
   },
@@ -112,10 +120,15 @@ export const storeApi = {
   },
 
   // --- Inventario & Kardex ---
-  listInventory(params?: { search?: string; lowStockOnly?: boolean }): Promise<InventoryItem[]> {
+  listInventory(params?: {
+    search?: string;
+    lowStockOnly?: boolean;
+    storeId?: string;
+  }): Promise<InventoryItem[]> {
     const sp = new URLSearchParams();
     if (params?.search?.trim()) sp.set('search', params.search.trim());
     if (params?.lowStockOnly) sp.set('lowStockOnly', 'true');
+    if (params?.storeId) sp.set('storeId', params.storeId);
     const qs = sp.toString();
     return apiRequest<InventoryItem[]>(`/inventory${qs ? `?${qs}` : ''}`);
   },
@@ -124,11 +137,13 @@ export const storeApi = {
     page?: number;
     limit?: number;
     inventoryId?: string;
+    storeId?: string;
   }): Promise<PaginatedResult<InventoryMovementItem>> {
     const sp = new URLSearchParams();
     if (params?.page) sp.set('page', String(params.page));
     if (params?.limit) sp.set('limit', String(params.limit));
     if (params?.inventoryId) sp.set('inventoryId', params.inventoryId);
+    if (params?.storeId) sp.set('storeId', params.storeId);
     const qs = sp.toString();
     return apiRequest<PaginatedResult<InventoryMovementItem>>(
       `/inventory/movements${qs ? `?${qs}` : ''}`,
@@ -184,17 +199,28 @@ export const storeApi = {
     });
   },
 
+  checkoutMultiStore(input: CheckoutMultiStoreInput): Promise<MultiOrderCheckoutResponse> {
+    return apiRequest<MultiOrderCheckoutResponse>('/orders/checkout-multi', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
   listOrders(params?: {
     page?: number;
     limit?: number;
     status?: string;
     search?: string;
+    storeId?: string;
+    scope?: 'all' | 'store' | 'mine';
   }): Promise<PaginatedResult<OrderListItem>> {
     const sp = new URLSearchParams();
     if (params?.page) sp.set('page', String(params.page));
     if (params?.limit) sp.set('limit', String(params.limit));
     if (params?.status) sp.set('status', params.status);
     if (params?.search?.trim()) sp.set('search', params.search.trim());
+    if (params?.storeId) sp.set('storeId', params.storeId);
+    if (params?.scope) sp.set('scope', params.scope);
     const qs = sp.toString();
     return apiRequest<PaginatedResult<OrderListItem>>(`/orders${qs ? `?${qs}` : ''}`);
   },

@@ -46,6 +46,17 @@ function normalizeGallery(raw: Prisma.JsonValue | null): string[] {
   return raw.filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
 }
 
+function normalizeSocialLinks(raw: Prisma.JsonValue | null): Record<string, string> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v === 'string' && v.trim().length > 0) {
+      out[k] = v.trim();
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 @ApiTags('Malocas')
 @Controller('malocas')
 export class MalocasController {
@@ -63,7 +74,7 @@ export class MalocasController {
       include: { _count: { select: { ceremonies: { where: { deletedAt: null } } } } },
       orderBy: [{ name: 'asc' }],
     });
-    return rows.map((m) => this.mapMaloca(m));
+    return rows.map((m) => this.mapMaloca(m, true));
   }
 
   @Get()
@@ -79,7 +90,7 @@ export class MalocasController {
       include: { _count: { select: { ceremonies: { where: { deletedAt: null } } } } },
       orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
     });
-    return rows.map((m) => this.mapMaloca(m));
+    return rows.map((m) => this.mapMaloca(m, false));
   }
 
   @Post()
@@ -111,6 +122,11 @@ export class MalocasController {
         coverImageUrl: body.coverImageUrl?.trim() || null,
         galleryUrls: body.galleryUrls ?? [],
         mapUrl: body.mapUrl?.trim() || null,
+        contactWhatsapp: body.contactWhatsapp?.trim() || null,
+        socialLinks: body.socialLinks
+          ? (normalizeSocialLinks(body.socialLinks as Prisma.JsonValue) ?? undefined)
+          : undefined,
+        showSocialLinksPublicly: Boolean(body.showSocialLinksPublicly),
         isActive: body.isActive,
         isPublic: body.isPublic,
       },
@@ -171,6 +187,18 @@ export class MalocasController {
           : {}),
         ...(body.galleryUrls !== undefined ? { galleryUrls: body.galleryUrls } : {}),
         ...(body.mapUrl !== undefined ? { mapUrl: body.mapUrl.trim() || null } : {}),
+        ...(body.contactWhatsapp !== undefined
+          ? { contactWhatsapp: body.contactWhatsapp.trim() || null }
+          : {}),
+        ...(body.socialLinks !== undefined
+          ? {
+              socialLinks:
+                normalizeSocialLinks(body.socialLinks as Prisma.JsonValue) ?? Prisma.JsonNull,
+            }
+          : {}),
+        ...(body.showSocialLinksPublicly !== undefined
+          ? { showSocialLinksPublicly: body.showSocialLinksPublicly }
+          : {}),
         ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
         ...(body.isPublic !== undefined ? { isPublic: body.isPublic } : {}),
       },
@@ -234,25 +262,32 @@ export class MalocasController {
     return { message: `Maloca "${existing.name}" archivada correctamente.` };
   }
 
-  private mapMaloca(m: {
-    id: string;
-    slug: string;
-    name: string;
-    shortDesc: string | null;
-    description: string;
-    location: string;
-    addressDetails: string | null;
-    maxCapacity: number;
-    amenities: string | null;
-    coverImageUrl: string | null;
-    galleryUrls: Prisma.JsonValue | null;
-    mapUrl: string | null;
-    isActive: boolean;
-    isPublic: boolean;
-    createdAt: Date;
-    updatedAt: Date;
-    _count: { ceremonies: number };
-  }): MalocaItem {
+  private mapMaloca(
+    m: {
+      id: string;
+      slug: string;
+      name: string;
+      shortDesc: string | null;
+      description: string;
+      location: string;
+      addressDetails: string | null;
+      maxCapacity: number;
+      amenities: string | null;
+      coverImageUrl: string | null;
+      galleryUrls: Prisma.JsonValue | null;
+      mapUrl: string | null;
+      contactWhatsapp: string | null;
+      socialLinks: Prisma.JsonValue | null;
+      showSocialLinksPublicly: boolean;
+      isActive: boolean;
+      isPublic: boolean;
+      createdAt: Date;
+      updatedAt: Date;
+      _count: { ceremonies: number };
+    },
+    publicOnly = false,
+  ): MalocaItem {
+    const parsedLinks = normalizeSocialLinks(m.socialLinks);
     return {
       id: m.id,
       slug: m.slug,
@@ -266,6 +301,9 @@ export class MalocasController {
       coverImageUrl: m.coverImageUrl,
       galleryUrls: normalizeGallery(m.galleryUrls),
       mapUrl: m.mapUrl,
+      contactWhatsapp: !publicOnly || m.showSocialLinksPublicly ? m.contactWhatsapp : null,
+      socialLinks: !publicOnly || m.showSocialLinksPublicly ? parsedLinks : null,
+      showSocialLinksPublicly: m.showSocialLinksPublicly,
       isActive: m.isActive,
       isPublic: m.isPublic,
       ceremoniesCount: m._count.ceremonies,

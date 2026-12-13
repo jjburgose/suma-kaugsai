@@ -16,18 +16,27 @@ import { PERMISSIONS } from '@suma-kaugsai/shared-types';
 import {
   createExpenseSchema,
   createIncomeSchema,
+  generateMonthlyChargesSchema,
   paginationQuerySchema,
   updateFinancialEntryStatusSchema,
+  updateMonthlyChargeStatusSchema,
   type CreateExpenseInput,
   type CreateIncomeInput,
+  type GenerateMonthlyChargesInput,
   type UpdateFinancialEntryStatusInput,
+  type UpdateMonthlyChargeStatusInput,
 } from '@suma-kaugsai/shared-validation';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { CurrentUser, RequirePermissions } from '../../common/auth/auth.decorators';
+import {
+  CurrentUser,
+  RequireAnyPermission,
+  RequirePermissions,
+} from '../../common/auth/auth.decorators';
 import type { AuthenticatedUser, RequestWithAuth } from '../../common/auth/auth.types';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { FinanceService } from './finance.service';
+import { PartnerFinanceService } from './partner-finance.service';
 
 const listFinanceEntriesQuerySchema = paginationQuerySchema.extend({
   status: z.nativeEnum(FinancialEntryStatus).optional(),
@@ -50,7 +59,10 @@ type DateRangeQueryInput = z.infer<typeof dateRangeQuerySchema>;
 @ApiBearerAuth()
 @Controller('finance')
 export class FinanceController {
-  constructor(private readonly financeService: FinanceService) {}
+  constructor(
+    private readonly financeService: FinanceService,
+    private readonly partnerFinanceService: PartnerFinanceService,
+  ) {}
 
   @Get('categories')
   @RequirePermissions(PERMISSIONS.FINANCE_READ)
@@ -160,6 +172,54 @@ export class FinanceController {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.end(csv);
+  }
+
+  @Get('marketplace-overview')
+  @RequireAnyPermission(
+    PERMISSIONS.FINANCE_READ,
+    PERMISSIONS.PARTNER_FINANCE_MANAGE,
+    PERMISSIONS.PARTNER_FINANCE_READ_OWN,
+  )
+  @ApiOperation({
+    summary:
+      'Resumen financiero del marketplace: comisiones de Suma Kaugsai, mensualidades y saldos por girar (propios para aliados)',
+  })
+  getMarketplaceOverview(@CurrentUser() actor: AuthenticatedUser) {
+    return this.partnerFinanceService.getMarketplaceOverview(actor);
+  }
+
+  @Post('monthly-charges/generate')
+  @RequireAnyPermission(PERMISSIONS.PARTNER_FINANCE_MANAGE, PERMISSIONS.FINANCE_INCOMES_MANAGE)
+  @ApiOperation({
+    summary: 'Genera cargos mensuales de servicios adicionales activos para un periodo YYYY-MM',
+  })
+  generateMonthlyCharges(
+    @Body(new ZodValidationPipe(generateMonthlyChargesSchema)) body: GenerateMonthlyChargesInput,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.partnerFinanceService.generateMonthlyCharges(body, actor, this.extractMeta(req));
+  }
+
+  @Patch('monthly-charges/:id/status')
+  @RequireAnyPermission(PERMISSIONS.PARTNER_FINANCE_MANAGE, PERMISSIONS.FINANCE_INCOMES_MANAGE)
+  @ApiOperation({
+    summary:
+      'Actualiza el estado de un cargo mensual (pagado/descontado crea ingreso automático en ING_SERVICIOS_MENSUALES)',
+  })
+  updateMonthlyChargeStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(updateMonthlyChargeStatusSchema))
+    body: UpdateMonthlyChargeStatusInput,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.partnerFinanceService.updateMonthlyChargeStatus(
+      id,
+      body,
+      actor,
+      this.extractMeta(req),
+    );
   }
 
   private extractMeta(req: RequestWithAuth) {

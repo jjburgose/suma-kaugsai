@@ -11,20 +11,29 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Modal } from '@/components/ui/modal';
+import { TableExportButton, TablePagination } from '@/components/ui/table-pagination';
+import { useAdminWorkspaceStore } from '@/features/admin/store/workspace-store';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
 import { useAuthStore } from '@/features/auth/store/auth-store';
 import { storeApi } from '@/features/store/services/store-api';
 import { INVENTORY_MOVEMENT_LABELS } from '@/features/store/utils/store-labels';
+import { useClientPagination } from '@/hooks/use-table-tools';
 import { ApiClientError } from '@/services/api-client';
 
 function AdminInventoryContent() {
   const queryClient = useQueryClient();
   const hasPermission = useAuthStore((s) => s.hasPermission);
-  const canAdjust = hasPermission(PERMISSIONS.INVENTORY_ADJUST);
+  const activeStoreId = useAdminWorkspaceStore((s) => s.activeStoreId);
+  const scopedStoreId = activeStoreId !== 'all' ? activeStoreId : undefined;
+  const canAdjust =
+    hasPermission(PERMISSIONS.INVENTORY_ADJUST) ||
+    hasPermission(PERMISSIONS.INVENTORY_ADJUST_OWN);
 
   const [tab, setTab] = useState<'stock' | 'kardex'>('stock');
   const [search, setSearch] = useState('');
   const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [kardexPage, setKardexPage] = useState(1);
+  const [kardexPageSize, setKardexPageSize] = useState(20);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null,
   );
@@ -37,13 +46,18 @@ function AdminInventoryContent() {
   const [adjustNotes, setAdjustNotes] = useState('');
 
   const inventoryQuery = useQuery({
-    queryKey: ['admin', 'inventory', { search, lowStockOnly }],
-    queryFn: () => storeApi.listInventory({ search, lowStockOnly }),
+    queryKey: ['admin', 'inventory', { search, lowStockOnly, scopedStoreId }],
+    queryFn: () => storeApi.listInventory({ search, lowStockOnly, storeId: scopedStoreId }),
   });
 
   const movementsQuery = useQuery({
-    queryKey: ['admin', 'inventory-movements'],
-    queryFn: () => storeApi.listInventoryMovements({ page: 1, limit: 40 }),
+    queryKey: ['admin', 'inventory-movements', { scopedStoreId, kardexPage, kardexPageSize }],
+    queryFn: () =>
+      storeApi.listInventoryMovements({
+        page: kardexPage,
+        limit: kardexPageSize,
+        storeId: scopedStoreId,
+      }),
     enabled: tab === 'kardex',
   });
 
@@ -77,6 +91,7 @@ function AdminInventoryContent() {
 
   const items = inventoryQuery.data ?? [];
   const movements = movementsQuery.data?.items ?? [];
+  const stockPagination = useClientPagination(items, 10);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -94,7 +109,51 @@ function AdminInventoryContent() {
           </p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {tab === 'stock' ? (
+            <TableExportButton
+              fileName="inventario_existencias"
+              sheetName="Existencias"
+              entityScope="store"
+              rows={items}
+              columns={[
+                { header: 'SKU', value: (i) => i.skuKey },
+                { header: 'Producto', value: (i) => i.productName },
+                { header: 'Variante', value: (i) => i.variantName ?? '' },
+                { header: 'Tienda', value: (i) => i.storeName ?? 'Tienda Oficial' },
+                { header: 'Ubicación', value: (i) => i.locationCode },
+                { header: 'Stock actual', value: (i) => i.stockActual },
+                { header: 'Stock mínimo', value: (i) => i.stockMinimo },
+                { header: 'Alerta stock bajo', value: (i) => i.isLowStock },
+              ]}
+            />
+          ) : (
+            <TableExportButton
+              fileName="kardex_movimientos"
+              sheetName="Kardex"
+              entityScope="store"
+              fetchRows={async () => {
+                const res = await storeApi.listInventoryMovements({
+                  page: 1,
+                  limit: 100,
+                  storeId: scopedStoreId,
+                });
+                return res.items;
+              }}
+              columns={[
+                { header: 'SKU', value: (m) => m.skuKey },
+                { header: 'Producto', value: (m) => m.productName },
+                { header: 'Tienda', value: (m) => m.storeName ?? 'Tienda Oficial' },
+                { header: 'Tipo', value: (m) => INVENTORY_MOVEMENT_LABELS[m.type] },
+                { header: 'Stock anterior', value: (m) => m.previousStock },
+                { header: 'Cantidad', value: (m) => m.quantity },
+                { header: 'Nuevo stock', value: (m) => m.newStock },
+                { header: 'Responsable', value: (m) => m.responsibleEmail },
+                { header: 'Notas', value: (m) => m.notes ?? '' },
+                { header: 'Fecha', value: (m) => new Date(m.createdAt).toLocaleString('es-CO') },
+              ]}
+            />
+          )}
           <Button
             size="sm"
             variant={tab === 'stock' ? 'default' : 'outline'}
@@ -162,7 +221,7 @@ function AdminInventoryContent() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-brand-forest/10">
-                    {items.map((inv) => (
+                    {stockPagination.paginatedItems.map((inv) => (
                       <tr key={inv.id}>
                         <td className="py-3 pr-4">
                           <p className="font-mono text-xs font-semibold text-brand-earth">
@@ -172,6 +231,9 @@ function AdminInventoryContent() {
                             {inv.productName}
                             {inv.variantName ? ` — ${inv.variantName}` : ''}
                           </p>
+                          {inv.storeName && (
+                            <p className="text-[11px] text-brand-ink/55">{inv.storeName}</p>
+                          )}
                         </td>
                         <td className="py-3 pr-4 text-xs text-brand-ink/75">{inv.locationCode}</td>
                         <td className="py-3 pr-4">
@@ -204,6 +266,15 @@ function AdminInventoryContent() {
                 </table>
               </div>
             )}
+            <TablePagination
+              page={stockPagination.page}
+              totalPages={stockPagination.totalPages}
+              totalItems={stockPagination.total}
+              pageSize={stockPagination.pageSize}
+              onPageChange={stockPagination.setPage}
+              onPageSizeChange={stockPagination.setPageSize}
+              itemLabel="SKUs"
+            />
           </CardContent>
         </Card>
       ) : (
@@ -235,6 +306,9 @@ function AdminInventoryContent() {
                         <td className="py-2.5 pr-4">
                           <p className="font-mono font-semibold text-brand-earth">{m.skuKey}</p>
                           <p className="text-brand-forest">{m.productName}</p>
+                          {m.storeName && (
+                            <p className="text-[10px] text-brand-ink/55">{m.storeName}</p>
+                          )}
                         </td>
                         <td className="py-2.5 pr-4">
                           <Badge variant={m.type.startsWith('entrada') ? 'success' : 'ochre'}>
@@ -254,6 +328,18 @@ function AdminInventoryContent() {
                 </table>
               </div>
             )}
+            <TablePagination
+              page={movementsQuery.data?.pagination.page ?? kardexPage}
+              totalPages={movementsQuery.data?.pagination.totalPages ?? 1}
+              totalItems={movementsQuery.data?.pagination.total ?? movements.length}
+              pageSize={kardexPageSize}
+              onPageChange={setKardexPage}
+              onPageSizeChange={(next) => {
+                setKardexPageSize(next);
+                setKardexPage(1);
+              }}
+              itemLabel="movimientos"
+            />
           </CardContent>
         </Card>
       )}
@@ -323,7 +409,7 @@ function AdminInventoryContent() {
 
 export default function AdminInventoryPage() {
   return (
-    <AuthGuard requiredPermission={PERMISSIONS.INVENTORY_READ}>
+    <AuthGuard requiredAnyPermission={[PERMISSIONS.INVENTORY_READ, PERMISSIONS.INVENTORY_READ_OWN]}>
       <AdminInventoryContent />
     </AuthGuard>
   );

@@ -13,11 +13,13 @@ import { ConfigService } from '@nestjs/config';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import {
+  activatePartnerRoleSchema,
   forgotPasswordSchema,
   loginSchema,
   registerSchema,
   resetPasswordSchema,
   updateOwnProfileSchema,
+  type ActivatePartnerRoleInput,
   type ForgotPasswordInput,
   type LoginInput,
   type RegisterInput,
@@ -165,6 +167,20 @@ export class AuthController {
     @Req() req: RequestWithAuth,
   ) {
     return this.authService.updateOwnProfile(user.id, body, this.extractMeta(req));
+  }
+
+  @Post('me/activate-partner')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Activa perfil de vendedor de tienda artesanal y/o anfitrión de cabañas para un usuario ya registrado',
+  })
+  async activatePartnerRole(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(activatePartnerRoleSchema)) body: ActivatePartnerRoleInput,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.authService.activatePartnerRole(user.id, body, this.extractMeta(req));
   }
 
   private isMobileClient(req: RequestWithAuth): boolean {

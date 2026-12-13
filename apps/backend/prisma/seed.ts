@@ -1,11 +1,18 @@
 import {
   PrismaClient,
+  AddonScope,
+  ApprovalStatus,
   CeremonyServiceCategory,
   FinancialCategoryType,
   NotificationChannel,
   ServiceScope,
 } from '@prisma/client';
-import { PERMISSIONS, ROLE_CODES, PermissionCode } from '@suma-kaugsai/shared-types';
+import {
+  DEFAULT_STORE_CAPABILITIES,
+  PERMISSIONS,
+  ROLE_CODES,
+  PermissionCode,
+} from '@suma-kaugsai/shared-types';
 
 const prisma = new PrismaClient();
 
@@ -20,7 +27,10 @@ const PERMISSION_DEFINITIONS: Array<{
     code,
     module,
     action,
-    description: `Permiso ${action} en módulo ${module}`,
+    description:
+      code === PERMISSIONS.TABLES_EXPORT_EXCEL
+        ? 'Exportar listados y tablas administrativas a Excel (.xlsx)'
+        : `Permiso ${action} en módulo ${module}`,
   };
 });
 
@@ -98,6 +108,7 @@ const ROLE_DEFINITIONS: Array<{
       PERMISSIONS.DASHBOARD_ADMIN_READ,
       PERMISSIONS.REPORTS_READ,
       PERMISSIONS.REPORTS_EXPORT,
+      PERMISSIONS.TABLES_EXPORT_EXCEL,
       PERMISSIONS.SETTINGS_READ,
       PERMISSIONS.CABINS_READ,
       PERMISSIONS.CABINS_CREATE,
@@ -106,20 +117,57 @@ const ROLE_DEFINITIONS: Array<{
       PERMISSIONS.CABINS_MANAGE_ALL,
       PERMISSIONS.CABINS_HOSTS_MANAGE,
       PERMISSIONS.CABINS_BOOKINGS_READ_OWN,
+      PERMISSIONS.STORES_MANAGE_ALL,
+      PERMISSIONS.STORES_APPROVE,
+      PERMISSIONS.BILLING_READ_ALL,
+      PERMISSIONS.BILLING_VERIFY,
+      PERMISSIONS.TARIFFS_MANAGE,
+      PERMISSIONS.ADDONS_MANAGE,
+      PERMISSIONS.PARTNER_FINANCE_MANAGE,
+      PERMISSIONS.REVIEWS_MODERATE,
+    ],
+  },
+  {
+    code: ROLE_CODES.STORE_ADMIN,
+    name: 'Administrador de Tienda',
+    description:
+      'Gestiona sus propias tiendas/locales culturales aprobados, productos, inventario, pedidos propios y facturación según capacidades asignadas.',
+    permissions: [
+      PERMISSIONS.DASHBOARD_ADMIN_READ,
+      PERMISSIONS.STORES_READ_OWN,
+      PERMISSIONS.STORES_CREATE,
+      PERMISSIONS.STORES_UPDATE_OWN,
+      PERMISSIONS.PRODUCTS_READ_OWN,
+      PERMISSIONS.PRODUCTS_CREATE_OWN,
+      PERMISSIONS.PRODUCTS_UPDATE_OWN,
+      PERMISSIONS.PRODUCTS_DELETE_OWN,
+      PERMISSIONS.INVENTORY_READ_OWN,
+      PERMISSIONS.INVENTORY_ADJUST_OWN,
+      PERMISSIONS.ORDERS_READ_OWN_STORE,
+      PERMISSIONS.ORDERS_UPDATE_STATUS_OWN_STORE,
+      PERMISSIONS.BILLING_READ_OWN,
+      PERMISSIONS.BILLING_MANAGE_OWN,
+      PERMISSIONS.PARTNER_FINANCE_READ_OWN,
+      PERMISSIONS.NOTIFICATIONS_READ_OWN,
     ],
   },
   {
     code: ROLE_CODES.CABIN_ADMIN,
     name: 'Administrador de Cabañas',
     description:
-      'Gestiona únicamente las cabañas de su entidad: crear, editar tarifas/servicios, marcar ocupadas/no disponibles o inactivar.',
+      'Gestiona sus propias entidades anfitrionas y cabañas: crear, editar tarifas/servicios, disponibilidad, reservas y facturación según capacidades asignadas.',
     permissions: [
       PERMISSIONS.DASHBOARD_ADMIN_READ,
       PERMISSIONS.CABINS_READ_OWN,
       PERMISSIONS.CABINS_CREATE,
       PERMISSIONS.CABINS_UPDATE_OWN,
       PERMISSIONS.CABINS_MANAGE_AVAILABILITY,
+      PERMISSIONS.CABINS_HOSTS_CREATE_OWN,
+      PERMISSIONS.CABINS_HOSTS_UPDATE_OWN,
       PERMISSIONS.CABINS_BOOKINGS_READ_OWN,
+      PERMISSIONS.BILLING_READ_OWN,
+      PERMISSIONS.BILLING_MANAGE_OWN,
+      PERMISSIONS.PARTNER_FINANCE_READ_OWN,
       PERMISSIONS.NOTIFICATIONS_READ_OWN,
     ],
   },
@@ -261,9 +309,29 @@ async function main() {
     { code: 'ING_CEREMONIAS', name: 'Reservas de ceremonias', type: FinancialCategoryType.ingreso },
     { code: 'ING_CABANAS', name: 'Alquiler de cabañas', type: FinancialCategoryType.ingreso },
     { code: 'ING_TIENDA', name: 'Venta de productos', type: FinancialCategoryType.ingreso },
+    {
+      code: 'ING_COMISIONES_TIENDAS',
+      name: 'Comisiones por ventas de tiendas',
+      type: FinancialCategoryType.ingreso,
+    },
+    {
+      code: 'ING_COMISIONES_CABANAS',
+      name: 'Comisiones por alquiler de cabañas',
+      type: FinancialCategoryType.ingreso,
+    },
+    {
+      code: 'ING_SERVICIOS_MENSUALES',
+      name: 'Servicios adicionales mensuales a aliados',
+      type: FinancialCategoryType.ingreso,
+    },
     { code: 'ING_OTROS', name: 'Otros ingresos', type: FinancialCategoryType.ingreso },
     { code: 'EGR_OPERATIVO', name: 'Gastos operativos', type: FinancialCategoryType.egreso },
     { code: 'EGR_PROVEEDORES', name: 'Compras a proveedores', type: FinancialCategoryType.egreso },
+    {
+      code: 'EGR_GIROS_ALIADOS',
+      name: 'Giros y liquidaciones a tiendas y anfitriones',
+      type: FinancialCategoryType.egreso,
+    },
     { code: 'EGR_SERVICIOS', name: 'Servicios', type: FinancialCategoryType.egreso },
     { code: 'EGR_TRANSPORTE', name: 'Transporte', type: FinancialCategoryType.egreso },
     { code: 'EGR_MANTENIMIENTO', name: 'Mantenimiento', type: FinancialCategoryType.egreso },
@@ -522,6 +590,170 @@ async function main() {
       description: 'Versión vigente del consentimiento informado de tamizaje',
       isPublic: true,
     },
+    // Tarifas globales del Marketplace (precargadas al aprobar tiendas o cabañas)
+    {
+      key: 'marketplace.store_default_commission_percent',
+      value: 10,
+      groupName: 'tariffs',
+      description: 'Porcentaje de comisión global por venta para tiendas sin servicios adicionales',
+      isPublic: true,
+    },
+    {
+      key: 'marketplace.store_default_fixed_fee',
+      value: 0,
+      groupName: 'tariffs',
+      description: 'Tarifa fija opcional en COP por pedido de tienda',
+      isPublic: true,
+    },
+    {
+      key: 'marketplace.cabin_default_commission_percent',
+      value: 12,
+      groupName: 'tariffs',
+      description: 'Porcentaje de comisión global por reserva de cabaña',
+      isPublic: true,
+    },
+    {
+      key: 'marketplace.cabin_default_fixed_fee',
+      value: 0,
+      groupName: 'tariffs',
+      description: 'Tarifa fija opcional en COP por reserva de cabaña',
+      isPublic: true,
+    },
+    {
+      key: 'marketplace.require_store_approval',
+      value: true,
+      groupName: 'tariffs',
+      description: 'Exige aprobación administrativa por identidad cultural antes de publicar tiendas',
+      isPublic: true,
+    },
+    {
+      key: 'marketplace.require_cabin_host_approval',
+      value: true,
+      groupName: 'tariffs',
+      description: 'Exige aprobación administrativa antes de publicar nuevas entidades de cabañas',
+      isPublic: true,
+    },
+    // Moderación global de calificaciones y reseñas (automatica | revision_manual)
+    {
+      key: 'reviews.products_moderation_mode',
+      value: 'revision_manual',
+      groupName: 'reviews',
+      description: 'Modo global de publicación de reseñas de productos (revision_manual | automatica)',
+      isPublic: false,
+    },
+    {
+      key: 'reviews.cabins_moderation_mode',
+      value: 'revision_manual',
+      groupName: 'reviews',
+      description: 'Modo global de publicación de reseñas de cabañas (revision_manual | automatica)',
+      isPublic: false,
+    },
+    // Configuración global de visibilidad y composición de la Página Principal
+    {
+      key: 'home.visibility_mode',
+      value: 'all',
+      groupName: 'homepage',
+      description: 'Modo maestro de portada: all (todo visible) o custom (secciones seleccionadas)',
+      isPublic: true,
+    },
+    {
+      key: 'home.show_hero',
+      value: true,
+      groupName: 'homepage',
+      description: 'Mostrar banner principal (Hero) en la página principal',
+      isPublic: true,
+    },
+    {
+      key: 'home.show_pillars',
+      value: true,
+      groupName: 'homepage',
+      description: 'Mostrar sección de pilares comunitarios en la página principal',
+      isPublic: true,
+    },
+    {
+      key: 'home.show_ceremonies',
+      value: true,
+      groupName: 'homepage',
+      description: 'Mostrar bloque de próximas ceremonias en la página principal',
+      isPublic: true,
+    },
+    {
+      key: 'home.ceremonies_limit',
+      value: 3,
+      groupName: 'homepage',
+      description: 'Cantidad máxima de ceremonias en la página principal',
+      isPublic: true,
+    },
+    {
+      key: 'home.show_top_products',
+      value: true,
+      groupName: 'homepage',
+      description: 'Mostrar bloque de productos más vendidos en la página principal',
+      isPublic: true,
+    },
+    {
+      key: 'home.top_products_limit',
+      value: 8,
+      groupName: 'homepage',
+      description: 'Cantidad máxima de productos visibles en la página principal',
+      isPublic: true,
+    },
+    {
+      key: 'home.products_sort_mode',
+      value: 'most_sold',
+      groupName: 'homepage',
+      description: 'Orden de productos en portada: most_sold | featured | recent',
+      isPublic: true,
+    },
+    {
+      key: 'home.store_visibility_mode',
+      value: 'all',
+      groupName: 'homepage',
+      description: 'Visibilidad de la tienda en portada: all | featured_only | hidden',
+      isPublic: true,
+    },
+    {
+      key: 'home.show_top_cabins',
+      value: true,
+      groupName: 'homepage',
+      description: 'Mostrar bloque de cabañas más alquiladas en la página principal',
+      isPublic: true,
+    },
+    {
+      key: 'home.top_cabins_limit',
+      value: 6,
+      groupName: 'homepage',
+      description: 'Cantidad máxima de cabañas visibles en la página principal',
+      isPublic: true,
+    },
+    {
+      key: 'home.cabins_sort_mode',
+      value: 'most_booked',
+      groupName: 'homepage',
+      description: 'Orden de cabañas en portada: most_booked | top_rated | recent',
+      isPublic: true,
+    },
+    {
+      key: 'home.show_featured_stores',
+      value: true,
+      groupName: 'homepage',
+      description: 'Mostrar bloque de tiendas artesanales destacadas con marca visible',
+      isPublic: true,
+    },
+    {
+      key: 'home.show_community_sections',
+      value: true,
+      groupName: 'homepage',
+      description: 'Mostrar identidad institucional, testimonios y preguntas frecuentes en portada',
+      isPublic: true,
+    },
+    {
+      key: 'home.show_partner_cta',
+      value: true,
+      groupName: 'homepage',
+      description: 'Mostrar convocatoria para nuevos vendedores culturales y anfitriones de cabañas',
+      isPublic: true,
+    },
   ];
 
   for (const setting of defaultSettings) {
@@ -656,8 +888,165 @@ async function main() {
     });
   }
 
+  // 8. Catálogo base de Servicios Adicionales Mensuales (configurable desde Admin)
+  const defaultAddons: Array<{
+    code: string;
+    featureKey: string;
+    name: string;
+    description: string;
+    scope: AddonScope;
+    monthlyPrice: number;
+    sortOrder: number;
+  }> = [
+    {
+      code: 'ADDON_BRAND_STOREFRONT',
+      featureKey: 'SHOW_BRAND_STOREFRONT',
+      name: 'Vitrina y Marca Propia',
+      description:
+        'Muestra el nombre comercial y logo de tu tienda o entidad en el catálogo y habilita tu vitrina dedicada.',
+      scope: AddonScope.ambos,
+      monthlyPrice: 35000,
+      sortOrder: 1,
+    },
+    {
+      code: 'ADDON_DIRECT_CONTACT',
+      featureKey: 'SHOW_DIRECT_CONTACT',
+      name: 'Contacto Directo Visible (Teléfono / WhatsApp)',
+      description:
+        'Permite mostrar teléfono, WhatsApp y correo en los productos o alojamientos habilitados por Suma Kaugsai.',
+      scope: AddonScope.ambos,
+      monthlyPrice: 45000,
+      sortOrder: 2,
+    },
+    {
+      code: 'ADDON_PHYSICAL_ADDRESS',
+      featureKey: 'SHOW_PHYSICAL_ADDRESS',
+      name: 'Dirección Física y Horarios Públicos',
+      description:
+        'Publica la dirección exacta del local o recepción, mapa y horarios de atención antes de la compra.',
+      scope: AddonScope.ambos,
+      monthlyPrice: 25000,
+      sortOrder: 3,
+    },
+    {
+      code: 'ADDON_FEATURED_BOOST',
+      featureKey: 'FEATURED_HOME_BOOST',
+      name: 'Posicionamiento Destacado en Portada',
+      description:
+        'Prioridad visual en bloques promocionales del catálogo y sección destacada en la página principal.',
+      scope: AddonScope.ambos,
+      monthlyPrice: 60000,
+      sortOrder: 4,
+    },
+    {
+      code: 'ADDON_EXTRA_LOCATIONS',
+      featureKey: 'EXTRA_LOCATIONS_PACK',
+      name: 'Multi-Local / Entidades Adicionales',
+      description:
+        'Habilita la operación simultánea de múltiples locales físicos o complejos de cabañas bajo la misma cuenta.',
+      scope: AddonScope.ambos,
+      monthlyPrice: 40000,
+      sortOrder: 5,
+    },
+    {
+      code: 'ADDON_SUPPLIERS_ANALYTICS',
+      featureKey: 'EXTENDED_ADMIN_SUITE',
+      name: 'Módulo de Proveedores y Analítica Exportable',
+      description:
+        'Activa gestión de proveedores propios, órdenes de compra y exportación de reportes comerciales.',
+      scope: AddonScope.tienda,
+      monthlyPrice: 50000,
+      sortOrder: 6,
+    },
+  ];
+
+  for (const addon of defaultAddons) {
+    await prisma.marketplaceAddon.upsert({
+      where: { code: addon.code },
+      update: {
+        featureKey: addon.featureKey,
+        name: addon.name,
+        description: addon.description,
+        scope: addon.scope,
+        sortOrder: addon.sortOrder,
+      },
+      create: addon,
+    });
+  }
+
+  // 9. Tienda Oficial por defecto para productos/pedidos existentes (si existe un administrador)
+  const existingOfficialStore = await prisma.store.findFirst({
+    where: { isOfficial: true, deletedAt: null },
+    select: { id: true },
+  });
+
+  if (!existingOfficialStore) {
+    const adminOwner = await prisma.user.findFirst({
+      where: {
+        deletedAt: null,
+        userRoles: {
+          some: {
+            role: {
+              code: { in: [ROLE_CODES.SUPER_ADMIN, ROLE_CODES.ADMIN] },
+            },
+          },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    });
+
+    if (adminOwner) {
+      const officialStore = await prisma.store.upsert({
+        where: { slug: 'suma-kaugsai-oficial' },
+        update: {
+          isOfficial: true,
+          approvalStatus: ApprovalStatus.aprobada,
+          isActive: true,
+        },
+        create: {
+          userId: adminOwner.id,
+          slug: 'suma-kaugsai-oficial',
+          name: 'Tienda Oficial Suma Kaugsai',
+          shortDesc: 'Artesanías, libros y elementos tradicionales curados por la Maloca Suma Kaugsai.',
+          culturalFocus:
+            'Preservación y difusión de saberes ancestrales, artesanías y cultura viva del Putumayo y la Amazonía.',
+          city: 'Sibundoy',
+          department: 'Putumayo',
+          isOfficial: true,
+          approvalStatus: ApprovalStatus.aprobada,
+          approvedById: adminOwner.id,
+          approvedAt: new Date(),
+          useGlobalCommission: false,
+          commissionPercent: 0,
+          fixedFeeAmount: 0,
+          showBrandPublicly: true,
+          showContactPublicly: true,
+          showAddressPublicly: true,
+          allowsNationalShipping: true,
+          allowsLocalPickup: true,
+          capabilities: DEFAULT_STORE_CAPABILITIES as unknown as Record<string, boolean>,
+          isActive: true,
+        },
+      });
+
+      await prisma.product.updateMany({
+        where: { storeId: null },
+        data: { storeId: officialStore.id },
+      });
+      await prisma.inventory.updateMany({
+        where: { storeId: null },
+        data: { storeId: officialStore.id },
+      });
+      await prisma.order.updateMany({
+        where: { storeId: null },
+        data: { storeId: officialStore.id },
+      });
+    }
+  }
+
   console.log(
-    `Seed completado: ${PERMISSION_DEFINITIONS.length} permisos, ${ROLE_DEFINITIONS.length} roles, categorías, plantillas y configuración Suma Kaugsai ("Vivir Bonito").`,
+    `Seed completado: ${PERMISSION_DEFINITIONS.length} permisos, ${ROLE_DEFINITIONS.length} roles, categorías, servicios adicionales, plantillas y configuración Suma Kaugsai ("Vivir Bonito").`,
   );
 }
 

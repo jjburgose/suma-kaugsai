@@ -5,11 +5,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Building2,
   Compass,
+  LayoutTemplate,
   Leaf,
   Loader2,
   MapPin,
+  Percent,
   Save,
   Sliders,
+  Star,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
@@ -20,12 +23,15 @@ import { ImageUploadField } from '@/components/ui/image-upload-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { adminAdvancedApi } from '@/features/admin-advanced/services/admin-advanced-api';
+import { HomepageConfigPanel } from '@/features/admin/components/homepage-config-panel';
+import { ReviewModerationConfigPanel } from '@/features/admin/components/review-moderation-config-panel';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
 import { useAuthStore } from '@/features/auth/store/auth-store';
+import { TariffsAndAddonsPanel } from '@/features/stores/components/tariffs-and-addons-panel';
 import { resolveMediaUrl } from '@/lib/media';
 import { ApiClientError } from '@/services/api-client';
 
-type ConfigTab = 'branding' | 'company' | 'contact' | 'system';
+type ConfigTab = 'branding' | 'company' | 'contact' | 'homepage' | 'reviews' | 'tariffs' | 'system';
 
 const MANAGED_INSTITUTIONAL_KEYS = new Set([
   'site.name',
@@ -171,6 +177,11 @@ function AdminSettingsContent() {
       const existingByKey = new Map((settingsQuery.data ?? []).map((s) => [s.key, s]));
       const allKeys = Array.from(
         new Set([...Array.from(MANAGED_INSTITUTIONAL_KEYS), ...Array.from(existingByKey.keys())]),
+      ).filter(
+        (key) =>
+          !key.startsWith('home.') &&
+          !key.startsWith('reviews.') &&
+          !key.startsWith('marketplace.'),
       );
 
       const settings = allKeys.map((key) => {
@@ -215,7 +226,11 @@ function AdminSettingsContent() {
   });
 
   const systemSettings = (settingsQuery.data ?? []).filter(
-    (s) => !MANAGED_INSTITUTIONAL_KEYS.has(s.key),
+    (s) =>
+      !MANAGED_INSTITUTIONAL_KEYS.has(s.key) &&
+      !s.key.startsWith('home.') &&
+      !s.key.startsWith('reviews.') &&
+      !s.key.startsWith('marketplace.'),
   );
 
   const previewLogo = resolveMediaUrl(drafts['site.logo_url']) ?? '/images/logo-icon.jpg';
@@ -236,7 +251,7 @@ function AdminSettingsContent() {
           </p>
         </div>
 
-        {canManage && (
+        {canManage && tab !== 'tariffs' && tab !== 'homepage' && tab !== 'reviews' && (
           <Button disabled={saveMutation.isPending} onClick={() => saveMutation.mutate()}>
             {saveMutation.isPending ? (
               <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
@@ -257,6 +272,9 @@ function AdminSettingsContent() {
             ['branding', 'Identidad y Logo', Building2],
             ['company', 'Misión, Visión y Valores', Compass],
             ['contact', 'Contacto, Ubicación y Redes', MapPin],
+            ['homepage', 'Página Principal', LayoutTemplate],
+            ['reviews', 'Moderación de Reseñas', Star],
+            ['tariffs', 'Tarifas y Servicios', Percent],
             ['system', 'Sistema y Políticas', Sliders],
           ] as const
         ).map(([key, label, Icon]) => (
@@ -536,6 +554,12 @@ function AdminSettingsContent() {
               </CardContent>
             </Card>
           )}
+
+          {tab === 'homepage' && <HomepageConfigPanel />}
+
+          {tab === 'reviews' && <ReviewModerationConfigPanel />}
+
+          {tab === 'tariffs' && <TariffsAndAddonsPanel />}
 
           {tab === 'system' && (
             <Card>

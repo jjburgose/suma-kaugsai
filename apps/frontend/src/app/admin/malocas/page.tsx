@@ -25,9 +25,11 @@ import { ImageUploadField } from '@/components/ui/image-upload-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Modal } from '@/components/ui/modal';
+import { SocialLinksFields } from '@/components/ui/social-links-fields';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
 import { useAuthStore } from '@/features/auth/store/auth-store';
 import { ceremoniesApi } from '@/features/ceremonies/services/ceremonies-api';
+import { cleanSocialLinksMap } from '@/lib/contact-links';
 import { resolveMediaUrl, uploadMediaImage } from '@/lib/media';
 import { ApiClientError } from '@/services/api-client';
 
@@ -61,6 +63,9 @@ function AdminMalocasContent() {
     coverImageUrl: '',
     galleryUrls: [] as string[],
     mapUrl: '',
+    contactWhatsapp: '',
+    socialLinks: {} as Record<string, string>,
+    showSocialLinksPublicly: false,
     isActive: true,
     isPublic: true,
   });
@@ -75,6 +80,7 @@ function AdminMalocasContent() {
       const payload = {
         ...form,
         maxCapacity: Number(form.maxCapacity),
+        socialLinks: cleanSocialLinksMap(form.socialLinks),
       };
       if (editing) {
         return ceremoniesApi.updateMaloca(editing.id, payload);
@@ -131,6 +137,9 @@ function AdminMalocasContent() {
       coverImageUrl: '',
       galleryUrls: [],
       mapUrl: '',
+      contactWhatsapp: '',
+      socialLinks: {},
+      showSocialLinksPublicly: false,
       isActive: true,
       isPublic: true,
     });
@@ -152,6 +161,9 @@ function AdminMalocasContent() {
       coverImageUrl: m.coverImageUrl ?? '',
       galleryUrls: m.galleryUrls ?? [],
       mapUrl: m.mapUrl ?? '',
+      contactWhatsapp: m.contactWhatsapp ?? '',
+      socialLinks: { ...(m.socialLinks ?? {}) },
+      showSocialLinksPublicly: Boolean(m.showSocialLinksPublicly),
       isActive: m.isActive,
       isPublic: m.isPublic,
     });
@@ -444,13 +456,23 @@ function AdminMalocasContent() {
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <Label>Resumen corto (opcional)</Label>
-                <Input
-                  value={form.shortDesc}
-                  onChange={(e) => setForm((f) => ({ ...f, shortDesc: e.target.value }))}
-                  placeholder="Espacio tradicional rodeado de bosque andino-amazónico"
-                />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label>Resumen corto (opcional)</Label>
+                  <Input
+                    value={form.shortDesc}
+                    onChange={(e) => setForm((f) => ({ ...f, shortDesc: e.target.value }))}
+                    placeholder="Espacio tradicional rodeado de bosque andino-amazónico"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label>WhatsApp de coordinación (opcional)</Label>
+                  <Input
+                    value={form.contactWhatsapp}
+                    onChange={(e) => setForm((f) => ({ ...f, contactWhatsapp: e.target.value }))}
+                    placeholder="+57 300 000 0000"
+                  />
+                </div>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
@@ -475,6 +497,14 @@ function AdminMalocasContent() {
                 </div>
               </div>
 
+              <SocialLinksFields
+                compact
+                title="Sitio web y redes sociales de la Maloca (opcional)"
+                helperText="Controla abajo si estos enlaces son públicos o solo para referencia administrativa."
+                value={form.socialLinks}
+                onChange={(socialLinks) => setForm((f) => ({ ...f, socialLinks }))}
+              />
+
               <div className="flex flex-wrap gap-6 pt-1 text-xs">
                 <label className="flex items-center gap-2">
                   <input
@@ -493,6 +523,17 @@ function AdminMalocasContent() {
                     className="accent-brand-forest"
                   />
                   Mostrar fotografías y ficha en ceremonias públicas
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={form.showSocialLinksPublicly}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, showSocialLinksPublicly: e.target.checked }))
+                    }
+                    className="accent-brand-forest"
+                  />
+                  Mostrar web, WhatsApp y redes sociales públicamente
                 </label>
               </div>
             </div>

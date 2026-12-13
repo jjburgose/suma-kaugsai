@@ -8,6 +8,7 @@ import {
   type CabinAvailabilityStatus,
   type CabinHostAdminItem,
   type CeremonyServiceCategory,
+  type ReviewModerationMode,
   type ServiceCatalogItem,
 } from '@suma-kaugsai/shared-types';
 import {
@@ -42,7 +43,10 @@ import { ImageUploadField } from '@/components/ui/image-upload-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Modal } from '@/components/ui/modal';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { TableExportButton, TablePagination } from '@/components/ui/table-pagination';
 import { adminApi } from '@/features/admin/services/admin-api';
+import { useAdminWorkspaceStore } from '@/features/admin/store/workspace-store';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
 import { useAuthStore } from '@/features/auth/store/auth-store';
 import { cabinsApi } from '@/features/cabins/services/cabins-api';
@@ -55,6 +59,7 @@ import {
   CABIN_BOOKING_STATUS_VARIANTS,
   CEREMONY_SERVICE_CATEGORY_LABELS,
 } from '@/features/finance/utils/finance-labels';
+import { useClientPagination } from '@/hooks/use-table-tools';
 import { resolveMediaUrl, uploadMediaImage } from '@/lib/media';
 import { ApiClientError } from '@/services/api-client';
 
@@ -83,6 +88,7 @@ type HostModalSection = 'public' | 'private';
 function AdminCabinsContent() {
   const queryClient = useQueryClient();
   const hasPermission = useAuthStore((s) => s.hasPermission);
+  const activeCabinHostId = useAdminWorkspaceStore((s) => s.activeCabinHostId);
 
   const canManageAll = hasPermission(PERMISSIONS.CABINS_MANAGE_ALL);
   const canManageHosts = hasPermission(PERMISSIONS.CABINS_HOSTS_MANAGE);
@@ -126,6 +132,9 @@ function AdminCabinsContent() {
     pricePerNight: 180000,
     availabilityStatus: 'disponible' as CabinAvailabilityStatus,
     isPublic: true,
+    reviewModerationMode: 'heredar_global' as ReviewModerationMode,
+    exposeHostPhone: false,
+    exposeHostAddress: false,
     services: [] as CabinServiceDraft[],
   });
 
@@ -185,6 +194,7 @@ function AdminCabinsContent() {
   const filteredCabins = useMemo(() => {
     const q = cabinSearch.trim().toLowerCase();
     return cabins.filter((c) => {
+      if (activeCabinHostId !== 'all' && c.hostId !== activeCabinHostId) return false;
       if (availabilityFilter && c.availabilityStatus !== availabilityFilter) return false;
       if (!q) return true;
       return (
@@ -194,20 +204,29 @@ function AdminCabinsContent() {
         c.host.name.toLowerCase().includes(q)
       );
     });
-  }, [cabins, cabinSearch, availabilityFilter]);
+  }, [cabins, cabinSearch, availabilityFilter, activeCabinHostId]);
 
   const filteredBookings = useMemo(() => {
     const q = bookingSearch.trim().toLowerCase();
-    if (!q) return bookings;
-    return bookings.filter(
-      (b) =>
+    return bookings.filter((b) => {
+      if (activeCabinHostId !== 'all') {
+        const cabin = cabins.find((c) => c.id === b.cabinId);
+        if (cabin && cabin.hostId !== activeCabinHostId) return false;
+      }
+      if (!q) return true;
+      return (
         b.code.toLowerCase().includes(q) ||
         b.cabinName.toLowerCase().includes(q) ||
         b.guestName.toLowerCase().includes(q) ||
         b.guestEmail.toLowerCase().includes(q) ||
-        b.hostName.toLowerCase().includes(q),
-    );
-  }, [bookings, bookingSearch]);
+        b.hostName.toLowerCase().includes(q)
+      );
+    });
+  }, [bookings, bookingSearch, activeCabinHostId, cabins]);
+
+  const cabinsPagination = useClientPagination(filteredCabins, 9);
+  const bookingsPagination = useClientPagination(filteredBookings, 10);
+  const hostsPagination = useClientPagination(hosts, 10);
 
   // --- Mutations ---
   const saveCabinMutation = useMutation({
@@ -244,6 +263,13 @@ function AdminCabinsContent() {
         currency: 'COP',
         availabilityStatus: cabinForm.availabilityStatus,
         isPublic: cabinForm.isPublic,
+        ...(canManageAll
+          ? {
+              reviewModerationMode: cabinForm.reviewModerationMode,
+              exposeHostPhone: cabinForm.exposeHostPhone,
+              exposeHostAddress: cabinForm.exposeHostAddress,
+            }
+          : {}),
         services: normalizedServices,
       };
 
@@ -366,7 +392,9 @@ function AdminCabinsContent() {
     setEditingCabin(null);
     setCabinError(null);
     setCabinSection('general');
-    const defaultHost = hosts.find((h) => h.isActive) ?? hosts[0];
+    const scopedHost =
+      activeCabinHostId !== 'all' ? hosts.find((h) => h.id === activeCabinHostId) : undefined;
+    const defaultHost = scopedHost ?? hosts.find((h) => h.isActive) ?? hosts[0];
     setCabinForm({
       hostId: defaultHost?.id ?? '',
       name: '',
@@ -386,6 +414,9 @@ function AdminCabinsContent() {
       pricePerNight: 180000,
       availabilityStatus: 'disponible',
       isPublic: true,
+      reviewModerationMode: 'heredar_global',
+      exposeHostPhone: false,
+      exposeHostAddress: false,
       services: [],
     });
     setCabinModalOpen(true);
@@ -414,6 +445,9 @@ function AdminCabinsContent() {
       pricePerNight: cabin.pricePerNight,
       availabilityStatus: cabin.availabilityStatus,
       isPublic: cabin.isPublic,
+      reviewModerationMode: cabin.reviewModerationMode ?? 'heredar_global',
+      exposeHostPhone: Boolean(cabin.exposeHostPhone),
+      exposeHostAddress: Boolean(cabin.exposeHostAddress),
       services: (cabin.services ?? []).map((s) => ({
         id: s.id,
         catalogId: s.catalogId,
@@ -629,6 +663,26 @@ function AdminCabinsContent() {
                 {filteredCabins.length})
               </CardTitle>
               <div className="flex flex-wrap items-center gap-2">
+                <TableExportButton
+                  fileName="cabanas_registradas"
+                  sheetName="Cabañas"
+                  entityScope="cabin_host"
+                  rows={filteredCabins}
+                  columns={[
+                    { header: 'Cabaña', value: (c) => c.name },
+                    { header: 'Entidad anfitriona', value: (c) => c.host.name },
+                    { header: 'Ciudad', value: (c) => c.city },
+                    { header: 'Departamento', value: (c) => c.department ?? '' },
+                    { header: 'Tarifa noche (COP)', value: (c) => c.pricePerNight },
+                    { header: 'Huéspedes máx.', value: (c) => c.maxGuests },
+                    { header: 'Habitaciones', value: (c) => c.bedrooms },
+                    { header: 'Camas', value: (c) => c.beds },
+                    { header: 'Baños', value: (c) => c.bathrooms },
+                    { header: 'Disponibilidad', value: (c) => CABIN_AVAILABILITY_LABELS[c.availabilityStatus] },
+                    { header: 'Pública', value: (c) => c.isPublic },
+                    { header: 'Calificación', value: (c) => c.ratingAvg },
+                  ]}
+                />
                 <div className="relative w-full sm:w-64">
                   <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-brand-ink/45" />
                   <Input
@@ -638,20 +692,21 @@ function AdminCabinsContent() {
                     className="h-9 pl-8 text-xs"
                   />
                 </div>
-                <select
-                  value={availabilityFilter}
-                  onChange={(e) =>
-                    setAvailabilityFilter(e.target.value as CabinAvailabilityStatus | '')
-                  }
-                  className="h-9 rounded-md border border-brand-forest/20 bg-white px-2.5 text-xs text-brand-forest"
-                >
-                  <option value="">Todos los estados</option>
-                  {CABIN_AVAILABILITY_STATUSES.map((st) => (
-                    <option key={st} value={st}>
-                      {CABIN_AVAILABILITY_LABELS[st]}
-                    </option>
-                  ))}
-                </select>
+                <div className="w-44">
+                  <SearchableSelect
+                    size="sm"
+                    value={availabilityFilter}
+                    onChange={(val) => setAvailabilityFilter(val as CabinAvailabilityStatus | '')}
+                    searchPlaceholder="Buscar estado..."
+                    options={[
+                      { value: '', label: 'Todos los estados' },
+                      ...CABIN_AVAILABILITY_STATUSES.map((st) => ({
+                        value: st,
+                        label: CABIN_AVAILABILITY_LABELS[st],
+                      })),
+                    ]}
+                  />
+                </div>
               </div>
             </div>
           </CardHeader>
@@ -669,7 +724,7 @@ function AdminCabinsContent() {
               </p>
             ) : (
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {filteredCabins.map((cabin) => {
+                {cabinsPagination.paginatedItems.map((cabin) => {
                   const coverSrc = resolveMediaUrl(cabin.coverImageUrl ?? cabin.galleryUrls[0]);
                   return (
                     <div
@@ -707,7 +762,7 @@ function AdminCabinsContent() {
                               {cabin.name}
                             </h3>
                             <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-brand-ochre">
-                              <Star className="h-3.5 w-3.5 fill-brand-ochre" />
+                              <Star className="h-3.5 w-3.5 fill-yellow-400 text-yellow-500" />
                               {cabin.ratingCount > 0 ? cabin.ratingAvg.toFixed(1) : 'Nueva'}
                             </span>
                           </div>
@@ -796,6 +851,16 @@ function AdminCabinsContent() {
                 })}
               </div>
             )}
+            <TablePagination
+              page={cabinsPagination.page}
+              totalPages={cabinsPagination.totalPages}
+              totalItems={cabinsPagination.total}
+              pageSize={cabinsPagination.pageSize}
+              pageSizeOptions={[6, 9, 18, 36]}
+              onPageChange={cabinsPagination.setPage}
+              onPageSizeChange={cabinsPagination.setPageSize}
+              itemLabel="cabañas"
+            />
           </CardContent>
         </Card>
       )}
@@ -808,14 +873,36 @@ function AdminCabinsContent() {
               <CardTitle className="text-xl">
                 Reservas de Cabañas ({filteredBookings.length})
               </CardTitle>
-              <div className="relative w-full sm:w-64">
-                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-brand-ink/45" />
-                <Input
-                  value={bookingSearch}
-                  onChange={(e) => setBookingSearch(e.target.value)}
-                  placeholder="Buscar por código, cabaña o huésped..."
-                  className="h-9 pl-8 text-xs"
+              <div className="flex flex-wrap items-center gap-2">
+                <TableExportButton
+                  fileName="reservas_cabanas"
+                  sheetName="Reservas Cabañas"
+                  entityScope="cabin_host"
+                  rows={filteredBookings}
+                  columns={[
+                    { header: 'Código', value: (b) => b.code },
+                    { header: 'Cabaña', value: (b) => b.cabinName },
+                    { header: 'Entidad', value: (b) => b.hostName },
+                    { header: 'Ciudad', value: (b) => b.cabinCity },
+                    { header: 'Huésped', value: (b) => b.guestName },
+                    { header: 'Correo', value: (b) => b.guestEmail },
+                    { header: 'Check-in', value: (b) => b.checkIn.slice(0, 10) },
+                    { header: 'Check-out', value: (b) => b.checkOut.slice(0, 10) },
+                    { header: 'Noches', value: (b) => b.nights },
+                    { header: 'Huéspedes', value: (b) => b.guests },
+                    { header: 'Total (COP)', value: (b) => b.totalAmount },
+                    { header: 'Estado', value: (b) => CABIN_BOOKING_STATUS_LABELS[b.status] },
+                  ]}
                 />
+                <div className="relative w-full sm:w-64">
+                  <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-brand-ink/45" />
+                  <Input
+                    value={bookingSearch}
+                    onChange={(e) => setBookingSearch(e.target.value)}
+                    placeholder="Buscar por código, cabaña o huésped..."
+                    className="h-9 pl-8 text-xs"
+                  />
+                </div>
               </div>
             </div>
             <p className="text-xs text-brand-ink/65">
@@ -849,7 +936,7 @@ function AdminCabinsContent() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-brand-forest/10">
-                    {filteredBookings.map((b) => (
+                    {bookingsPagination.paginatedItems.map((b) => (
                       <tr key={b.id}>
                         <td className="py-3 pr-4">
                           <p className="font-mono text-xs font-semibold text-brand-forest">
@@ -898,6 +985,15 @@ function AdminCabinsContent() {
                 </table>
               </div>
             )}
+            <TablePagination
+              page={bookingsPagination.page}
+              totalPages={bookingsPagination.totalPages}
+              totalItems={bookingsPagination.total}
+              pageSize={bookingsPagination.pageSize}
+              onPageChange={bookingsPagination.setPage}
+              onPageSizeChange={bookingsPagination.setPageSize}
+              itemLabel="reservas"
+            />
           </CardContent>
         </Card>
       )}
@@ -905,15 +1001,32 @@ function AdminCabinsContent() {
       {/* TAB 3: ENTIDADES ANFITRIONAS */}
       {activeTab === 'hosts' && canManageHosts && (
         <Card>
-          <CardHeader>
-            <CardTitle className="text-xl">
-              Entidades y Empresas Anfitrionas ({hosts.length})
-            </CardTitle>
-            <p className="text-xs text-brand-ink/65">
-              Vincula cada empresa o entidad administradora de cabañas a un usuario registrado (con
-              rol <code className="font-mono">CABIN_ADMIN</code>) para que gestione sus propios
-              espacios. Sus datos de contacto permanecen ocultos hasta que el cliente pague.
-            </p>
+          <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
+            <div>
+              <CardTitle className="text-xl">
+                Entidades y Empresas Anfitrionas ({hosts.length})
+              </CardTitle>
+              <p className="text-xs text-brand-ink/65">
+                Vincula cada empresa o entidad administradora de cabañas a un usuario registrado (con
+                rol <code className="font-mono">CABIN_ADMIN</code>) para que gestione sus propios
+                espacios. Sus datos de contacto permanecen ocultos hasta que el cliente pague.
+              </p>
+            </div>
+            <TableExportButton
+              fileName="entidades_anfitrionas_cabanas"
+              sheetName="Entidades"
+              entityScope="cabin_host"
+              rows={hosts}
+              columns={[
+                { header: 'Entidad', value: (h) => h.name },
+                { header: 'Usuario vinculado', value: (h) => h.userName },
+                { header: 'Correo', value: (h) => h.userEmail },
+                { header: 'Ciudad', value: (h) => h.city },
+                { header: 'Departamento', value: (h) => h.department ?? '' },
+                { header: 'Cabañas', value: (h) => h.cabinsCount },
+                { header: 'Activa', value: (h) => h.isActive },
+              ]}
+            />
           </CardHeader>
           <CardContent>
             {hostsQuery.isLoading ? (
@@ -939,7 +1052,7 @@ function AdminCabinsContent() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-brand-forest/10">
-                    {hosts.map((host) => (
+                    {hostsPagination.paginatedItems.map((host) => (
                       <tr key={host.id}>
                         <td className="py-3 pr-4">
                           <div className="flex items-center gap-2.5">
@@ -995,6 +1108,15 @@ function AdminCabinsContent() {
                 </table>
               </div>
             )}
+            <TablePagination
+              page={hostsPagination.page}
+              totalPages={hostsPagination.totalPages}
+              totalItems={hostsPagination.total}
+              pageSize={hostsPagination.pageSize}
+              onPageChange={hostsPagination.setPage}
+              onPageSizeChange={hostsPagination.setPageSize}
+              itemLabel="entidades"
+            />
           </CardContent>
         </Card>
       )}
@@ -1031,24 +1153,23 @@ function AdminCabinsContent() {
           {cabinSection === 'general' && (
             <div className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
-                {canManageAll && (
+                {(canManageAll || hosts.length > 1) && (
                   <div className="space-y-1">
                     <Label>Entidad anfitriona *</Label>
-                    <select
+                    <SearchableSelect
                       value={cabinForm.hostId}
-                      onChange={(e) => setCabinForm((f) => ({ ...f, hostId: e.target.value }))}
-                      className="h-10 w-full rounded-md border border-brand-forest/20 bg-white px-3 text-sm"
-                    >
-                      <option value="">Selecciona una entidad...</option>
-                      {hosts.map((h) => (
-                        <option key={h.id} value={h.id}>
-                          {h.name} ({h.city})
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setCabinForm((f) => ({ ...f, hostId: val }))}
+                      placeholder="Selecciona una entidad..."
+                      searchPlaceholder="Buscar entidad o ciudad..."
+                      options={hosts.map((h) => ({
+                        value: h.id,
+                        label: h.name,
+                        description: h.city,
+                      }))}
+                    />
                   </div>
                 )}
-                <div className={`space-y-1 ${canManageAll ? '' : 'sm:col-span-2'}`}>
+                <div className={`space-y-1 ${canManageAll || hosts.length > 1 ? '' : 'sm:col-span-2'}`}>
                   <Label>Nombre de la cabaña *</Label>
                   <Input
                     value={cabinForm.name}
@@ -1233,6 +1354,57 @@ function AdminCabinsContent() {
                 Publicar esta cabaña en el catálogo público (las cabañas &ldquo;Inactivas&rdquo; se
                 ocultan automáticamente)
               </label>
+
+              {canManageAll && (
+                <div className="space-y-3 rounded-lg border border-brand-ochre/35 bg-brand-sand/25 p-3">
+                  <p className="text-xs font-semibold text-brand-forest">
+                    Control Suma Kaugsai: visibilidad puntual y moderación de reseñas
+                  </p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <Label>Moderación de calificaciones en esta cabaña</Label>
+                      <select
+                        value={cabinForm.reviewModerationMode}
+                        onChange={(e) =>
+                          setCabinForm((f) => ({
+                            ...f,
+                            reviewModerationMode: e.target.value as ReviewModerationMode,
+                          }))
+                        }
+                        className="h-10 w-full rounded-md border border-brand-forest/20 bg-white px-3 text-sm"
+                      >
+                        <option value="heredar_global">Heredar configuración global</option>
+                        <option value="revision_manual">Revisión manual por Suma Kaugsai</option>
+                        <option value="automatica">Publicación automática</option>
+                      </select>
+                    </div>
+                    <div className="flex flex-col justify-center gap-2 pt-2 sm:pt-5">
+                      <label className="flex items-center gap-2 text-xs text-brand-forest">
+                        <input
+                          type="checkbox"
+                          checked={cabinForm.exposeHostPhone}
+                          onChange={(e) =>
+                            setCabinForm((f) => ({ ...f, exposeHostPhone: e.target.checked }))
+                          }
+                          className="accent-brand-forest"
+                        />
+                        Mostrar teléfono/WhatsApp del anfitrión en esta ficha
+                      </label>
+                      <label className="flex items-center gap-2 text-xs text-brand-forest">
+                        <input
+                          type="checkbox"
+                          checked={cabinForm.exposeHostAddress}
+                          onChange={(e) =>
+                            setCabinForm((f) => ({ ...f, exposeHostAddress: e.target.checked }))
+                          }
+                          className="accent-brand-forest"
+                        />
+                        Mostrar dirección pública del anfitrión en esta ficha
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

@@ -88,7 +88,7 @@ export default function PublicStorePage() {
             <p className="text-xs font-semibold uppercase tracking-[0.22em] text-brand-earth">
               Artesanías, Libros y Cultura Viva
             </p>
-            <h1 className="font-serif text-3xl font-semibold text-brand-forest sm:text-5xl">Tienda Cultural</h1>
+            <h1 className="font-serif text-3xl font-semibold text-brand-forest sm:text-5xl">Tienda Artesanal</h1>
             <p className="text-base text-brand-ink/80">
               Precios transparentes en COP, inventario actualizado en tiempo real y opciones de
               envío nacional o recogida en la Maloca.
@@ -198,6 +198,11 @@ export default function PublicStorePage() {
                       >
                         <CardTitle className="text-2xl leading-snug">{product.name}</CardTitle>
                       </Link>
+                      {product.storeName && (
+                        <p className="text-[11px] font-medium text-brand-earth">
+                          {product.storeName}
+                        </p>
+                      )}
                       {product.shortDesc && (
                         <p className="text-xs leading-relaxed text-brand-ink/75">
                           {product.shortDesc}

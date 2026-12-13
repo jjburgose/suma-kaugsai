@@ -35,6 +35,9 @@ import { CrmModule } from './modules/crm/crm.module';
 import { TaitaPanelModule } from './modules/taita-panel/taita-panel.module';
 import { GovernanceModule } from './modules/governance/governance.module';
 import { CabinsModule } from './modules/cabins/cabins.module';
+import { StoresModule } from './modules/stores/stores.module';
+import { BillingModule } from './modules/billing/billing.module';
+import { ReviewsModule } from './modules/reviews/reviews.module';
 
 @Module({
   imports: [
@@ -64,6 +67,7 @@ import { CabinsModule } from './modules/cabins/cabins.module';
               'req.body.conditions',
               'req.body.encryptedPayload',
               'req.body.encryptedDek',
+              'req.body.accountNumber',
             ],
             censor: '[REDACTED]',
           },
@@ -105,6 +109,9 @@ import { CabinsModule } from './modules/cabins/cabins.module';
     TaitaPanelModule,
     GovernanceModule,
     CabinsModule,
+    StoresModule,
+    BillingModule,
+    ReviewsModule,
   ],
   providers: [
     HealthCryptoService,

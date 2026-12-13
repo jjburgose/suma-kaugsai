@@ -32,6 +32,8 @@ import { ImageUploadField } from '@/components/ui/image-upload-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Modal } from '@/components/ui/modal';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { TableExportButton, TablePagination } from '@/components/ui/table-pagination';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
 import { useAuthStore } from '@/features/auth/store/auth-store';
 import { ceremoniesApi } from '@/features/ceremonies/services/ceremonies-api';
@@ -40,6 +42,7 @@ import {
   formatCurrencyCOP,
 } from '@/features/ceremonies/utils/status-labels';
 import { CEREMONY_SERVICE_CATEGORY_LABELS } from '@/features/finance/utils/finance-labels';
+import { useClientPagination } from '@/hooks/use-table-tools';
 import { resolveMediaUrl } from '@/lib/media';
 import { ApiClientError } from '@/services/api-client';
 
@@ -376,6 +379,7 @@ function AdminCeremoniesContent() {
   }
 
   const ceremonies = ceremoniesQuery.data ?? [];
+  const ceremoniesPagination = useClientPagination(ceremonies, 10);
   const malocas: MalocaItem[] = malocasQuery.data ?? [];
   const catalogItems = catalogQuery.data ?? [];
   const activeCatalogItems = catalogItems.filter((c) => c.isActive);
@@ -401,6 +405,22 @@ function AdminCeremoniesContent() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <TableExportButton
+            fileName="ceremonias_agenda"
+            sheetName="Ceremonias"
+            rows={ceremonies}
+            columns={[
+              { header: 'Ceremonia', value: (c) => c.title },
+              { header: 'Maloca', value: (c) => c.maloca?.name ?? '' },
+              { header: 'Ubicación', value: (c) => c.location },
+              { header: 'Taitas', value: (c) => c.taitas.map((t) => t.publicName).join(', ') },
+              { header: 'Fecha inicio', value: (c) => new Date(c.startAt).toLocaleString('es-CO') },
+              { header: 'Ocupados', value: (c) => c.occupiedSpots },
+              { header: 'Capacidad', value: (c) => c.maxCapacity },
+              { header: 'Aporte (COP)', value: (c) => c.price },
+              { header: 'Estado', value: (c) => CEREMONY_STATUS_LABELS[c.status] },
+            ]}
+          />
           <Button asChild variant="outline" size="sm">
             <Link href="/admin/malocas" className="gap-1.5">
               <Home className="h-4 w-4" />
@@ -452,7 +472,7 @@ function AdminCeremoniesContent() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-brand-forest/10">
-                    {ceremonies.map((c) => (
+                    {ceremoniesPagination.paginatedItems.map((c) => (
                       <tr key={c.id}>
                         <td className="py-3 pr-4">
                           <p className="font-medium text-brand-forest">{c.title}</p>
@@ -548,6 +568,15 @@ function AdminCeremoniesContent() {
                 </table>
               </div>
             )}
+            <TablePagination
+              page={ceremoniesPagination.page}
+              totalPages={ceremoniesPagination.totalPages}
+              totalItems={ceremoniesPagination.total}
+              pageSize={ceremoniesPagination.pageSize}
+              onPageChange={ceremoniesPagination.setPage}
+              onPageSizeChange={ceremoniesPagination.setPageSize}
+              itemLabel="ceremonias"
+            />
           </CardContent>
         </Card>
 
@@ -648,18 +677,22 @@ function AdminCeremoniesContent() {
                     + Crear o gestionar Malocas
                   </Link>
                 </div>
-                <select
-                  value={form.malocaId}
-                  onChange={(e) => handleSelectMaloca(e.target.value)}
-                  className="mt-2 h-9 w-full rounded-md border border-brand-forest/20 bg-white px-3 text-sm"
-                >
-                  <option value="">Ubicación personalizada (sin Maloca vinculada)</option>
-                  {malocas.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} — {m.location} (Cap. {m.maxCapacity})
-                    </option>
-                  ))}
-                </select>
+                <div className="mt-2">
+                  <SearchableSelect
+                    value={form.malocaId}
+                    onChange={handleSelectMaloca}
+                    placeholder="Ubicación personalizada (sin Maloca vinculada)"
+                    searchPlaceholder="Buscar Maloca por nombre o ciudad..."
+                    options={[
+                      { value: '', label: 'Ubicación personalizada (sin Maloca vinculada)' },
+                      ...malocas.map((m) => ({
+                        value: m.id,
+                        label: m.name,
+                        description: `${m.location} · Cap. ${m.maxCapacity}`,
+                      })),
+                    ]}
+                  />
+                </div>
                 {selectedMaloca && (
                   <div className="mt-2.5 flex items-center gap-3 rounded-md bg-white p-2 text-xs">
                     {resolveMediaUrl(selectedMaloca.coverImageUrl) && (

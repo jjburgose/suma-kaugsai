@@ -1,7 +1,6 @@
 import { Controller, Get, Param, ParseUUIDPipe, Patch } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { PERMISSIONS } from '@suma-kaugsai/shared-types';
-import { CurrentUser, RequirePermissions } from '../../common/auth/auth.decorators';
+import { CurrentUser } from '../../common/auth/auth.decorators';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
 import { NotificationsService } from './notifications.service';
 
@@ -12,14 +11,18 @@ export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
 
   @Get()
-  @RequirePermissions(PERMISSIONS.NOTIFICATIONS_READ_OWN)
   @ApiOperation({ summary: 'Lista las notificaciones propias del usuario autenticado' })
   listOwn(@CurrentUser() user: AuthenticatedUser) {
     return this.notificationsService.listOwn(user.id);
   }
 
+  @Patch('read-all')
+  @ApiOperation({ summary: 'Marca todas las notificaciones propias como leídas' })
+  markAllAsRead(@CurrentUser() user: AuthenticatedUser) {
+    return this.notificationsService.markAllAsRead(user.id);
+  }
+
   @Patch(':id/read')
-  @RequirePermissions(PERMISSIONS.NOTIFICATIONS_READ_OWN)
   @ApiOperation({ summary: 'Marca una notificación propia como leída' })
   markAsRead(
     @CurrentUser() user: AuthenticatedUser,

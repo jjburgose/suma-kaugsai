@@ -23,25 +23,36 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Modal } from '@/components/ui/modal';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { TableExportButton, TablePagination } from '@/components/ui/table-pagination';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
 import { useAuthStore } from '@/features/auth/store/auth-store';
 import { ceremoniesApi } from '@/features/ceremonies/services/ceremonies-api';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
+import { MarketplaceFinancePanel } from '@/features/finance/components/marketplace-finance-panel';
 import { financeApi } from '@/features/finance/services/finance-api';
 import {
   FINANCIAL_STATUS_LABELS,
   FINANCIAL_STATUS_VARIANTS,
 } from '@/features/finance/utils/finance-labels';
+import { useClientPagination } from '@/hooks/use-table-tools';
 import { ApiClientError } from '@/services/api-client';
 
 function AdminFinanceContent() {
   const queryClient = useQueryClient();
   const hasPermission = useAuthStore((s) => s.hasPermission);
+  const canReadGlobalFinance = hasPermission(PERMISSIONS.FINANCE_READ);
   const canManageIncomes = hasPermission(PERMISSIONS.FINANCE_INCOMES_MANAGE);
   const canManageExpenses = hasPermission(PERMISSIONS.FINANCE_EXPENSES_MANAGE);
   const canExport = hasPermission(PERMISSIONS.FINANCE_EXPORT);
 
-  const [tab, setTab] = useState<'overview' | 'incomes' | 'expenses'>('overview');
+  const [tab, setTab] = useState<'overview' | 'incomes' | 'expenses' | 'partners' | 'monthly'>(
+    canReadGlobalFinance ? 'overview' : 'partners',
+  );
+  const [incomesPage, setIncomesPage] = useState(1);
+  const [incomesPageSize, setIncomesPageSize] = useState(15);
+  const [expensesPage, setExpensesPage] = useState(1);
+  const [expensesPageSize, setExpensesPageSize] = useState(15);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null,
   );
@@ -62,26 +73,31 @@ function AdminFinanceContent() {
   const cashflowQuery = useQuery({
     queryKey: ['admin', 'finance', 'cashflow'],
     queryFn: () => financeApi.getCashflow(),
+    enabled: canReadGlobalFinance,
   });
 
   const categoriesQuery = useQuery({
     queryKey: ['admin', 'finance', 'categories'],
     queryFn: () => financeApi.listCategories(),
+    enabled: canReadGlobalFinance,
   });
 
   const ceremoniesQuery = useQuery({
     queryKey: ['admin', 'ceremonies', 'finance-select'],
     queryFn: () => ceremoniesApi.listAdminCeremonies(),
+    enabled: canReadGlobalFinance,
   });
 
   const incomesQuery = useQuery({
-    queryKey: ['admin', 'finance', 'incomes'],
-    queryFn: () => financeApi.listIncomes({ page: 1, limit: 40 }),
+    queryKey: ['admin', 'finance', 'incomes', incomesPage, incomesPageSize],
+    queryFn: () => financeApi.listIncomes({ page: incomesPage, limit: incomesPageSize }),
+    enabled: canReadGlobalFinance,
   });
 
   const expensesQuery = useQuery({
-    queryKey: ['admin', 'finance', 'expenses'],
-    queryFn: () => financeApi.listExpenses({ page: 1, limit: 40 }),
+    queryKey: ['admin', 'finance', 'expenses', expensesPage, expensesPageSize],
+    queryFn: () => financeApi.listExpenses({ page: expensesPage, limit: expensesPageSize }),
+    enabled: canReadGlobalFinance,
   });
 
   const createEntryMutation = useMutation({
@@ -179,6 +195,7 @@ function AdminFinanceContent() {
   const ceremonies = ceremoniesQuery.data ?? [];
   const incomes = incomesQuery.data?.items ?? [];
   const expenses = expensesQuery.data?.items ?? [];
+  const ceremonyBalancesPagination = useClientPagination(cashflow?.ceremonyBalances ?? [], 10);
 
   const modalCategories = categories.filter(
     (c) => c.type === (entryModal === 'income' ? 'ingreso' : 'egreso'),
@@ -232,78 +249,86 @@ function AdminFinanceContent() {
 
       {feedback && <Alert variant={feedback.type}>{feedback.message}</Alert>}
 
-      {/* KPIs de flujo de caja */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardContent className="pt-5">
-            <div className="flex items-center justify-between text-xs text-brand-ink/65">
-              <span>Ingresos cobrados</span>
-              <ArrowUpCircle className="h-4 w-4 text-emerald-700" />
-            </div>
-            <p className="mt-2 font-serif text-2xl font-semibold text-brand-forest">
-              {formatCurrencyCOP(cashflow?.totals.totalIncomesPaid ?? 0)}
-            </p>
-            <p className="mt-1 text-[11px] text-brand-ink/60">
-              CxC pendiente: {formatCurrencyCOP(cashflow?.totals.receivablesPending ?? 0)}
-            </p>
-          </CardContent>
-        </Card>
+      {/* KPIs de flujo de caja (solo administración central) */}
+      {canReadGlobalFinance && (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Card>
+            <CardContent className="pt-5">
+              <div className="flex items-center justify-between text-xs text-brand-ink/65">
+                <span>Ingresos cobrados</span>
+                <ArrowUpCircle className="h-4 w-4 text-emerald-700" />
+              </div>
+              <p className="mt-2 font-serif text-2xl font-semibold text-brand-forest">
+                {formatCurrencyCOP(cashflow?.totals.totalIncomesPaid ?? 0)}
+              </p>
+              <p className="mt-1 text-[11px] text-brand-ink/60">
+                CxC pendiente: {formatCurrencyCOP(cashflow?.totals.receivablesPending ?? 0)}
+              </p>
+            </CardContent>
+          </Card>
 
-        <Card>
-          <CardContent className="pt-5">
-            <div className="flex items-center justify-between text-xs text-brand-ink/65">
-              <span>Egresos pagados</span>
-              <ArrowDownCircle className="h-4 w-4 text-brand-earth" />
-            </div>
-            <p className="mt-2 font-serif text-2xl font-semibold text-brand-earth">
-              {formatCurrencyCOP(cashflow?.totals.totalExpensesPaid ?? 0)}
-            </p>
-            <p className="mt-1 text-[11px] text-brand-ink/60">
-              CxP pendiente: {formatCurrencyCOP(cashflow?.totals.payablesPending ?? 0)}
-            </p>
-          </CardContent>
-        </Card>
+          <Card>
+            <CardContent className="pt-5">
+              <div className="flex items-center justify-between text-xs text-brand-ink/65">
+                <span>Egresos pagados</span>
+                <ArrowDownCircle className="h-4 w-4 text-brand-earth" />
+              </div>
+              <p className="mt-2 font-serif text-2xl font-semibold text-brand-earth">
+                {formatCurrencyCOP(cashflow?.totals.totalExpensesPaid ?? 0)}
+              </p>
+              <p className="mt-1 text-[11px] text-brand-ink/60">
+                CxP pendiente: {formatCurrencyCOP(cashflow?.totals.payablesPending ?? 0)}
+              </p>
+            </CardContent>
+          </Card>
 
-        <Card>
-          <CardContent className="pt-5">
-            <div className="flex items-center justify-between text-xs text-brand-ink/65">
-              <span>Flujo neto</span>
-              <TrendingUp className="h-4 w-4 text-brand-forest" />
-            </div>
-            <p
-              className={`mt-2 font-serif text-2xl font-semibold ${
-                (cashflow?.totals.netCashflow ?? 0) >= 0 ? 'text-emerald-800' : 'text-red-700'
-              }`}
-            >
-              {formatCurrencyCOP(cashflow?.totals.netCashflow ?? 0)}
-            </p>
-            <p className="mt-1 text-[11px] text-brand-ink/60">Ingresos pagados - Egresos pagados</p>
-          </CardContent>
-        </Card>
+          <Card>
+            <CardContent className="pt-5">
+              <div className="flex items-center justify-between text-xs text-brand-ink/65">
+                <span>Flujo neto</span>
+                <TrendingUp className="h-4 w-4 text-brand-forest" />
+              </div>
+              <p
+                className={`mt-2 font-serif text-2xl font-semibold ${
+                  (cashflow?.totals.netCashflow ?? 0) >= 0 ? 'text-emerald-800' : 'text-red-700'
+                }`}
+              >
+                {formatCurrencyCOP(cashflow?.totals.netCashflow ?? 0)}
+              </p>
+              <p className="mt-1 text-[11px] text-brand-ink/60">Ingresos pagados - Egresos pagados</p>
+            </CardContent>
+          </Card>
 
-        <Card>
-          <CardContent className="pt-5">
-            <div className="flex items-center justify-between text-xs text-brand-ink/65">
-              <span>Ceremonias con balance</span>
-              <Scale className="h-4 w-4 text-brand-ochre" />
-            </div>
-            <p className="mt-2 font-serif text-2xl font-semibold text-brand-forest">
-              {cashflow?.ceremonyBalances.length ?? 0}
-            </p>
-            <p className="mt-1 text-[11px] text-brand-ink/60">
-              Ingresos de reservas vs gastos operativos
-            </p>
-          </CardContent>
-        </Card>
-      </div>
+          <Card>
+            <CardContent className="pt-5">
+              <div className="flex items-center justify-between text-xs text-brand-ink/65">
+                <span>Ceremonias con balance</span>
+                <Scale className="h-4 w-4 text-brand-ochre" />
+              </div>
+              <p className="mt-2 font-serif text-2xl font-semibold text-brand-forest">
+                {cashflow?.ceremonyBalances.length ?? 0}
+              </p>
+              <p className="mt-1 text-[11px] text-brand-ink/60">
+                Ingresos de reservas vs gastos operativos
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-brand-forest/15">
         {(
           [
-            ['overview', 'Balance por Ceremonia'],
-            ['incomes', `Ingresos (${incomes.length})`],
-            ['expenses', `Egresos (${expenses.length})`],
+            ...(canReadGlobalFinance
+              ? ([
+                  ['overview', 'Balance por Ceremonia'],
+                  ['incomes', `Ingresos (${incomes.length})`],
+                  ['expenses', `Egresos (${expenses.length})`],
+                ] as const)
+              : []),
+            ['partners', 'Comisiones y Saldos por Girar'],
+            ['monthly', 'Servicios Mensuales'],
           ] as const
         ).map(([key, label]) => (
           <button
@@ -323,8 +348,21 @@ function AdminFinanceContent() {
 
       {tab === 'overview' && (
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
             <CardTitle className="text-xl">Rentabilidad y Balance por Ceremonia</CardTitle>
+            <TableExportButton
+              fileName="balance_por_ceremonia"
+              sheetName="Balance Ceremonias"
+              rows={cashflow?.ceremonyBalances ?? []}
+              columns={[
+                { header: 'Ceremonia', value: (cb) => cb.ceremonyTitle },
+                { header: 'Fecha', value: (cb) => new Date(cb.ceremonyStartAt).toLocaleDateString('es-CO') },
+                { header: 'Reservas', value: (cb) => cb.reservationsCount },
+                { header: 'Ingresos (COP)', value: (cb) => cb.totalIncomes },
+                { header: 'Egresos (COP)', value: (cb) => cb.totalExpenses },
+                { header: 'Balance Neto (COP)', value: (cb) => cb.netBalance },
+              ]}
+            />
           </CardHeader>
           <CardContent>
             {cashflowQuery.isLoading ? (
@@ -349,7 +387,7 @@ function AdminFinanceContent() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-brand-forest/10">
-                    {cashflow!.ceremonyBalances.map((cb) => (
+                    {ceremonyBalancesPagination.paginatedItems.map((cb) => (
                       <tr key={cb.ceremonyId}>
                         <td className="py-3 pr-4">
                           <p className="font-medium text-brand-forest">{cb.ceremonyTitle}</p>
@@ -379,14 +417,39 @@ function AdminFinanceContent() {
                 </table>
               </div>
             )}
+            <TablePagination
+              page={ceremonyBalancesPagination.page}
+              totalPages={ceremonyBalancesPagination.totalPages}
+              totalItems={ceremonyBalancesPagination.total}
+              pageSize={ceremonyBalancesPagination.pageSize}
+              onPageChange={ceremonyBalancesPagination.setPage}
+              onPageSizeChange={ceremonyBalancesPagination.setPageSize}
+              itemLabel="ceremonias"
+            />
           </CardContent>
         </Card>
       )}
 
       {tab === 'incomes' && (
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
             <CardTitle className="text-xl">Libro de Ingresos</CardTitle>
+            <TableExportButton
+              fileName="libro_ingresos"
+              sheetName="Ingresos"
+              fetchRows={async () => {
+                const res = await financeApi.listIncomes({ page: 1, limit: 100 });
+                return res.items;
+              }}
+              columns={[
+                { header: 'Concepto', value: (i) => i.concept },
+                { header: 'Ceremonia', value: (i) => i.ceremonyTitle ?? '' },
+                { header: 'Categoría', value: (i) => i.categoryName },
+                { header: 'Fecha', value: (i) => new Date(i.occurredAt).toLocaleDateString('es-CO') },
+                { header: 'Estado', value: (i) => FINANCIAL_STATUS_LABELS[i.status] },
+                { header: 'Monto (COP)', value: (i) => i.amount },
+              ]}
+            />
           </CardHeader>
           <CardContent>
             <div className="overflow-x-auto">
@@ -438,14 +501,42 @@ function AdminFinanceContent() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={incomesQuery.data?.pagination.page ?? incomesPage}
+              totalPages={incomesQuery.data?.pagination.totalPages ?? 1}
+              totalItems={incomesQuery.data?.pagination.total ?? incomes.length}
+              pageSize={incomesPageSize}
+              onPageChange={setIncomesPage}
+              onPageSizeChange={(next) => {
+                setIncomesPageSize(next);
+                setIncomesPage(1);
+              }}
+              itemLabel="ingresos"
+            />
           </CardContent>
         </Card>
       )}
 
       {tab === 'expenses' && (
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
             <CardTitle className="text-xl">Libro de Egresos</CardTitle>
+            <TableExportButton
+              fileName="libro_egresos"
+              sheetName="Egresos"
+              fetchRows={async () => {
+                const res = await financeApi.listExpenses({ page: 1, limit: 100 });
+                return res.items;
+              }}
+              columns={[
+                { header: 'Concepto', value: (e) => e.concept },
+                { header: 'Ceremonia', value: (e) => e.ceremonyTitle ?? '' },
+                { header: 'Categoría', value: (e) => e.categoryName },
+                { header: 'Fecha', value: (e) => new Date(e.paidAt ?? e.createdAt).toLocaleDateString('es-CO') },
+                { header: 'Estado', value: (e) => FINANCIAL_STATUS_LABELS[e.status] },
+                { header: 'Monto (COP)', value: (e) => e.amount },
+              ]}
+            />
           </CardHeader>
           <CardContent>
             <div className="overflow-x-auto">
@@ -499,9 +590,24 @@ function AdminFinanceContent() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={expensesQuery.data?.pagination.page ?? expensesPage}
+              totalPages={expensesQuery.data?.pagination.totalPages ?? 1}
+              totalItems={expensesQuery.data?.pagination.total ?? expenses.length}
+              pageSize={expensesPageSize}
+              onPageChange={setExpensesPage}
+              onPageSizeChange={(next) => {
+                setExpensesPageSize(next);
+                setExpensesPage(1);
+              }}
+              itemLabel="egresos"
+            />
           </CardContent>
         </Card>
       )}
+
+      {tab === 'partners' && <MarketplaceFinancePanel mode="partners" />}
+      {tab === 'monthly' && <MarketplaceFinancePanel mode="monthly" />}
 
       {/* Modal Nuevo Ingreso / Egreso */}
       <Modal
@@ -514,33 +620,31 @@ function AdminFinanceContent() {
           {entryError && <Alert variant="error">{entryError}</Alert>}
           <div className="space-y-1">
             <Label>Categoría</Label>
-            <select
+            <SearchableSelect
               value={entryForm.categoryId}
-              onChange={(e) => setEntryForm((f) => ({ ...f, categoryId: e.target.value }))}
-              className="h-10 w-full rounded-md border border-brand-forest/20 bg-white px-3 text-sm"
-            >
-              {modalCategories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setEntryForm((f) => ({ ...f, categoryId: val }))}
+              placeholder="Selecciona categoría financiera..."
+              searchPlaceholder="Buscar categoría..."
+              options={modalCategories.map((c) => ({ value: c.id, label: c.name }))}
+            />
           </div>
 
           <div className="space-y-1">
             <Label>Vincular a una ceremonia (opcional — para balance individual)</Label>
-            <select
+            <SearchableSelect
               value={entryForm.ceremonyId}
-              onChange={(e) => setEntryForm((f) => ({ ...f, ceremonyId: e.target.value }))}
-              className="h-10 w-full rounded-md border border-brand-forest/20 bg-white px-3 text-sm"
-            >
-              <option value="">General (sin ceremonia específica)</option>
-              {ceremonies.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.title} ({new Date(c.startAt).toLocaleDateString('es-CO')})
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setEntryForm((f) => ({ ...f, ceremonyId: val }))}
+              placeholder="General (sin ceremonia específica)"
+              searchPlaceholder="Buscar ceremonia..."
+              options={[
+                { value: '', label: 'General (sin ceremonia específica)' },
+                ...ceremonies.map((c) => ({
+                  value: c.id,
+                  label: c.title,
+                  description: new Date(c.startAt).toLocaleDateString('es-CO'),
+                })),
+              ]}
+            />
           </div>
 
           <div className="space-y-1">
@@ -613,7 +717,13 @@ function AdminFinanceContent() {
 
 export default function AdminFinancePage() {
   return (
-    <AuthGuard requiredPermission={PERMISSIONS.FINANCE_READ}>
+    <AuthGuard
+      requiredAnyPermission={[
+        PERMISSIONS.FINANCE_READ,
+        PERMISSIONS.PARTNER_FINANCE_MANAGE,
+        PERMISSIONS.PARTNER_FINANCE_READ_OWN,
+      ]}
+    >
       <AdminFinanceContent />
     </AuthGuard>
   );

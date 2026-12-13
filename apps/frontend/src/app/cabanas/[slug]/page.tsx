@@ -11,6 +11,8 @@ import {
   Loader2,
   Lock,
   MapPin,
+  MessageCircle,
+  Phone,
   ShieldCheck,
   Sparkles,
   Star,
@@ -27,6 +29,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SocialLinksBadges } from '@/components/ui/social-links-fields';
 import { useAuthStore } from '@/features/auth/store/auth-store';
 import { cabinsApi } from '@/features/cabins/services/cabins-api';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
@@ -36,6 +39,7 @@ import {
   CABIN_AVAILABILITY_VARIANTS,
   CEREMONY_SERVICE_CATEGORY_LABELS,
 } from '@/features/finance/utils/finance-labels';
+import { buildWhatsAppWebUrl } from '@/lib/contact-links';
 import { resolveMediaUrl } from '@/lib/media';
 import { ApiClientError } from '@/services/api-client';
 
@@ -193,7 +197,7 @@ export default function CabinDetailPage() {
                     {CABIN_AVAILABILITY_LABELS[cabin.availabilityStatus]}
                   </Badge>
                   <span className="inline-flex items-center gap-1 text-sm font-semibold text-brand-forest">
-                    <Star className="h-4 w-4 fill-brand-ochre text-brand-ochre" />
+                    <Star className="h-4 w-4 fill-yellow-400 text-yellow-500" />
                     {cabin.ratingCount > 0
                       ? `${cabin.ratingAvg.toFixed(1)} (${cabin.ratingCount} reseña${cabin.ratingCount === 1 ? '' : 's'})`
                       : 'Nueva publicación'}
@@ -409,6 +413,61 @@ export default function CabinDetailPage() {
                       </div>
                     </div>
 
+                    {cabin.publicHostContact &&
+                      (cabin.publicHostContact.phone ||
+                        cabin.publicHostContact.whatsapp ||
+                        cabin.publicHostContact.address) && (
+                        <div className="space-y-1.5 rounded-lg border border-brand-forest/15 bg-brand-sand/25 p-3 text-xs text-brand-forest">
+                          <p className="font-semibold">Contacto autorizado por Suma Kaugsai</p>
+                          {cabin.publicHostContact.phone && (
+                            <p className="flex items-center gap-1.5">
+                              <Phone className="h-3.5 w-3.5 text-brand-earth" />
+                              Tel: {cabin.publicHostContact.phone}
+                            </p>
+                          )}
+                          {cabin.publicHostContact.whatsapp && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="flex items-center gap-1.5">
+                                <MessageCircle className="h-3.5 w-3.5 text-emerald-700" />
+                                WhatsApp: {cabin.publicHostContact.whatsapp}
+                              </span>
+                              {(() => {
+                                const wa = buildWhatsAppWebUrl(
+                                  cabin.publicHostContact.whatsapp,
+                                  `Hola, vi la cabaña "${cabin.name}" en Suma Kaugsai y quisiera consultar un detalle.`,
+                                );
+                                return wa ? (
+                                  <a
+                                    href={wa}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 rounded bg-emerald-700 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-800"
+                                  >
+                                    Abrir WhatsApp
+                                  </a>
+                                ) : null;
+                              })()}
+                            </div>
+                          )}
+                          {cabin.publicHostContact.address && (
+                            <p className="flex items-center gap-1.5">
+                              <MapPin className="h-3.5 w-3.5 text-brand-ochre" />
+                              {cabin.publicHostContact.address}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                    {cabin.publicSocialLinks &&
+                      Object.keys(cabin.publicSocialLinks).length > 0 && (
+                        <div className="space-y-1.5 rounded-lg border border-brand-forest/15 bg-white p-3 text-xs">
+                          <p className="font-semibold text-brand-forest">
+                            Sitio web y redes sociales autorizadas
+                          </p>
+                          <SocialLinksBadges links={cabin.publicSocialLinks} />
+                        </div>
+                      )}
+
                     <div className="flex items-start gap-2 rounded-lg border border-brand-ochre/30 bg-brand-sand/35 p-3 text-xs text-brand-ink/80">
                       <Lock className="mt-0.5 h-4 w-4 shrink-0 text-brand-forest" />
                       <span>
@@ -425,7 +484,7 @@ export default function CabinDetailPage() {
                 <Card className="border-brand-forest/15 bg-white">
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-xl">
-                      <Star className="h-5 w-5 fill-brand-ochre text-brand-ochre" />
+                      <Star className="h-5 w-5 fill-yellow-400 text-yellow-500" />
                       Reseñas verificadas ({cabin.ratingCount})
                     </CardTitle>
                   </CardHeader>
@@ -452,7 +511,7 @@ export default function CabinDetailPage() {
                                     key={st}
                                     className={`h-3.5 w-3.5 ${
                                       st <= rev.rating
-                                        ? 'fill-brand-ochre text-brand-ochre'
+                                        ? 'fill-yellow-400 text-yellow-500'
                                         : 'text-brand-forest/20'
                                     }`}
                                   />
@@ -485,7 +544,7 @@ export default function CabinDetailPage() {
                         <span className="text-xs text-brand-ink/65"> / noche</span>
                       </div>
                       <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand-forest">
-                        <Star className="h-3.5 w-3.5 fill-brand-ochre text-brand-ochre" />
+                        <Star className="h-3.5 w-3.5 fill-yellow-400 text-yellow-500" />
                         {cabin.ratingCount > 0 ? cabin.ratingAvg.toFixed(1) : 'Nueva'}
                       </span>
                     </div>

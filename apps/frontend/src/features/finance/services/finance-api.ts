@@ -3,15 +3,19 @@ import type {
   ExpenseItem,
   FinancialCategoryItem,
   IncomeItem,
+  MarketplaceFinanceOverview,
   PaginatedResult,
+  PartnerMonthlyChargeItem,
   PaymentItem,
 } from '@suma-kaugsai/shared-types';
 import type {
   CreateExpenseInput,
   CreateIncomeInput,
   CreatePaymentInput,
+  GenerateMonthlyChargesInput,
   ModifyPaymentInput,
   UpdateFinancialEntryStatusInput,
+  UpdateMonthlyChargeStatusInput,
   VerifyPaymentInput,
 } from '@suma-kaugsai/shared-validation';
 import { useAuthStore } from '@/features/auth/store/auth-store';
@@ -235,5 +239,32 @@ export const financeApi = {
     link.click();
     link.remove();
     window.URL.revokeObjectURL(url);
+  },
+
+  // --- Finanzas Marketplace (Comisiones, Saldos por Girar y Mensualidades) ---
+  getMarketplaceOverview(): Promise<MarketplaceFinanceOverview> {
+    return apiRequest<MarketplaceFinanceOverview>('/finance/marketplace-overview');
+  },
+
+  generateMonthlyCharges(
+    input: GenerateMonthlyChargesInput,
+  ): Promise<{ billingPeriod: string; createdCount: number; skippedCount: number }> {
+    return apiRequest<{ billingPeriod: string; createdCount: number; skippedCount: number }>(
+      '/finance/monthly-charges/generate',
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      },
+    );
+  },
+
+  updateMonthlyChargeStatus(
+    id: string,
+    input: UpdateMonthlyChargeStatusInput,
+  ): Promise<PartnerMonthlyChargeItem> {
+    return apiRequest<PartnerMonthlyChargeItem>(`/finance/monthly-charges/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
   },
 };

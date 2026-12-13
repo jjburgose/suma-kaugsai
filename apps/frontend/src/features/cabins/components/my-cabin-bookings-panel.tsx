@@ -69,13 +69,15 @@ export function MyCabinBookingsPanel() {
         comment: comment.trim() || 'Excelente estadía.',
       });
     },
-    onSuccess: () => {
+    onSuccess: (created) => {
       setReviewBooking(null);
       setRating(5);
       setComment('');
       setFeedback({
         type: 'success',
-        message: '¡Gracias! Tu calificación verificada ya se refleja en la cabaña.',
+        message:
+          created.message ||
+          '¡Gracias! Tu calificación verificada fue registrada correctamente.',
       });
       void queryClient.invalidateQueries({ queryKey: ['my', 'cabin-bookings'] });
     },
@@ -227,13 +229,13 @@ export function MyCabinBookingsPanel() {
                         setReviewBooking(b);
                       }}
                     >
-                      <Star className="mr-1.5 h-3.5 w-3.5 text-brand-ochre" />
+                      <Star className="mr-1.5 h-3.5 w-3.5 fill-yellow-400 text-yellow-500" />
                       Calificar cabaña
                     </Button>
                   )}
                   {b.hasReview && (
                     <span className="inline-flex items-center gap-1 text-xs font-medium text-brand-moss">
-                      <Star className="h-3.5 w-3.5 fill-brand-ochre text-brand-ochre" />
+                      <Star className="h-3.5 w-3.5 fill-yellow-400 text-yellow-500" />
                       Reseña publicada
                     </span>
                   )}
@@ -283,7 +285,7 @@ export function MyCabinBookingsPanel() {
                   <Star
                     className={`h-7 w-7 ${
                       star <= rating
-                        ? 'fill-brand-ochre text-brand-ochre'
+                        ? 'fill-yellow-400 text-yellow-500'
                         : 'text-brand-forest/25'
                     }`}
                   />

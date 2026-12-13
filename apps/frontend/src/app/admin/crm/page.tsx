@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { TableExportButton, TablePagination } from '@/components/ui/table-pagination';
 import { adminAdvancedApi } from '@/features/admin-advanced/services/admin-advanced-api';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
 import { useAuthStore } from '@/features/auth/store/auth-store';
@@ -32,6 +34,8 @@ function AdminCrmContent() {
   const [search, setSearch] = useState('');
   const [segment, setSegment] = useState('');
   const [marketingOnly, setMarketingOnly] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
   const [selectedUser, setSelectedUser] = useState<CrmParticipantItem | null>(null);
   const [noteContent, setNoteContent] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
@@ -39,11 +43,11 @@ function AdminCrmContent() {
   );
 
   const participantsQuery = useQuery({
-    queryKey: ['admin', 'crm', 'participants', search, segment, marketingOnly],
+    queryKey: ['admin', 'crm', 'participants', search, segment, marketingOnly, page, pageSize],
     queryFn: () =>
       adminAdvancedApi.listCrmParticipants({
-        page: 1,
-        limit: 40,
+        page,
+        limit: pageSize,
         search: search.trim() || undefined,
         segment: segment || undefined,
         marketingOnly,
@@ -149,7 +153,7 @@ function AdminCrmContent() {
           </Card>
           <Card>
             <CardContent className="pt-4">
-              <p className="text-xs text-brand-ink/60">Tienda Cultural</p>
+              <p className="text-xs text-brand-ink/60">Tienda Artesanal</p>
               <p className="mt-1 font-serif text-2xl font-semibold text-brand-moss">
                 {seg.bySegment.tienda}
               </p>
@@ -162,26 +166,60 @@ function AdminCrmContent() {
         <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-3">
           <CardTitle className="text-xl">Directorio ({participants.length})</CardTitle>
           <div className="flex flex-wrap items-center gap-2">
+            <TableExportButton
+              fileName="crm_participantes"
+              sheetName="CRM Participantes"
+              fetchRows={async () => {
+                const res = await adminAdvancedApi.listCrmParticipants({
+                  page: 1,
+                  limit: 100,
+                  search: search.trim() || undefined,
+                  segment: segment || undefined,
+                  marketingOnly,
+                });
+                return res.items;
+              }}
+              columns={[
+                { header: 'Participante', value: (p) => p.fullName },
+                { header: 'Correo', value: (p) => p.email },
+                { header: 'Segmento', value: (p) => SEGMENT_LABELS[p.segment] },
+                { header: 'Reservas', value: (p) => p.reservationsCount },
+                { header: 'Pedidos', value: (p) => p.ordersCount },
+                { header: 'Aporte acumulado (COP)', value: (p) => p.totalSpent },
+                { header: 'Opt-in comunicaciones', value: (p) => p.marketingConsent },
+                { header: 'Notas', value: (p) => p.notesCount },
+              ]}
+            />
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-brand-ink/45" />
               <Input
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
                 placeholder="Buscar nombre o correo..."
                 className="h-9 w-full pl-8 text-xs sm:w-56"
               />
             </div>
-            <select
-              value={segment}
-              onChange={(e) => setSegment(e.target.value)}
-              className="h-9 rounded-md border border-brand-forest/20 bg-white px-2.5 text-xs"
-            >
-              <option value="">Todos los segmentos</option>
-              <option value="frecuente">Frecuente</option>
-              <option value="ceremonias">Ceremonias</option>
-              <option value="tienda">Tienda</option>
-              <option value="nuevo">Nuevo</option>
-            </select>
+            <div className="w-44">
+              <SearchableSelect
+                size="sm"
+                value={segment}
+                onChange={(val) => {
+                  setSegment(val);
+                  setPage(1);
+                }}
+                searchPlaceholder="Buscar segmento..."
+                options={[
+                  { value: '', label: 'Todos los segmentos' },
+                  { value: 'frecuente', label: 'Frecuente' },
+                  { value: 'ceremonias', label: 'Ceremonias' },
+                  { value: 'tienda', label: 'Tienda' },
+                  { value: 'nuevo', label: 'Nuevo' },
+                ]}
+              />
+            </div>
             <label className="flex items-center gap-1.5 text-xs text-brand-ink/80">
               <input
                 type="checkbox"
@@ -247,6 +285,18 @@ function AdminCrmContent() {
               </table>
             </div>
           )}
+          <TablePagination
+            page={participantsQuery.data?.pagination.page ?? page}
+            totalPages={participantsQuery.data?.pagination.totalPages ?? 1}
+            totalItems={participantsQuery.data?.pagination.total ?? participants.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(next) => {
+              setPageSize(next);
+              setPage(1);
+            }}
+            itemLabel="participantes"
+          />
         </CardContent>
       </Card>
 

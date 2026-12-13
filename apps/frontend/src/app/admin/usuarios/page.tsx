@@ -28,6 +28,8 @@ import { ImageUploadField } from '@/components/ui/image-upload-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Modal } from '@/components/ui/modal';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { TableExportButton, TablePagination } from '@/components/ui/table-pagination';
 import { adminApi } from '@/features/admin/services/admin-api';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
 import { useAuthStore } from '@/features/auth/store/auth-store';
@@ -45,6 +47,7 @@ function UsersManagementContent() {
   const canReadRoles = hasPermission(PERMISSIONS.ROLES_READ);
 
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
   const [search, setSearch] = useState('');
   const [roleCode, setRoleCode] = useState('');
   const [isActiveFilter, setIsActiveFilter] = useState<'' | 'true' | 'false'>('');
@@ -82,11 +85,11 @@ function UsersManagementContent() {
   const [editError, setEditError] = useState<string | null>(null);
 
   const usersQuery = useQuery({
-    queryKey: ['admin', 'users', { page, search, roleCode, isActiveFilter }],
+    queryKey: ['admin', 'users', { page, pageSize, search, roleCode, isActiveFilter }],
     queryFn: () =>
       adminApi.listUsers({
         page,
-        limit: 15,
+        limit: pageSize,
         search,
         roleCode,
         isActive: isActiveFilter,
@@ -202,18 +205,49 @@ function UsersManagementContent() {
           </p>
         </div>
 
-        {canCreate && (
-          <Button
-            onClick={() => {
-              setCreateError(null);
-              setCreateOpen(true);
+        <div className="flex flex-wrap gap-2">
+          <TableExportButton
+            fileName="usuarios_plataforma"
+            sheetName="Usuarios"
+            fetchRows={async () => {
+              const res = await adminApi.listUsers({
+                page: 1,
+                limit: 100,
+                search,
+                roleCode,
+                isActive: isActiveFilter,
+              });
+              return res.items;
             }}
-            className="gap-2"
-          >
-            <Plus className="h-4 w-4" />
-            Nuevo usuario
-          </Button>
-        )}
+            columns={[
+              {
+                header: 'Nombre',
+                value: (u) =>
+                  u.profile ? `${u.profile.firstName} ${u.profile.lastName}`.trim() : 'Sin perfil',
+              },
+              { header: 'Correo', value: (u) => u.email },
+              { header: 'Teléfono', value: (u) => u.profile?.phone ?? '' },
+              { header: 'Roles', value: (u) => u.roles.map((r) => r.name).join(', ') },
+              { header: 'Activo', value: (u) => u.isActive },
+              {
+                header: 'Último acceso',
+                value: (u) => (u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString('es-CO') : 'Nunca'),
+              },
+            ]}
+          />
+          {canCreate && (
+            <Button
+              onClick={() => {
+                setCreateError(null);
+                setCreateOpen(true);
+              }}
+              className="gap-2"
+            >
+              <Plus className="h-4 w-4" />
+              Nuevo usuario
+            </Button>
+          )}
+        </div>
       </div>
 
       {feedback && (
@@ -237,21 +271,19 @@ function UsersManagementContent() {
             </div>
 
             <div className="md:col-span-3">
-              <select
+              <SearchableSelect
                 value={roleCode}
-                onChange={(e) => {
-                  setRoleCode(e.target.value);
+                onChange={(val) => {
+                  setRoleCode(val);
                   setPage(1);
                 }}
-                className="flex h-10 w-full rounded-md border border-brand-forest/20 bg-white px-3 text-sm text-brand-ink"
-              >
-                <option value="">Todos los roles</option>
-                {roles.map((r) => (
-                  <option key={r.id} value={r.code}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
+                placeholder="Todos los roles"
+                searchPlaceholder="Buscar rol..."
+                options={[
+                  { value: '', label: 'Todos los roles' },
+                  ...roles.map((r) => ({ value: r.code, label: r.name })),
+                ]}
+              />
             </div>
 
             <div className="md:col-span-3">
@@ -384,30 +416,18 @@ function UsersManagementContent() {
               </div>
 
               {pagination && (
-                <div className="mt-4 flex items-center justify-between border-t border-brand-forest/10 pt-4 text-xs text-brand-ink/70">
-                  <span>
-                    Página {pagination.page} de {pagination.totalPages} ({pagination.total}{' '}
-                    usuarios)
-                  </span>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={page <= 1}
-                      onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    >
-                      Anterior
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={page >= pagination.totalPages}
-                      onClick={() => setPage((p) => p + 1)}
-                    >
-                      Siguiente
-                    </Button>
-                  </div>
-                </div>
+                <TablePagination
+                  page={pagination.page}
+                  totalPages={pagination.totalPages}
+                  totalItems={pagination.total}
+                  pageSize={pageSize}
+                  onPageChange={setPage}
+                  onPageSizeChange={(next) => {
+                    setPageSize(next);
+                    setPage(1);
+                  }}
+                  itemLabel="usuarios"
+                />
               )}
             </>
           )}

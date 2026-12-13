@@ -1,24 +1,38 @@
 'use client';
 
-import { Leaf, LogOut, Menu, User, X } from 'lucide-react';
+import {
+  BedDouble,
+  Calendar,
+  HeartHandshake,
+  Home,
+  Info,
+  Leaf,
+  LogOut,
+  Mail,
+  Menu,
+  Store,
+  User,
+  X,
+} from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { authApi } from '@/features/auth/services/auth-api';
 import { useAuthStore } from '@/features/auth/store/auth-store';
+import { NotificationBell } from '@/features/notifications/components/notification-bell';
 import { usePublicOverview } from '@/features/public/hooks/use-public-overview';
 import { resolveMediaUrl } from '@/lib/media';
 import { cn } from '@/lib/utils';
 
 const PUBLIC_NAV_LINKS = [
-  { label: 'Inicio', href: '/', exact: true },
-  { label: 'Ceremonias', href: '/ceremonias', exact: false },
-  { label: 'Cabañas', href: '/cabanas', exact: false },
-  { label: 'Taitas', href: '/taitas', exact: false },
-  { label: 'Tienda Cultural', href: '/tienda', exact: false },
-  { label: 'Contacto', href: '/contacto', exact: false },
-  { label: 'Acerca de', href: '/acerca-de', exact: false },
+  { label: 'Inicio', href: '/', exact: true, icon: Home },
+  { label: 'Ceremonias', href: '/ceremonias', exact: false, icon: Calendar },
+  { label: 'Cabañas', href: '/cabanas', exact: false, icon: BedDouble },
+  { label: 'Taitas', href: '/taitas', exact: false, icon: HeartHandshake },
+  { label: 'Tienda Artesanal', href: '/tienda', exact: false, icon: Store },
+  { label: 'Contacto', href: '/contacto', exact: false, icon: Mail },
+  { label: 'Acerca de', href: '/acerca-de', exact: false, icon: Info },
 ] as const;
 
 export function SiteHeader() {
@@ -53,7 +67,7 @@ export function SiteHeader() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-brand-forest/15 bg-brand-cream/95 backdrop-blur-md">
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3.5">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-3.5">
         <Link href="/" className="flex items-center gap-3">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white ring-1 ring-brand-forest/15 shadow-sm">
             {logoUrl ? (
@@ -73,30 +87,38 @@ export function SiteHeader() {
           </div>
         </Link>
 
-        <nav className="hidden items-center gap-1.5 text-sm font-medium md:flex" aria-label="Navegación principal">
+        <nav className="hidden items-center gap-1 text-sm font-medium lg:flex" aria-label="Navegación principal">
           {PUBLIC_NAV_LINKS.map((item) => {
             const active = isLinkActive(item.href, item.exact);
+            const Icon = item.icon;
             return (
               <Link
                 key={item.href}
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'relative whitespace-nowrap rounded-full px-3.5 py-1.5 transition-all',
+                  'relative inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 transition-all',
                   active
                     ? 'bg-brand-ochre/20 font-semibold text-brand-forest ring-1 ring-brand-ochre/50'
                     : 'text-brand-ink/75 hover:bg-brand-sand/60 hover:text-brand-forest',
                 )}
               >
+                <Icon
+                  className={cn(
+                    'h-4 w-4 shrink-0',
+                    active ? 'text-brand-earth' : 'text-brand-forest/70',
+                  )}
+                />
                 {item.label}
               </Link>
             );
           })}
         </nav>
 
-        <div className="hidden items-center gap-2.5 md:flex">
+        <div className="hidden items-center gap-2 lg:flex">
           {status === 'authenticated' && user ? (
             <>
+              <NotificationBell />
               <Button
                 asChild
                 variant="ghost"
@@ -128,21 +150,25 @@ export function SiteHeader() {
           )}
         </div>
 
-        <button
-          type="button"
-          className="rounded-md p-2 text-brand-forest md:hidden"
-          onClick={() => setMobileOpen((v) => !v)}
-          aria-label="Abrir menú"
-        >
-          {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-        </button>
+        <div className="flex items-center gap-1.5 lg:hidden">
+          <NotificationBell />
+          <button
+            type="button"
+            className="rounded-md p-2 text-brand-forest"
+            onClick={() => setMobileOpen((v) => !v)}
+            aria-label="Abrir menú"
+          >
+            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
+        </div>
       </div>
 
       {mobileOpen && (
-        <div className="border-t border-brand-forest/15 bg-brand-cream px-6 py-4 md:hidden">
+        <div className="border-t border-brand-forest/15 bg-brand-cream px-6 py-4 lg:hidden">
           <div className="flex flex-col gap-1.5 text-sm font-medium text-brand-ink">
             {PUBLIC_NAV_LINKS.map((item) => {
               const active = isLinkActive(item.href, item.exact);
+              const Icon = item.icon;
               return (
                 <Link
                   key={item.href}
@@ -150,12 +176,18 @@ export function SiteHeader() {
                   onClick={() => setMobileOpen(false)}
                   aria-current={active ? 'page' : undefined}
                   className={cn(
-                    'rounded-lg px-3 py-2 transition-colors',
+                    'flex items-center gap-2.5 rounded-lg px-3 py-2 transition-colors',
                     active
                       ? 'bg-brand-ochre/20 font-semibold text-brand-forest ring-1 ring-brand-ochre/50'
                       : 'text-brand-ink/80 hover:bg-brand-sand/50',
                   )}
                 >
+                  <Icon
+                    className={cn(
+                      'h-4 w-4 shrink-0',
+                      active ? 'text-brand-earth' : 'text-brand-forest/70',
+                    )}
+                  />
                   {item.label}
                 </Link>
               );

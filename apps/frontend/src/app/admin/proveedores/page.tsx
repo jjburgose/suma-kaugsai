@@ -15,11 +15,14 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Modal } from '@/components/ui/modal';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { TableExportButton, TablePagination } from '@/components/ui/table-pagination';
 import { adminAdvancedApi } from '@/features/admin-advanced/services/admin-advanced-api';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
 import { useAuthStore } from '@/features/auth/store/auth-store';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
 import { storeApi } from '@/features/store/services/store-api';
+import { useClientPagination } from '@/hooks/use-table-tools';
 import { ApiClientError } from '@/services/api-client';
 
 const PO_STATUS_LABELS: Record<PurchaseOrderView['status'], string> = {
@@ -185,6 +188,8 @@ function AdminSuppliersContent() {
   const suppliers = suppliersQuery.data ?? [];
   const orders = ordersQuery.data ?? [];
   const products = productsQuery.data?.items ?? [];
+  const suppliersPagination = useClientPagination(suppliers, 10);
+  const ordersPagination = useClientPagination(orders, 10);
 
   function openNewSupplier() {
     setEditingSup(null);
@@ -246,7 +251,41 @@ function AdminSuppliersContent() {
           </p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {tab === 'suppliers' ? (
+            <TableExportButton
+              fileName="proveedores"
+              sheetName="Proveedores"
+              rows={suppliers}
+              columns={[
+                { header: 'NIT / ID', value: (s) => s.taxId },
+                { header: 'Proveedor', value: (s) => s.name },
+                { header: 'Contacto', value: (s) => s.contactName ?? '' },
+                { header: 'Correo', value: (s) => s.email ?? '' },
+                { header: 'Teléfono', value: (s) => s.phone ?? '' },
+                { header: 'Suministros', value: (s) => s.suppliedProducts ?? '' },
+                { header: 'Órdenes', value: (s) => s.purchaseOrdersCount },
+                { header: 'Estado', value: (s) => s.status },
+              ]}
+            />
+          ) : (
+            <TableExportButton
+              fileName="ordenes_de_compra"
+              sheetName="Órdenes Compra"
+              rows={orders}
+              columns={[
+                { header: 'Código', value: (o) => o.code },
+                { header: 'Proveedor', value: (o) => o.supplierName },
+                { header: 'Estado', value: (o) => PO_STATUS_LABELS[o.status] },
+                { header: 'Total (COP)', value: (o) => o.totalAmount },
+                {
+                  header: 'Ítems',
+                  value: (o) =>
+                    o.items.map((i) => `${i.productName} (${i.receivedQty}/${i.orderedQty})`).join('; '),
+                },
+              ]}
+            />
+          )}
           {tab === 'suppliers' && canManageSuppliers && (
             <Button onClick={openNewSupplier}>
               <Plus className="mr-1.5 h-4 w-4" />
@@ -318,7 +357,7 @@ function AdminSuppliersContent() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-brand-forest/10">
-                    {suppliers.map((s) => (
+                    {suppliersPagination.paginatedItems.map((s) => (
                       <tr key={s.id}>
                         <td className="py-3 pr-4">
                           <p className="font-medium text-brand-forest">{s.name}</p>
@@ -360,6 +399,15 @@ function AdminSuppliersContent() {
                 </table>
               </div>
             )}
+            <TablePagination
+              page={suppliersPagination.page}
+              totalPages={suppliersPagination.totalPages}
+              totalItems={suppliersPagination.total}
+              pageSize={suppliersPagination.pageSize}
+              onPageChange={suppliersPagination.setPage}
+              onPageSizeChange={suppliersPagination.setPageSize}
+              itemLabel="proveedores"
+            />
           </CardContent>
         </Card>
       ) : (
@@ -374,7 +422,7 @@ function AdminSuppliersContent() {
               </p>
             ) : (
               <div className="space-y-3">
-                {orders.map((po) => (
+                {ordersPagination.paginatedItems.map((po) => (
                   <div
                     key={po.id}
                     className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-brand-forest/15 bg-brand-sand/25 p-4"
@@ -447,6 +495,15 @@ function AdminSuppliersContent() {
                 ))}
               </div>
             )}
+            <TablePagination
+              page={ordersPagination.page}
+              totalPages={ordersPagination.totalPages}
+              totalItems={ordersPagination.total}
+              pageSize={ordersPagination.pageSize}
+              onPageChange={ordersPagination.setPage}
+              onPageSizeChange={ordersPagination.setPageSize}
+              itemLabel="órdenes"
+            />
           </CardContent>
         </Card>
       )}
@@ -536,31 +593,31 @@ function AdminSuppliersContent() {
           {poError && <Alert variant="error">{poError}</Alert>}
           <div className="space-y-1">
             <Label>Proveedor</Label>
-            <select
+            <SearchableSelect
               value={poForm.supplierId}
-              onChange={(e) => setPoForm((f) => ({ ...f, supplierId: e.target.value }))}
-              className="h-10 w-full rounded-md border border-brand-forest/20 bg-white px-3 text-sm"
-            >
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.taxId})
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setPoForm((f) => ({ ...f, supplierId: val }))}
+              placeholder="Selecciona un proveedor..."
+              searchPlaceholder="Buscar proveedor o NIT..."
+              options={suppliers.map((s) => ({
+                value: s.id,
+                label: s.name,
+                description: s.taxId,
+              }))}
+            />
           </div>
           <div className="space-y-1">
             <Label>Producto a reabastecer</Label>
-            <select
+            <SearchableSelect
               value={poForm.productId}
-              onChange={(e) => setPoForm((f) => ({ ...f, productId: e.target.value }))}
-              className="h-10 w-full rounded-md border border-brand-forest/20 bg-white px-3 text-sm"
-            >
-              {products.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} (SKU: {p.sku} · Stock actual: {p.totalStock})
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setPoForm((f) => ({ ...f, productId: val }))}
+              placeholder="Selecciona un producto..."
+              searchPlaceholder="Buscar por nombre o SKU..."
+              options={products.map((p) => ({
+                value: p.id,
+                label: p.name,
+                description: `SKU: ${p.sku} · Stock actual: ${p.totalStock}`,
+              }))}
+            />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">

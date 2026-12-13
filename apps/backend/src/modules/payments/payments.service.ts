@@ -36,6 +36,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { RequestMeta } from '../auth/auth.service';
+import { PartnerFinanceService } from '../finance/partner-finance.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PaymentGatewayAdapter } from './payment-gateway.adapter';
 
@@ -154,6 +155,7 @@ export class PaymentsService {
     private readonly auditService: AuditService,
     private readonly notificationsService: NotificationsService,
     private readonly gatewayAdapter: PaymentGatewayAdapter,
+    private readonly partnerFinanceService: PartnerFinanceService,
   ) {
     const privatePath = this.configService.get<string>(
       'PRIVATE_STORAGE_PATH',
@@ -1176,7 +1178,7 @@ export class PaymentsService {
           : payment.cabinBooking
             ? `Pago alquiler cabaña ${payment.cabinBooking.code} — ${payment.cabinBooking.cabin.name}`
             : payment.order
-              ? `Pago pedido ${payment.order.code} — Tienda Cultural`
+              ? `Pago pedido ${payment.order.code} — Tienda Artesanal`
               : `Pago verificado ${payment.referenceCode}`;
 
         await tx.income.create({
@@ -1201,6 +1203,16 @@ export class PaymentsService {
         });
       }
     }
+
+    // 1.5. Registrar desglose de comisión Suma Kaugsai y neto por girar (tiendas terceros / cabañas)
+    await this.partnerFinanceService.recordLedgerForVerifiedPaymentInTx(tx, {
+      id: payment.id,
+      orderId: payment.orderId,
+      cabinBookingId: payment.cabinBookingId,
+      amount: payment.amount,
+      currency: payment.currency,
+      referenceCode: payment.referenceCode,
+    });
 
     // 2. Si es reserva de ceremonia: confirmar si cubre el mínimo (total o anticipo permitido)
     if (payment.reservation) {

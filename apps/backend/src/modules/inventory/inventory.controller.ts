@@ -20,6 +20,7 @@ import { InventoryService } from './inventory.service';
 
 const listMovementsQuerySchema = paginationQuerySchema.extend({
   inventoryId: z.string().uuid().optional(),
+  storeId: z.string().uuid().optional(),
 });
 
 type ListMovementsQueryInput = z.infer<typeof listMovementsQuerySchema>;
@@ -31,36 +32,49 @@ export class InventoryController {
   constructor(private readonly inventoryService: InventoryService) {}
 
   @Get()
-  @RequirePermissions(PERMISSIONS.INVENTORY_READ)
-  @ApiOperation({ summary: 'Consulta stock actual, alertas de mínimo y ubicación por SKU' })
+  @RequireAnyPermission(PERMISSIONS.INVENTORY_READ, PERMISSIONS.INVENTORY_READ_OWN)
+  @ApiOperation({
+    summary: 'Consulta stock actual, alertas de mínimo y ubicación por SKU (acotado por tienda para STORE_ADMIN)',
+  })
   listInventory(
+    @CurrentUser() actor: AuthenticatedUser,
     @Query('search') search?: string,
     @Query('lowStockOnly') lowStockOnly?: string,
+    @Query('storeId') storeId?: string,
   ) {
-    return this.inventoryService.listInventory({
-      search,
-      lowStockOnly: lowStockOnly === 'true',
-    });
+    return this.inventoryService.listInventory(
+      {
+        search,
+        lowStockOnly: lowStockOnly === 'true',
+        storeId,
+      },
+      actor,
+    );
   }
 
   @Get('movements')
-  @RequireAnyPermission(PERMISSIONS.INVENTORY_MOVEMENTS_READ, PERMISSIONS.INVENTORY_READ)
+  @RequireAnyPermission(
+    PERMISSIONS.INVENTORY_MOVEMENTS_READ,
+    PERMISSIONS.INVENTORY_READ,
+    PERMISSIONS.INVENTORY_READ_OWN,
+  )
   @ApiOperation({ summary: 'Kardex paginado de movimientos de inventario' })
   listMovements(
+    @CurrentUser() actor: AuthenticatedUser,
     @Query(new ZodValidationPipe(listMovementsQuerySchema)) query: ListMovementsQueryInput,
   ) {
-    return this.inventoryService.listMovements(query);
+    return this.inventoryService.listMovements(query, actor);
   }
 
   @Post('adjust')
-  @RequirePermissions(PERMISSIONS.INVENTORY_ADJUST)
+  @RequireAnyPermission(PERMISSIONS.INVENTORY_ADJUST, PERMISSIONS.INVENTORY_ADJUST_OWN)
   @ApiOperation({ summary: 'Ajuste transaccional de stock con bloqueo FOR UPDATE y Kardex' })
   adjust(
     @Body(new ZodValidationPipe(adjustInventorySchema)) body: AdjustInventoryInput,
     @CurrentUser() actor: AuthenticatedUser,
     @Req() req: RequestWithAuth,
   ) {
-    return this.inventoryService.adjustStock(body, actor.id, {
+    return this.inventoryService.adjustStock(body, actor, {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
       requestId: req.id ? String(req.id) : undefined,

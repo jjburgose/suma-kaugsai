@@ -1,6 +1,7 @@
 'use client';
 
 import { PERMISSIONS, type PermissionCode } from '@suma-kaugsai/shared-types';
+import { useQuery } from '@tanstack/react-query';
 import {
   BarChart3,
   BedDouble,
@@ -25,6 +26,7 @@ import {
   Shield,
   ShoppingBag,
   Sparkles,
+  Star,
   Store,
   Truck,
   Users,
@@ -36,9 +38,14 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { useAdminWorkspaceStore } from '@/features/admin/store/workspace-store';
 import { authApi } from '@/features/auth/services/auth-api';
 import { useAuthStore } from '@/features/auth/store/auth-store';
+import { cabinsApi } from '@/features/cabins/services/cabins-api';
+import { NotificationBell } from '@/features/notifications/components/notification-bell';
 import { usePublicOverview } from '@/features/public/hooks/use-public-overview';
+import { storesApi } from '@/features/stores/services/stores-api';
 import { resolveMediaUrl } from '@/lib/media';
 import { cn } from '@/lib/utils';
 
@@ -117,7 +124,12 @@ const NAV_GROUPS: NavGroup[] = [
         label: 'Entidades Anfitrionas',
         href: '/admin/cabanas/entidades',
         icon: Building2,
-        permission: PERMISSIONS.CABINS_HOSTS_MANAGE,
+        anyPermissions: [
+          PERMISSIONS.CABINS_HOSTS_MANAGE,
+          PERMISSIONS.CABINS_HOSTS_CREATE_OWN,
+          PERMISSIONS.CABINS_HOSTS_UPDATE_OWN,
+          PERMISSIONS.CABINS_READ_OWN,
+        ],
       },
       {
         label: 'Cabañas',
@@ -148,22 +160,32 @@ const NAV_GROUPS: NavGroup[] = [
     icon: Store,
     items: [
       {
+        label: 'Tiendas y Locales',
+        href: '/admin/tiendas',
+        icon: Store,
+        anyPermissions: [
+          PERMISSIONS.STORES_MANAGE_ALL,
+          PERMISSIONS.STORES_APPROVE,
+          PERMISSIONS.STORES_READ_OWN,
+        ],
+      },
+      {
         label: 'Productos',
         href: '/admin/productos',
         icon: Package,
-        permission: PERMISSIONS.PRODUCTS_READ,
+        anyPermissions: [PERMISSIONS.PRODUCTS_READ, PERMISSIONS.PRODUCTS_READ_OWN],
       },
       {
         label: 'Inventario y Kardex',
         href: '/admin/inventario',
         icon: Boxes,
-        permission: PERMISSIONS.INVENTORY_READ,
+        anyPermissions: [PERMISSIONS.INVENTORY_READ, PERMISSIONS.INVENTORY_READ_OWN],
       },
       {
         label: 'Pedidos',
         href: '/admin/pedidos',
         icon: ShoppingBag,
-        permission: PERMISSIONS.ORDERS_READ,
+        anyPermissions: [PERMISSIONS.ORDERS_READ, PERMISSIONS.ORDERS_READ_OWN_STORE],
       },
       {
         label: 'Proveedores y Compras',
@@ -188,7 +210,22 @@ const NAV_GROUPS: NavGroup[] = [
         label: 'Finanzas y Balances',
         href: '/admin/finanzas',
         icon: Wallet,
-        permission: PERMISSIONS.FINANCE_READ,
+        anyPermissions: [
+          PERMISSIONS.FINANCE_READ,
+          PERMISSIONS.PARTNER_FINANCE_MANAGE,
+          PERMISSIONS.PARTNER_FINANCE_READ_OWN,
+        ],
+      },
+      {
+        label: 'Facturación y Cuentas',
+        href: '/admin/facturacion',
+        icon: FileText,
+        anyPermissions: [
+          PERMISSIONS.BILLING_READ_OWN,
+          PERMISSIONS.BILLING_MANAGE_OWN,
+          PERMISSIONS.BILLING_READ_ALL,
+          PERMISSIONS.BILLING_VERIFY,
+        ],
       },
     ],
   },
@@ -202,6 +239,12 @@ const NAV_GROUPS: NavGroup[] = [
         href: '/admin/crm',
         icon: Contact,
         permission: PERMISSIONS.CRM_READ,
+      },
+      {
+        label: 'Reseñas y Calificaciones',
+        href: '/admin/resenas',
+        icon: Star,
+        permission: PERMISSIONS.REVIEWS_MODERATE,
       },
       {
         label: 'Contenido y Contacto',
@@ -269,6 +312,40 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const hasAnyPermission = useAuthStore((s) => s.hasAnyPermission);
   const clearSession = useAuthStore((s) => s.clearSession);
+
+  const activeStoreId = useAdminWorkspaceStore((s) => s.activeStoreId);
+  const setActiveStoreId = useAdminWorkspaceStore((s) => s.setActiveStoreId);
+  const activeCabinHostId = useAdminWorkspaceStore((s) => s.activeCabinHostId);
+  const setActiveCabinHostId = useAdminWorkspaceStore((s) => s.setActiveCabinHostId);
+
+  const canSeeStores = hasAnyPermission([
+    PERMISSIONS.STORES_READ_OWN,
+    PERMISSIONS.STORES_MANAGE_ALL,
+    PERMISSIONS.STORES_APPROVE,
+  ]);
+  const canSeeCabinHosts = hasAnyPermission([
+    PERMISSIONS.CABINS_READ_OWN,
+    PERMISSIONS.CABINS_HOSTS_MANAGE,
+    PERMISSIONS.CABINS_HOSTS_CREATE_OWN,
+  ]);
+
+  const storesContextQuery = useQuery({
+    queryKey: ['admin', 'stores'],
+    queryFn: () => storesApi.listAdminStores(),
+    enabled: Boolean(user) && canSeeStores,
+    staleTime: 30_000,
+  });
+
+  const hostsContextQuery = useQuery({
+    queryKey: ['admin', 'cabin-hosts'],
+    queryFn: () => cabinsApi.listHosts(true),
+    enabled: Boolean(user) && canSeeCabinHosts,
+    staleTime: 30_000,
+  });
+
+  const workspaceStores = storesContextQuery.data ?? [];
+  const workspaceCabinHosts = hostsContextQuery.data ?? [];
+  const showWorkspaceBar = workspaceStores.length > 1 || workspaceCabinHosts.length > 1;
 
   const overview = usePublicOverview().data;
   const siteName = overview?.siteName ?? 'Suma Kaugsai';
@@ -506,20 +583,82 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
       {/* Main area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-brand-forest/15 bg-white/90 px-4 py-3 backdrop-blur-sm lg:hidden">
-          <button
-            type="button"
-            onClick={() => setSidebarOpen(true)}
-            className="rounded-md p-2 text-brand-forest hover:bg-brand-sand"
-            aria-label="Abrir navegación"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-          <p className="font-serif text-xl font-semibold text-brand-forest">{siteName} · Admin</p>
-          <div className="w-9" />
+        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-brand-forest/15 bg-white/95 px-4 py-2.5 backdrop-blur-sm lg:px-8">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              className="rounded-md p-2 text-brand-forest hover:bg-brand-sand lg:hidden"
+              aria-label="Abrir navegación"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <p className="font-serif text-lg font-semibold text-brand-forest lg:text-base">
+              {siteName} · Panel de Gestión
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <NotificationBell />
+            <Button asChild variant="ghost" size="sm" className="hidden text-xs sm:inline-flex">
+              <Link href="/mi-cuenta">Mi Cuenta</Link>
+            </Button>
+          </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
+        <main className="flex-1 p-4 sm:p-6 lg:p-8">
+          {showWorkspaceBar && (
+            <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-brand-forest/15 bg-white/90 px-4 py-2.5 text-xs shadow-sm">
+              <span className="font-semibold uppercase tracking-wider text-brand-earth">
+                Contexto multi-unidad:
+              </span>
+              {workspaceStores.length > 1 && (
+                <div className="flex items-center gap-1.5 text-brand-forest">
+                  <Store className="h-3.5 w-3.5 shrink-0 text-brand-ochre" />
+                  <span className="font-medium">Tienda:</span>
+                  <div className="w-56">
+                    <SearchableSelect
+                      size="sm"
+                      value={activeStoreId}
+                      onChange={setActiveStoreId}
+                      searchPlaceholder="Buscar tienda..."
+                      options={[
+                        { value: 'all', label: `Todas (${workspaceStores.length})` },
+                        ...workspaceStores.map((s) => ({
+                          value: s.id,
+                          label: s.name,
+                          description: s.city,
+                        })),
+                      ]}
+                    />
+                  </div>
+                </div>
+              )}
+              {workspaceCabinHosts.length > 1 && (
+                <div className="flex items-center gap-1.5 text-brand-forest">
+                  <Building2 className="h-3.5 w-3.5 shrink-0 text-brand-moss" />
+                  <span className="font-medium">Entidad cabañas:</span>
+                  <div className="w-56">
+                    <SearchableSelect
+                      size="sm"
+                      value={activeCabinHostId}
+                      onChange={setActiveCabinHostId}
+                      searchPlaceholder="Buscar entidad..."
+                      options={[
+                        { value: 'all', label: `Todas (${workspaceCabinHosts.length})` },
+                        ...workspaceCabinHosts.map((h) => ({
+                          value: h.id,
+                          label: h.name,
+                          description: h.city,
+                        })),
+                      ]}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          {children}
+        </main>
       </div>
     </div>
   );

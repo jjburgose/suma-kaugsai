@@ -14,10 +14,12 @@ import { OrderStatus } from '@prisma/client';
 import { PERMISSIONS } from '@suma-kaugsai/shared-types';
 import {
   cancelOrderSchema,
+  checkoutMultiStoreSchema,
   checkoutOrderSchema,
   paginationQuerySchema,
   updateOrderStatusSchema,
   type CancelOrderInput,
+  type CheckoutMultiStoreInput,
   type CheckoutOrderInput,
   type UpdateOrderStatusInput,
 } from '@suma-kaugsai/shared-validation';
@@ -33,6 +35,8 @@ import { OrdersService } from './orders.service';
 
 const listOrdersQuerySchema = paginationQuerySchema.extend({
   status: z.nativeEnum(OrderStatus).optional(),
+  storeId: z.string().uuid().optional(),
+  scope: z.enum(['all', 'store', 'mine']).optional(),
 });
 
 type ListOrdersQueryInput = z.infer<typeof listOrdersQuerySchema>;
@@ -44,8 +48,15 @@ export class OrdersController {
   constructor(private readonly ordersService: OrdersService) {}
 
   @Get()
-  @RequireAnyPermission(PERMISSIONS.ORDERS_READ, PERMISSIONS.ORDERS_READ_OWN)
-  @ApiOperation({ summary: 'Lista pedidos (todos para Admin/Colaborador, propios para Participante)' })
+  @RequireAnyPermission(
+    PERMISSIONS.ORDERS_READ,
+    PERMISSIONS.ORDERS_READ_OWN_STORE,
+    PERMISSIONS.ORDERS_READ_OWN,
+  )
+  @ApiOperation({
+    summary:
+      'Lista pedidos (todos para Admin, por tienda propia para STORE_ADMIN, personales para Participante)',
+  })
   list(
     @CurrentUser() actor: AuthenticatedUser,
     @Query(new ZodValidationPipe(listOrdersQuerySchema)) query: ListOrdersQueryInput,
@@ -64,8 +75,26 @@ export class OrdersController {
     return this.ordersService.checkout(body, actor, this.extractMeta(req));
   }
 
+  @Post('checkout-multi')
+  @RequirePermissions(PERMISSIONS.ORDERS_CREATE_OWN)
+  @ApiOperation({
+    summary:
+      'Checkout multi-tienda: genera atómicamente 1 pedido independiente por cada tienda del carrito con checkoutGroupCode compartido',
+  })
+  checkoutMultiStore(
+    @Body(new ZodValidationPipe(checkoutMultiStoreSchema)) body: CheckoutMultiStoreInput,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.ordersService.checkoutMultiStore(body, actor, this.extractMeta(req));
+  }
+
   @Get(':id')
-  @RequireAnyPermission(PERMISSIONS.ORDERS_READ, PERMISSIONS.ORDERS_READ_OWN)
+  @RequireAnyPermission(
+    PERMISSIONS.ORDERS_READ,
+    PERMISSIONS.ORDERS_READ_OWN_STORE,
+    PERMISSIONS.ORDERS_READ_OWN,
+  )
   @ApiOperation({ summary: 'Detalle de un pedido' })
   findById(
     @Param('id', ParseUUIDPipe) id: string,
@@ -75,8 +104,14 @@ export class OrdersController {
   }
 
   @Patch(':id/status')
-  @RequirePermissions(PERMISSIONS.ORDERS_UPDATE_STATUS)
-  @ApiOperation({ summary: 'Actualiza el estado del pedido según máquina de 9 estados' })
+  @RequireAnyPermission(
+    PERMISSIONS.ORDERS_UPDATE_STATUS,
+    PERMISSIONS.ORDERS_UPDATE_STATUS_OWN_STORE,
+  )
+  @ApiOperation({
+    summary:
+      'Actualiza el estado del pedido según máquina de estados (vendedores solo estados logísticos; pagos exclusivos de Suma Kaugsai)',
+  })
   updateStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(updateOrderStatusSchema)) body: UpdateOrderStatusInput,

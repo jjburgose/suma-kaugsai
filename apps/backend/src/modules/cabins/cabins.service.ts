@@ -6,27 +6,41 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  AddonScope,
+  AddonSubscriptionStatus,
+  ApprovalStatus,
   CabinAvailabilityStatus,
   CabinBookingStatus,
   CeremonyServiceCategory,
+  PartnerEntityType,
   PaymentStatus,
   Prisma,
+  ReviewModerationMode,
+  ReviewModerationStatus,
 } from '@prisma/client';
 import {
+  DEFAULT_CABIN_HOST_CAPABILITIES,
   PERMISSIONS,
+  type ApprovalStatus as SharedApprovalStatus,
   type CabinAdminItem,
   type CabinBookingItem,
   type CabinHostAdminItem,
+  type CabinHostCapabilities,
   type CabinPublicDetail,
   type CabinPublicItem,
   type CabinReviewItem,
+  type GlobalTariffConfig,
+  type ReviewModerationMode as SharedReviewModerationMode,
+  type ReviewModerationStatus as SharedReviewModerationStatus,
 } from '@suma-kaugsai/shared-types';
 import type {
   CreateCabinBookingInput,
   CreateCabinHostInput,
   CreateCabinInput,
   CreateCabinReviewInput,
+  RequestEntityAddonsInput,
   UpdateCabinAvailabilityInput,
+  UpdateCabinHostGovernanceInput,
   UpdateCabinHostInput,
   UpdateCabinInput,
 } from '@suma-kaugsai/shared-validation';
@@ -35,6 +49,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { RequestMeta } from '../auth/auth.service';
+import { TariffsService } from '../stores/tariffs.service';
 
 function slugify(value: string): string {
   return value
@@ -73,11 +88,72 @@ export interface ListPublicCabinsQuery {
   serviceCategory?: CeremonyServiceCategory;
 }
 
+const CABIN_HOST_ADMIN_INCLUDE = {
+  user: {
+    select: {
+      email: true,
+      profile: { select: { firstName: true, lastName: true } },
+    },
+  },
+  addonSubscriptions: {
+    include: { addon: true },
+    orderBy: { createdAt: 'asc' as const },
+  },
+  _count: { select: { cabins: { where: { deletedAt: null } } } },
+} satisfies Prisma.CabinHostInclude;
+
+type CabinHostWithRelations = Prisma.CabinHostGetPayload<{
+  include: typeof CABIN_HOST_ADMIN_INCLUDE;
+}>;
+
+function normalizeCabinHostCapabilities(raw: Prisma.JsonValue | null): CabinHostCapabilities {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ...DEFAULT_CABIN_HOST_CAPABILITIES };
+  }
+  const obj = raw as Record<string, unknown>;
+  return {
+    canManageBranding:
+      typeof obj.canManageBranding === 'boolean'
+        ? obj.canManageBranding
+        : DEFAULT_CABIN_HOST_CAPABILITIES.canManageBranding,
+    canManageCabins:
+      typeof obj.canManageCabins === 'boolean'
+        ? obj.canManageCabins
+        : DEFAULT_CABIN_HOST_CAPABILITIES.canManageCabins,
+    canManageAvailability:
+      typeof obj.canManageAvailability === 'boolean'
+        ? obj.canManageAvailability
+        : DEFAULT_CABIN_HOST_CAPABILITIES.canManageAvailability,
+    canManageServices:
+      typeof obj.canManageServices === 'boolean'
+        ? obj.canManageServices
+        : DEFAULT_CABIN_HOST_CAPABILITIES.canManageServices,
+    canViewBookings:
+      typeof obj.canViewBookings === 'boolean'
+        ? obj.canViewBookings
+        : DEFAULT_CABIN_HOST_CAPABILITIES.canViewBookings,
+    canViewFinancialSummary:
+      typeof obj.canViewFinancialSummary === 'boolean'
+        ? obj.canViewFinancialSummary
+        : DEFAULT_CABIN_HOST_CAPABILITIES.canViewFinancialSummary,
+  };
+}
+
+function normalizeSocialLinksMap(raw: Prisma.JsonValue | null): Record<string, string> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v === 'string' && v.trim()) out[k] = v.trim();
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 @Injectable()
 export class CabinsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
+    private readonly tariffsService: TariffsService,
   ) {}
 
   // ============================================================================
@@ -89,47 +165,19 @@ export class CabinsService {
       actor.permissionSet.has(PERMISSIONS.CABINS_HOSTS_MANAGE) ||
       actor.permissionSet.has(PERMISSIONS.CABINS_MANAGE_ALL);
 
-    const rows = await this.prisma.cabinHost.findMany({
-      where: {
-        deletedAt: null,
-        ...(canManageAll ? {} : { userId: actor.id }),
-      },
-      include: {
-        user: {
-          select: {
-            email: true,
-            profile: { select: { firstName: true, lastName: true } },
-          },
+    const [tariffs, rows] = await Promise.all([
+      this.tariffsService.getGlobalTariffConfig(),
+      this.prisma.cabinHost.findMany({
+        where: {
+          deletedAt: null,
+          ...(canManageAll ? {} : { userId: actor.id }),
         },
-        _count: { select: { cabins: { where: { deletedAt: null } } } },
-      },
-      orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
-    });
+        include: CABIN_HOST_ADMIN_INCLUDE,
+        orderBy: [{ isActive: 'desc' }, { createdAt: 'desc' }],
+      }),
+    ]);
 
-    return rows.map((h) => ({
-      id: h.id,
-      slug: h.slug,
-      name: h.name,
-      shortDesc: h.shortDesc,
-      description: h.description,
-      city: h.city,
-      department: h.department,
-      logoUrl: h.logoUrl,
-      userId: h.userId,
-      userEmail: h.user.email,
-      userName: h.user.profile
-        ? `${h.user.profile.firstName} ${h.user.profile.lastName}`.trim()
-        : h.user.email,
-      taxId: h.taxId,
-      contactEmail: h.contactEmail,
-      contactPhone: h.contactPhone,
-      contactWhatsapp: h.contactWhatsapp,
-      exactAddress: h.exactAddress,
-      isActive: h.isActive,
-      cabinsCount: h._count.cabins,
-      createdAt: h.createdAt.toISOString(),
-      updatedAt: h.updatedAt.toISOString(),
-    }));
+    return rows.map((h) => this.mapCabinHostAdmin(h, tariffs));
   }
 
   async createHost(
@@ -137,8 +185,11 @@ export class CabinsService {
     actor: AuthenticatedUser,
     meta: RequestMeta,
   ): Promise<CabinHostAdminItem> {
+    const canManageAll = actor.permissionSet.has(PERMISSIONS.CABINS_HOSTS_MANAGE);
+    const targetUserId = canManageAll && input.userId ? input.userId : actor.id;
+
     const targetUser = await this.prisma.user.findFirst({
-      where: { id: input.userId, deletedAt: null },
+      where: { id: targetUserId, deletedAt: null },
       select: { id: true, email: true },
     });
     if (!targetUser) {
@@ -155,32 +206,43 @@ export class CabinsService {
       slug = `${baseSlug}-${counter++}`;
     }
 
+    const tariffs = await this.tariffsService.getGlobalTariffConfig();
+    const initialApprovalStatus =
+      canManageAll ? ApprovalStatus.aprobada : ApprovalStatus.pendiente_revision;
+
     const created = await this.prisma.cabinHost.create({
       data: {
-        userId: input.userId,
+        userId: targetUserId,
         slug,
         name: input.name.trim(),
         shortDesc: input.shortDesc?.trim() || null,
         description: input.description?.trim() || null,
+        culturalFocus: input.culturalFocus?.trim() || null,
         city: input.city.trim(),
         department: input.department?.trim() || null,
         taxId: input.taxId?.trim() || null,
-        contactEmail: input.contactEmail?.trim() || null,
+        contactEmail: input.contactEmail?.trim() || targetUser.email,
         contactPhone: input.contactPhone?.trim() || null,
         contactWhatsapp: input.contactWhatsapp?.trim() || null,
         exactAddress: input.exactAddress?.trim() || null,
         logoUrl: input.logoUrl?.trim() || null,
+        coverImageUrl: input.coverImageUrl?.trim() || null,
+        checkInTime: input.checkInTime?.trim() || null,
+        checkOutTime: input.checkOutTime?.trim() || null,
+        policies: input.policies?.trim() || null,
+        socialLinks: input.socialLinks
+          ? (input.socialLinks as unknown as Prisma.InputJsonValue)
+          : undefined,
+        approvalStatus: initialApprovalStatus,
+        ...(canManageAll ? { approvedById: actor.id, approvedAt: new Date() } : {}),
+        useGlobalCommission: true,
+        showBrandPublicly: false,
+        showContactPublicly: false,
+        showAddressPublicly: false,
+        capabilities: DEFAULT_CABIN_HOST_CAPABILITIES as unknown as Prisma.InputJsonValue,
         isActive: input.isActive,
       },
-      include: {
-        user: {
-          select: {
-            email: true,
-            profile: { select: { firstName: true, lastName: true } },
-          },
-        },
-        _count: { select: { cabins: { where: { deletedAt: null } } } },
-      },
+      include: CABIN_HOST_ADMIN_INCLUDE,
     });
 
     await this.auditService.record({
@@ -190,36 +252,18 @@ export class CabinsService {
       entityName: 'CabinHost',
       entityId: created.id,
       outcome: 'success',
-      after: { name: created.name, linkedUserId: created.userId, city: created.city },
+      after: {
+        name: created.name,
+        linkedUserId: created.userId,
+        city: created.city,
+        approvalStatus: created.approvalStatus,
+      },
       ipAddress: meta.ipAddress,
       userAgent: meta.userAgent,
       requestId: meta.requestId,
     });
 
-    return {
-      id: created.id,
-      slug: created.slug,
-      name: created.name,
-      shortDesc: created.shortDesc,
-      description: created.description,
-      city: created.city,
-      department: created.department,
-      logoUrl: created.logoUrl,
-      userId: created.userId,
-      userEmail: created.user.email,
-      userName: created.user.profile
-        ? `${created.user.profile.firstName} ${created.user.profile.lastName}`.trim()
-        : created.user.email,
-      taxId: created.taxId,
-      contactEmail: created.contactEmail,
-      contactPhone: created.contactPhone,
-      contactWhatsapp: created.contactWhatsapp,
-      exactAddress: created.exactAddress,
-      isActive: created.isActive,
-      cabinsCount: created._count.cabins,
-      createdAt: created.createdAt.toISOString(),
-      updatedAt: created.updatedAt.toISOString(),
-    };
+    return this.mapCabinHostAdmin(created, tariffs);
   }
 
   async updateHost(
@@ -228,6 +272,7 @@ export class CabinsService {
     actor: AuthenticatedUser,
     meta: RequestMeta,
   ): Promise<CabinHostAdminItem> {
+    const canManageAll = actor.permissionSet.has(PERMISSIONS.CABINS_HOSTS_MANAGE);
     const existing = await this.prisma.cabinHost.findFirst({
       where: { id, deletedAt: null },
     });
@@ -238,14 +283,34 @@ export class CabinsService {
       });
     }
 
+    if (!canManageAll) {
+      if (existing.userId !== actor.id) {
+        throw new ForbiddenException({
+          code: 'CABIN_HOST_OWNERSHIP_REQUIRED',
+          message: 'Solo puedes modificar entidades anfitrionas de tu propiedad.',
+        });
+      }
+      const caps = normalizeCabinHostCapabilities(existing.capabilities);
+      if (!caps.canManageBranding) {
+        throw new ForbiddenException({
+          code: 'CAPABILITY_DISABLED',
+          message:
+            'El administrador de Suma Kaugsai deshabilitó la edición de perfil/marca para esta entidad.',
+        });
+      }
+    }
+
     const updated = await this.prisma.cabinHost.update({
       where: { id },
       data: {
-        ...(input.userId !== undefined ? { userId: input.userId } : {}),
+        ...(canManageAll && input.userId !== undefined ? { userId: input.userId } : {}),
         ...(input.name !== undefined ? { name: input.name.trim() } : {}),
         ...(input.shortDesc !== undefined ? { shortDesc: input.shortDesc.trim() || null } : {}),
         ...(input.description !== undefined
           ? { description: input.description.trim() || null }
+          : {}),
+        ...(input.culturalFocus !== undefined
+          ? { culturalFocus: input.culturalFocus.trim() || null }
           : {}),
         ...(input.city !== undefined ? { city: input.city.trim() } : {}),
         ...(input.department !== undefined ? { department: input.department.trim() || null } : {}),
@@ -263,17 +328,26 @@ export class CabinsService {
           ? { exactAddress: input.exactAddress.trim() || null }
           : {}),
         ...(input.logoUrl !== undefined ? { logoUrl: input.logoUrl.trim() || null } : {}),
-        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+        ...(input.coverImageUrl !== undefined
+          ? { coverImageUrl: input.coverImageUrl.trim() || null }
+          : {}),
+        ...(input.checkInTime !== undefined
+          ? { checkInTime: input.checkInTime.trim() || null }
+          : {}),
+        ...(input.checkOutTime !== undefined
+          ? { checkOutTime: input.checkOutTime.trim() || null }
+          : {}),
+        ...(input.policies !== undefined ? { policies: input.policies.trim() || null } : {}),
+        ...(input.socialLinks !== undefined
+          ? {
+              socialLinks: input.socialLinks
+                ? (input.socialLinks as unknown as Prisma.InputJsonValue)
+                : ({} as Prisma.InputJsonValue),
+            }
+          : {}),
+        ...(canManageAll && input.isActive !== undefined ? { isActive: input.isActive } : {}),
       },
-      include: {
-        user: {
-          select: {
-            email: true,
-            profile: { select: { firstName: true, lastName: true } },
-          },
-        },
-        _count: { select: { cabins: { where: { deletedAt: null } } } },
-      },
+      include: CABIN_HOST_ADMIN_INCLUDE,
     });
 
     await this.auditService.record({
@@ -289,29 +363,253 @@ export class CabinsService {
       requestId: meta.requestId,
     });
 
+    const tariffs = await this.tariffsService.getGlobalTariffConfig();
+    return this.mapCabinHostAdmin(updated, tariffs);
+  }
+
+  async requestHostAddons(
+    id: string,
+    input: RequestEntityAddonsInput,
+    actor: AuthenticatedUser,
+    meta: RequestMeta,
+  ): Promise<CabinHostAdminItem> {
+    const canManageAll = actor.permissionSet.has(PERMISSIONS.CABINS_HOSTS_MANAGE);
+    const existing = await this.prisma.cabinHost.findFirst({
+      where: { id, deletedAt: null },
+      select: { id: true, userId: true },
+    });
+    if (!existing) {
+      throw new NotFoundException({
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Entidad administradora de cabañas no encontrada.',
+      });
+    }
+    if (!canManageAll && existing.userId !== actor.id) {
+      throw new ForbiddenException({
+        code: 'CABIN_HOST_OWNERSHIP_REQUIRED',
+        message: 'Solo puedes solicitar servicios adicionales para tus propias entidades.',
+      });
+    }
+
+    const validAddons = await this.prisma.marketplaceAddon.findMany({
+      where: {
+        id: { in: input.addonIds },
+        isActive: true,
+        deletedAt: null,
+        scope: { in: [AddonScope.cabana, AddonScope.ambos] },
+      },
+      select: { id: true },
+    });
+
+    if (validAddons.length === 0) {
+      throw new BadRequestException({
+        code: 'INVALID_ADDON_SELECTION',
+        message: 'No se encontraron servicios adicionales vigentes para cabañas.',
+      });
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      for (const addon of validAddons) {
+        const sub = await tx.entityAddonSubscription.findFirst({
+          where: {
+            addonId: addon.id,
+            entityType: PartnerEntityType.cabana_host,
+            cabinHostId: existing.id,
+          },
+        });
+        if (!sub) {
+          await tx.entityAddonSubscription.create({
+            data: {
+              addonId: addon.id,
+              entityType: PartnerEntityType.cabana_host,
+              cabinHostId: existing.id,
+              status: AddonSubscriptionStatus.solicitado,
+              useGlobalPrice: true,
+              notes: input.notes?.trim() || null,
+            },
+          });
+        } else if (
+          sub.status === AddonSubscriptionStatus.cancelado ||
+          sub.status === AddonSubscriptionStatus.rechazado
+        ) {
+          await tx.entityAddonSubscription.update({
+            where: { id: sub.id },
+            data: {
+              status: AddonSubscriptionStatus.solicitado,
+              notes: input.notes?.trim() || sub.notes,
+            },
+          });
+        }
+      }
+    });
+
+    await this.auditService.record({
+      userId: actor.id,
+      module: 'cabins',
+      action: 'CABIN_HOST_ADDONS_REQUESTED',
+      entityName: 'CabinHost',
+      entityId: existing.id,
+      outcome: 'success',
+      after: { addonIds: validAddons.map((a) => a.id) },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+
+    const [tariffs, refreshed] = await Promise.all([
+      this.tariffsService.getGlobalTariffConfig(),
+      this.prisma.cabinHost.findUniqueOrThrow({
+        where: { id: existing.id },
+        include: CABIN_HOST_ADMIN_INCLUDE,
+      }),
+    ]);
+
+    return this.mapCabinHostAdmin(refreshed, tariffs);
+  }
+
+  async updateHostGovernance(
+    id: string,
+    input: UpdateCabinHostGovernanceInput,
+    actor: AuthenticatedUser,
+    meta: RequestMeta,
+  ): Promise<CabinHostAdminItem> {
+    const existing = await this.prisma.cabinHost.findFirst({
+      where: { id, deletedAt: null },
+    });
+    if (!existing) {
+      throw new NotFoundException({
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Entidad administradora de cabañas no encontrada.',
+      });
+    }
+
+    if (
+      !input.useGlobalCommission &&
+      (input.commissionPercent === null || input.commissionPercent === undefined)
+    ) {
+      throw new BadRequestException({
+        code: 'CUSTOM_COMMISSION_REQUIRED',
+        message: 'Debes indicar el porcentaje de comisión personalizado o usar la tarifa global.',
+      });
+    }
+
+    const now = new Date();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.cabinHost.update({
+        where: { id },
+        data: {
+          approvalStatus: input.approvalStatus as ApprovalStatus,
+          approvalNotes: input.approvalNotes?.trim() || null,
+          ...(input.approvalStatus === 'aprobada'
+            ? { approvedById: actor.id, approvedAt: existing.approvedAt ?? now }
+            : {}),
+          ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+          useGlobalCommission: input.useGlobalCommission,
+          commissionPercent: input.useGlobalCommission ? null : (input.commissionPercent ?? 0),
+          fixedFeeAmount: input.useGlobalCommission ? null : (input.fixedFeeAmount ?? 0),
+          tariffNotes: input.tariffNotes?.trim() || null,
+          showBrandPublicly: input.showBrandPublicly,
+          showContactPublicly: input.showContactPublicly,
+          showAddressPublicly: input.showAddressPublicly,
+          showSocialLinksPublicly: Boolean(input.showSocialLinksPublicly),
+          capabilities: input.capabilities as unknown as Prisma.InputJsonValue,
+        },
+      });
+
+      await this.tariffsService.syncEntityAddonsInTx(tx, {
+        entityType: PartnerEntityType.cabana_host,
+        cabinHostId: id,
+        actorId: actor.id,
+        addons: input.addons,
+      });
+
+      return tx.cabinHost.findUniqueOrThrow({
+        where: { id },
+        include: CABIN_HOST_ADMIN_INCLUDE,
+      });
+    });
+
+    await this.auditService.record({
+      userId: actor.id,
+      module: 'cabins',
+      action: 'CABIN_HOST_GOVERNANCE_UPDATED',
+      entityName: 'CabinHost',
+      entityId: updated.id,
+      outcome: 'success',
+      after: {
+        approvalStatus: updated.approvalStatus,
+        useGlobalCommission: updated.useGlobalCommission,
+        commissionPercent:
+          updated.commissionPercent !== null ? Number(updated.commissionPercent) : null,
+        showBrandPublicly: updated.showBrandPublicly,
+        showContactPublicly: updated.showContactPublicly,
+        showAddressPublicly: updated.showAddressPublicly,
+      },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+
+    const tariffs = await this.tariffsService.getGlobalTariffConfig();
+    return this.mapCabinHostAdmin(updated, tariffs);
+  }
+
+  private mapCabinHostAdmin(
+    h: CabinHostWithRelations,
+    tariffs: GlobalTariffConfig,
+  ): CabinHostAdminItem {
+    const customPercent = h.commissionPercent !== null ? Number(h.commissionPercent) : null;
+    const customFixed = h.fixedFeeAmount !== null ? Number(h.fixedFeeAmount) : null;
+
     return {
-      id: updated.id,
-      slug: updated.slug,
-      name: updated.name,
-      shortDesc: updated.shortDesc,
-      description: updated.description,
-      city: updated.city,
-      department: updated.department,
-      logoUrl: updated.logoUrl,
-      userId: updated.userId,
-      userEmail: updated.user.email,
-      userName: updated.user.profile
-        ? `${updated.user.profile.firstName} ${updated.user.profile.lastName}`.trim()
-        : updated.user.email,
-      taxId: updated.taxId,
-      contactEmail: updated.contactEmail,
-      contactPhone: updated.contactPhone,
-      contactWhatsapp: updated.contactWhatsapp,
-      exactAddress: updated.exactAddress,
-      isActive: updated.isActive,
-      cabinsCount: updated._count.cabins,
-      createdAt: updated.createdAt.toISOString(),
-      updatedAt: updated.updatedAt.toISOString(),
+      id: h.id,
+      slug: h.slug,
+      name: h.name,
+      shortDesc: h.shortDesc,
+      description: h.description,
+      culturalFocus: h.culturalFocus,
+      city: h.city,
+      department: h.department,
+      logoUrl: h.logoUrl,
+      coverImageUrl: h.coverImageUrl,
+      socialLinks: normalizeSocialLinksMap(h.socialLinks),
+      checkInTime: h.checkInTime,
+      checkOutTime: h.checkOutTime,
+      policies: h.policies,
+      userId: h.userId,
+      userEmail: h.user.email,
+      userName: h.user.profile
+        ? `${h.user.profile.firstName} ${h.user.profile.lastName}`.trim()
+        : h.user.email,
+      billingProfileId: h.billingProfileId,
+      taxId: h.taxId,
+      contactEmail: h.contactEmail,
+      contactPhone: h.contactPhone,
+      contactWhatsapp: h.contactWhatsapp,
+      exactAddress: h.exactAddress,
+      approvalStatus: h.approvalStatus as SharedApprovalStatus,
+      approvalNotes: h.approvalNotes,
+      approvedAt: h.approvedAt ? h.approvedAt.toISOString() : null,
+      useGlobalCommission: h.useGlobalCommission,
+      commissionPercent: customPercent,
+      fixedFeeAmount: customFixed,
+      effectiveCommissionPercent: h.useGlobalCommission
+        ? tariffs.cabinDefaultCommissionPercent
+        : (customPercent ?? tariffs.cabinDefaultCommissionPercent),
+      effectiveFixedFee: h.useGlobalCommission
+        ? tariffs.cabinDefaultFixedFee
+        : (customFixed ?? tariffs.cabinDefaultFixedFee),
+      tariffNotes: h.tariffNotes,
+      showBrandPublicly: h.showBrandPublicly,
+      showContactPublicly: h.showContactPublicly,
+      showAddressPublicly: h.showAddressPublicly,
+      showSocialLinksPublicly: h.showSocialLinksPublicly,
+      capabilities: normalizeCabinHostCapabilities(h.capabilities),
+      addons: h.addonSubscriptions.map((sub) => this.tariffsService.mapAddonSubscription(sub)),
+      isActive: h.isActive,
+      cabinsCount: h._count.cabins,
+      createdAt: h.createdAt.toISOString(),
+      updatedAt: h.updatedAt.toISOString(),
     };
   }
 
@@ -326,7 +624,7 @@ export class CabinsService {
       availabilityStatus: query.onlyAvailable
         ? CabinAvailabilityStatus.disponible
         : { not: CabinAvailabilityStatus.inactiva },
-      host: { isActive: true, deletedAt: null },
+      host: { isActive: true, approvalStatus: ApprovalStatus.aprobada, deletedAt: null },
     };
 
     if (query.city?.trim()) {
@@ -335,6 +633,7 @@ export class CabinsService {
     if (query.host?.trim()) {
       where.host = {
         isActive: true,
+        approvalStatus: ApprovalStatus.aprobada,
         deletedAt: null,
         name: { contains: query.host.trim() },
       };
@@ -380,12 +679,15 @@ export class CabinsService {
         deletedAt: null,
         isPublic: true,
         availabilityStatus: { not: CabinAvailabilityStatus.inactiva },
-        host: { isActive: true, deletedAt: null },
+        host: { isActive: true, approvalStatus: ApprovalStatus.aprobada, deletedAt: null },
       },
       include: {
         ...CABIN_INCLUDE,
         reviews: {
-          where: { isPublic: true },
+          where: {
+            moderationStatus: ReviewModerationStatus.aprobada,
+            isPublic: true,
+          },
           include: {
             user: {
               select: {
@@ -536,6 +838,19 @@ export class CabinsService {
         coverImageUrl: input.coverImageUrl?.trim() || null,
         galleryUrls: input.galleryUrls ?? [],
         isPublic: input.isPublic,
+        ...(actor.permissionSet.has(PERMISSIONS.CABINS_MANAGE_ALL)
+          ? {
+              ...(input.reviewModerationMode !== undefined
+                ? { reviewModerationMode: input.reviewModerationMode as ReviewModerationMode }
+                : {}),
+              ...(input.exposeHostPhone !== undefined
+                ? { exposeHostPhone: input.exposeHostPhone }
+                : {}),
+              ...(input.exposeHostAddress !== undefined
+                ? { exposeHostAddress: input.exposeHostAddress }
+                : {}),
+            }
+          : {}),
         services: {
           create: (input.services ?? []).map((srv, idx) => ({
             catalogId: srv.catalogId ?? null,
@@ -636,6 +951,19 @@ export class CabinsService {
             ? { coverImageUrl: input.coverImageUrl.trim() || null }
             : {}),
           ...(input.galleryUrls !== undefined ? { galleryUrls: input.galleryUrls } : {}),
+          ...(actor.permissionSet.has(PERMISSIONS.CABINS_MANAGE_ALL)
+            ? {
+                ...(input.reviewModerationMode !== undefined
+                  ? { reviewModerationMode: input.reviewModerationMode as ReviewModerationMode }
+                  : {}),
+                ...(input.exposeHostPhone !== undefined
+                  ? { exposeHostPhone: input.exposeHostPhone }
+                  : {}),
+                ...(input.exposeHostAddress !== undefined
+                  ? { exposeHostAddress: input.exposeHostAddress }
+                  : {}),
+              }
+            : {}),
           ...(input.isPublic !== undefined ? { isPublic: input.isPublic } : {}),
         },
         include: CABIN_INCLUDE,
@@ -1002,10 +1330,20 @@ export class CabinsService {
     actor: AuthenticatedUser,
     meta: RequestMeta,
   ): Promise<CabinReviewItem> {
-    const created = await this.prisma.$transaction(async (tx) => {
+    const globalSetting = await this.prisma.setting.findUnique({
+      where: { key: 'reviews.cabins_moderation_mode' },
+      select: { value: true },
+    });
+    const globalCabinModeration =
+      globalSetting?.value === 'automatica' ? 'automatica' : 'revision_manual';
+
+    const { review: created, publishedImmediately } = await this.prisma.$transaction(async (tx) => {
       const booking = await tx.cabinBooking.findFirst({
         where: { id: input.bookingId, cabinId },
-        include: { review: { select: { id: true } } },
+        include: {
+          review: { select: { id: true } },
+          cabin: { select: { reviewModerationMode: true } },
+        },
       });
 
       if (!booking) {
@@ -1039,6 +1377,15 @@ export class CabinsService {
         });
       }
 
+      const entityMode = booking.cabin.reviewModerationMode;
+      const effectiveMode =
+        entityMode === ReviewModerationMode.automatica
+          ? 'automatica'
+          : entityMode === ReviewModerationMode.revision_manual
+            ? 'revision_manual'
+            : globalCabinModeration;
+      const publishNow = effectiveMode === 'automatica';
+
       const review = await tx.cabinReview.create({
         data: {
           cabinId,
@@ -1046,7 +1393,10 @@ export class CabinsService {
           userId: actor.id,
           rating: input.rating,
           comment: input.comment.trim(),
-          isPublic: true,
+          moderationStatus: publishNow
+            ? ReviewModerationStatus.aprobada
+            : ReviewModerationStatus.pendiente_revision,
+          isPublic: publishNow,
         },
         include: {
           user: {
@@ -1058,7 +1408,11 @@ export class CabinsService {
       });
 
       const agg = await tx.cabinReview.aggregate({
-        where: { cabinId, isPublic: true },
+        where: {
+          cabinId,
+          moderationStatus: ReviewModerationStatus.aprobada,
+          isPublic: true,
+        },
         _avg: { rating: true },
         _count: { _all: true },
       });
@@ -1071,7 +1425,7 @@ export class CabinsService {
         },
       });
 
-      return review;
+      return { review, publishedImmediately: publishNow };
     });
 
     await this.auditService.record({
@@ -1081,7 +1435,11 @@ export class CabinsService {
       entityName: 'CabinReview',
       entityId: created.id,
       outcome: 'success',
-      after: { cabinId, rating: created.rating },
+      after: {
+        cabinId,
+        rating: created.rating,
+        moderationStatus: created.moderationStatus,
+      },
       ipAddress: meta.ipAddress,
       userAgent: meta.userAgent,
       requestId: meta.requestId,
@@ -1097,6 +1455,11 @@ export class CabinsService {
         : 'Huésped verificado',
       rating: created.rating,
       comment: created.comment,
+      moderationStatus: created.moderationStatus as SharedReviewModerationStatus,
+      publishedImmediately,
+      message: publishedImmediately
+        ? '¡Gracias por tu calificación! Tu reseña ya se encuentra publicada.'
+        : '¡Gracias por tu calificación! Tu mensaje fue enviado a revisión del administrador de Suma Kaugsai antes de publicarse.',
       createdAt: created.createdAt.toISOString(),
     };
   }
@@ -1136,6 +1499,17 @@ export class CabinsService {
   }
 
   private mapPublicCabin(c: CabinWithRelations): CabinPublicItem {
+    const canExposePhone = Boolean(c.host.showContactPublicly || c.exposeHostPhone);
+    const canExposeAddress = Boolean(c.host.showAddressPublicly || c.exposeHostAddress);
+    const publicHostContact =
+      canExposePhone || canExposeAddress
+        ? {
+            phone: canExposePhone ? c.host.contactPhone : null,
+            whatsapp: canExposePhone ? c.host.contactWhatsapp : null,
+            address: canExposeAddress ? c.exactAddress : null,
+          }
+        : null;
+
     return {
       id: c.id,
       hostId: c.hostId,
@@ -1168,6 +1542,10 @@ export class CabinsService {
       ratingAvg: Number(c.ratingAvg),
       ratingCount: c.ratingCount,
       isPublic: c.isPublic,
+      publicHostContact,
+      publicSocialLinks: c.host.showSocialLinksPublicly
+        ? normalizeSocialLinksMap(c.host.socialLinks)
+        : null,
       services: c.services.map((s) => ({
         id: s.id,
         catalogId: s.catalogId,
@@ -1189,6 +1567,9 @@ export class CabinsService {
       ...this.mapPublicCabin(c),
       exactAddress: c.exactAddress,
       arrivalInstructions: c.arrivalInstructions,
+      reviewModerationMode: c.reviewModerationMode as SharedReviewModerationMode,
+      exposeHostPhone: c.exposeHostPhone,
+      exposeHostAddress: c.exposeHostAddress,
       bookingsCount: c._count.bookings,
     };
   }

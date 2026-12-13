@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { NotificationChannel, NotificationStatus } from '@prisma/client';
-import type { NotificationItem } from '@suma-kaugsai/shared-types';
+import type { NotificationItem, PermissionCode } from '@suma-kaugsai/shared-types';
 import { PrismaService } from '../../common/prisma/prisma.service';
 
 /**
@@ -49,6 +49,92 @@ export interface SendTemplateNotificationInput {
   alsoInternal?: boolean;
   fallbackSubject?: string;
   fallbackBody?: string;
+}
+
+export interface SendInternalNotificationInput {
+  userId: string;
+  eventType: string;
+  subject: string;
+  bodyRendered: string;
+}
+
+/**
+ * Resuelve la ruta de destino en el frontend al hacer clic sobre una notificación.
+ */
+export function resolveNotificationActionUrl(
+  eventType: string,
+  subject?: string | null,
+  bodyRendered?: string | null,
+): string {
+  const evt = (eventType || '').toUpperCase();
+  const text = `${subject ?? ''} ${bodyRendered ?? ''}`.toUpperCase();
+
+  // Reseñas y moderación
+  if (evt.includes('ADMIN_REVIEW') || evt.includes('REVIEW_PENDING') || evt.includes('REVIEW_MODERAT')) {
+    return '/admin/resenas';
+  }
+  if (evt.includes('PRODUCT_REVIEW')) {
+    return '/mi-cuenta?seccion=pedidos';
+  }
+  if (evt.includes('CABIN_REVIEW')) {
+    return '/mi-cuenta?seccion=cabanas';
+  }
+
+  // Tiendas y aprobaciones
+  if (evt.includes('ADMIN_STORE') || evt.includes('STORE_APPROV') || evt.includes('STORE_CREATED')) {
+    return '/admin/tiendas';
+  }
+
+  // Entidades anfitrionas y cabañas
+  if (evt.includes('CABIN_HOST')) {
+    return '/admin/cabanas/entidades';
+  }
+  if (evt.includes('ADMIN_CABIN')) {
+    return '/admin/cabanas';
+  }
+  if (evt.includes('CABIN') || text.includes('CAB-')) {
+    return '/mi-cuenta?seccion=cabanas';
+  }
+
+  // Pedidos de tienda
+  if (evt.includes('ADMIN_ORDER') || evt.includes('STORE_ORDER')) {
+    return '/admin/pedidos';
+  }
+  if (evt.includes('ORDER') || text.includes('ORD-') || text.includes('PEDIDO')) {
+    return '/mi-cuenta?seccion=pedidos';
+  }
+
+  // Facturación y finanzas
+  if (evt.includes('BILLING')) {
+    return '/admin/facturacion';
+  }
+  if (evt.includes('FINANCE') || evt.includes('MONTHLY_CHARGE') || evt.includes('SETTLEMENT')) {
+    return '/admin/finanzas';
+  }
+  if (evt.includes('ADMIN_PAYMENT')) {
+    return '/admin/pagos';
+  }
+
+  // Reservas de ceremonias
+  if (evt.includes('ADMIN_RESERVATION')) {
+    return '/admin/reservas';
+  }
+  if (
+    evt.includes('RESERVATION') ||
+    evt.includes('WAITLIST') ||
+    evt.includes('CEREMONY') ||
+    text.includes('RES-') ||
+    text.includes('RESERVA')
+  ) {
+    return '/mi-cuenta?seccion=reservas';
+  }
+
+  // Pagos de usuario
+  if (evt.includes('PAYMENT') || text.includes('PAGO')) {
+    return '/mi-cuenta?seccion=reservas';
+  }
+
+  return '/mi-cuenta?seccion=notificaciones';
 }
 
 @Injectable()
@@ -127,30 +213,114 @@ export class NotificationsService {
     );
   }
 
+  async notifyInternal(input: SendInternalNotificationInput): Promise<void> {
+    try {
+      await this.prisma.notification.create({
+        data: {
+          userId: input.userId,
+          channel: NotificationChannel.interna,
+          eventType: input.eventType,
+          status: NotificationStatus.enviada,
+          subject: input.subject.slice(0, 250),
+          bodyRendered: input.bodyRendered,
+          sentAt: new Date(),
+        },
+      });
+    } catch (err) {
+      this.logger.warn(
+        `No se pudo crear notificación interna ${input.eventType} para ${input.userId}: ${(err as Error).message}`,
+      );
+    }
+  }
+
+  async notifyUsersWithPermissions(
+    permissionCodes: PermissionCode[],
+    payload: Omit<SendInternalNotificationInput, 'userId'>,
+  ): Promise<void> {
+    if (permissionCodes.length === 0) return;
+    try {
+      const users = await this.prisma.user.findMany({
+        where: {
+          isActive: true,
+          deletedAt: null,
+          userRoles: {
+            some: {
+              role: {
+                rolePermissions: {
+                  some: {
+                    permission: {
+                      code: { in: permissionCodes },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        select: { id: true },
+        take: 50,
+      });
+
+      if (users.length === 0) return;
+      const now = new Date();
+      await this.prisma.notification.createMany({
+        data: users.map((u) => ({
+          userId: u.id,
+          channel: NotificationChannel.interna,
+          eventType: payload.eventType,
+          status: NotificationStatus.enviada,
+          subject: payload.subject.slice(0, 250),
+          bodyRendered: payload.bodyRendered,
+          sentAt: now,
+        })),
+      });
+    } catch (err) {
+      this.logger.warn(
+        `No se pudo notificar a administradores (${payload.eventType}): ${(err as Error).message}`,
+      );
+    }
+  }
+
   async listOwn(userId: string): Promise<NotificationItem[]> {
     const rows = await this.prisma.notification.findMany({
       where: { userId },
       orderBy: { createdAt: 'desc' },
-      take: 40,
+      take: 80,
     });
 
-    return rows.map((n) => ({
-      id: n.id,
-      channel: n.channel,
-      eventType: n.eventType,
-      status: n.status,
-      subject: n.subject,
-      bodyRendered: n.bodyRendered,
-      sentAt: n.sentAt ? n.sentAt.toISOString() : null,
-      readAt: n.readAt ? n.readAt.toISOString() : null,
-      createdAt: n.createdAt.toISOString(),
-    }));
+    // Deduplicar pares (interna + email) generados en la misma transacción para el mismo evento
+    const deduped = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) {
+      const minuteKey = row.createdAt.toISOString().slice(0, 16);
+      const groupKey = `${row.eventType}|${row.subject ?? ''}|${minuteKey}`;
+      const existing = deduped.get(groupKey);
+      if (!existing) {
+        deduped.set(groupKey, row);
+      } else if (existing.channel !== NotificationChannel.interna && row.channel === NotificationChannel.interna) {
+        deduped.set(groupKey, row);
+      }
+    }
+
+    return Array.from(deduped.values())
+      .slice(0, 40)
+      .map((n) => ({
+        id: n.id,
+        channel: n.channel,
+        eventType: n.eventType,
+        status: n.status,
+        subject: n.subject,
+        bodyRendered: n.bodyRendered,
+        actionUrl: resolveNotificationActionUrl(n.eventType, n.subject, n.bodyRendered),
+        sentAt: n.sentAt ? n.sentAt.toISOString() : null,
+        readAt: n.readAt ? n.readAt.toISOString() : null,
+        createdAt: n.createdAt.toISOString(),
+      }));
   }
 
   async markAsRead(userId: string, id: string): Promise<{ message: string }> {
     const existing = await this.prisma.notification.findFirst({
       where: { id, userId },
-      select: { id: true },
+      select: { id: true, eventType: true, subject: true, createdAt: true },
     });
     if (!existing) {
       throw new NotFoundException({
@@ -159,15 +329,44 @@ export class NotificationsService {
       });
     }
 
-    await this.prisma.notification.update({
-      where: { id },
+    const now = new Date();
+    // También marca como leído el par hermano (email/interna) del mismo evento en ventana de 10 segundos
+    const from = new Date(existing.createdAt.getTime() - 10_000);
+    const to = new Date(existing.createdAt.getTime() + 10_000);
+
+    await this.prisma.notification.updateMany({
+      where: {
+        userId,
+        eventType: existing.eventType,
+        subject: existing.subject,
+        createdAt: { gte: from, lte: to },
+        status: { not: NotificationStatus.leida },
+      },
+      data: {
+        status: NotificationStatus.leida,
+        readAt: now,
+      },
+    });
+
+    return { message: 'Notificación marcada como leída.' };
+  }
+
+  async markAllAsRead(userId: string): Promise<{ updatedCount: number; message: string }> {
+    const result = await this.prisma.notification.updateMany({
+      where: {
+        userId,
+        status: { not: NotificationStatus.leida },
+      },
       data: {
         status: NotificationStatus.leida,
         readAt: new Date(),
       },
     });
 
-    return { message: 'Notificación marcada como leída.' };
+    return {
+      updatedCount: result.count,
+      message: 'Todas las notificaciones fueron marcadas como leídas.',
+    };
   }
 
   private render(template: string, variables: Record<string, string>): string {

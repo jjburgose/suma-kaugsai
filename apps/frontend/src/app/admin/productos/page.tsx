@@ -3,7 +3,7 @@
 import { PERMISSIONS, type ProductItem, type ProductStatus } from '@suma-kaugsai/shared-types';
 import { createProductSchema } from '@suma-kaugsai/shared-validation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Edit3, FolderPlus, Loader2, Plus, Search, Trash2 } from 'lucide-react';
+import { Edit3, Eye, FolderPlus, Loader2, Plus, Search, Store, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -16,24 +16,36 @@ import {
   ProductImagesField,
   type ProductImageDraft,
 } from '@/components/ui/product-images-field';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { TableExportButton, TablePagination } from '@/components/ui/table-pagination';
+import { useAdminWorkspaceStore } from '@/features/admin/store/workspace-store';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
 import { useAuthStore } from '@/features/auth/store/auth-store';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
 import { storeApi } from '@/features/store/services/store-api';
 import { PRODUCT_STATUS_LABELS } from '@/features/store/utils/store-labels';
+import { storesApi } from '@/features/stores/services/stores-api';
 import { resolveMediaUrl } from '@/lib/media';
 import { ApiClientError } from '@/services/api-client';
 
 function AdminProductsContent() {
   const queryClient = useQueryClient();
   const hasPermission = useAuthStore((s) => s.hasPermission);
-  const canCreate = hasPermission(PERMISSIONS.PRODUCTS_CREATE);
-  const canUpdate = hasPermission(PERMISSIONS.PRODUCTS_UPDATE);
-  const canDelete = hasPermission(PERMISSIONS.PRODUCTS_DELETE);
+  const activeStoreId = useAdminWorkspaceStore((s) => s.activeStoreId);
+  const isGlobalAdmin =
+    hasPermission(PERMISSIONS.PRODUCTS_UPDATE) || hasPermission(PERMISSIONS.STORES_MANAGE_ALL);
+  const canCreate =
+    hasPermission(PERMISSIONS.PRODUCTS_CREATE) || hasPermission(PERMISSIONS.PRODUCTS_CREATE_OWN);
+  const canUpdate =
+    hasPermission(PERMISSIONS.PRODUCTS_UPDATE) || hasPermission(PERMISSIONS.PRODUCTS_UPDATE_OWN);
+  const canDelete =
+    hasPermission(PERMISSIONS.PRODUCTS_DELETE) || hasPermission(PERMISSIONS.PRODUCTS_DELETE_OWN);
   const canManageCategories = hasPermission(PERMISSIONS.CATEGORIES_MANAGE);
 
   const [search, setSearch] = useState('');
   const [categoryIdFilter, setCategoryIdFilter] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null,
   );
@@ -43,6 +55,7 @@ function AdminProductsContent() {
   const [editing, setEditing] = useState<ProductItem | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [form, setForm] = useState({
+    storeId: '',
     categoryId: '',
     name: '',
     sku: '',
@@ -54,6 +67,9 @@ function AdminProductsContent() {
     status: 'activo' as ProductStatus,
     isVisible: true,
     isFeatured: false,
+    exposeStoreName: false,
+    exposeStorePhone: false,
+    exposeStoreAddress: false,
     initialStock: 10,
     stockMinimo: 3,
     images: [] as ProductImageDraft[],
@@ -63,26 +79,42 @@ function AdminProductsContent() {
   const [catOpen, setCatOpen] = useState(false);
   const [catName, setCatName] = useState('');
 
+  const storesQuery = useQuery({
+    queryKey: ['admin', 'stores'],
+    queryFn: () => storesApi.listAdminStores(),
+  });
+
   const categoriesQuery = useQuery({
     queryKey: ['admin', 'categories'],
     queryFn: () => storeApi.listAdminCategories(),
   });
 
+  const scopedStoreId = activeStoreId !== 'all' ? activeStoreId : undefined;
+
   const productsQuery = useQuery({
-    queryKey: ['admin', 'products', { search, categoryIdFilter }],
+    queryKey: ['admin', 'products', { search, categoryIdFilter, scopedStoreId, page, pageSize }],
     queryFn: () =>
       storeApi.listAdminProducts({
-        page: 1,
-        limit: 30,
+        page,
+        limit: pageSize,
         search,
         categoryId: categoryIdFilter || undefined,
+        storeId: scopedStoreId,
       }),
   });
 
   const saveProductMutation = useMutation({
     mutationFn: () => {
+      const adminOverrides = isGlobalAdmin
+        ? {
+            exposeStoreName: form.exposeStoreName,
+            exposeStorePhone: form.exposeStorePhone,
+            exposeStoreAddress: form.exposeStoreAddress,
+          }
+        : {};
       if (editing) {
         return storeApi.updateProduct(editing.id, {
+          ...(form.storeId ? { storeId: form.storeId } : {}),
           categoryId: form.categoryId,
           name: form.name,
           shortDesc: form.shortDesc,
@@ -93,15 +125,18 @@ function AdminProductsContent() {
           status: form.status,
           isVisible: form.isVisible,
           isFeatured: form.isFeatured,
+          ...adminOverrides,
           images: form.images,
         });
       }
       const parsed = createProductSchema.safeParse({
         ...form,
+        storeId: form.storeId || undefined,
         price: Number(form.price),
         promoPrice: form.promoPrice ? Number(form.promoPrice) : null,
         initialStock: Number(form.initialStock),
         stockMinimo: Number(form.stockMinimo),
+        ...adminOverrides,
         images: form.images,
         variants: [],
       });
@@ -156,13 +191,17 @@ function AdminProductsContent() {
     },
   });
 
+  const stores = storesQuery.data ?? [];
   const categories = categoriesQuery.data ?? [];
   const products = productsQuery.data?.items ?? [];
 
   function openCreate() {
+    const defaultStoreId =
+      scopedStoreId ?? stores.find((s) => s.approvalStatus === 'aprobada')?.id ?? stores[0]?.id ?? '';
     setEditing(null);
     setFormError(null);
     setForm({
+      storeId: defaultStoreId,
       categoryId: categories[0]?.id ?? '',
       name: '',
       sku: '',
@@ -174,6 +213,9 @@ function AdminProductsContent() {
       status: 'activo',
       isVisible: true,
       isFeatured: false,
+      exposeStoreName: false,
+      exposeStorePhone: false,
+      exposeStoreAddress: false,
       initialStock: 10,
       stockMinimo: 3,
       images: [],
@@ -185,6 +227,7 @@ function AdminProductsContent() {
     setEditing(p);
     setFormError(null);
     setForm({
+      storeId: p.storeId ?? '',
       categoryId: p.categoryId,
       name: p.name,
       sku: p.sku,
@@ -196,6 +239,9 @@ function AdminProductsContent() {
       status: p.status,
       isVisible: p.isVisible,
       isFeatured: p.isFeatured,
+      exposeStoreName: Boolean(p.exposeStoreName),
+      exposeStorePhone: Boolean(p.exposeStorePhone),
+      exposeStoreAddress: Boolean(p.exposeStoreAddress),
       initialStock: p.totalStock,
       stockMinimo: 3,
       images: p.images.map((img, idx) => ({
@@ -213,7 +259,7 @@ function AdminProductsContent() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-earth">
-            Tienda Cultural
+            Tienda Artesanal
           </p>
           <h1 className="font-serif text-4xl font-semibold text-brand-forest">Productos</h1>
           <p className="mt-1 text-sm text-brand-ink/70">
@@ -221,7 +267,34 @@ function AdminProductsContent() {
           </p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <TableExportButton
+            fileName="productos_tienda_cultural"
+            sheetName="Productos"
+            entityScope="store"
+            fetchRows={async () => {
+              const res = await storeApi.listAdminProducts({
+                page: 1,
+                limit: 100,
+                search,
+                categoryId: categoryIdFilter || undefined,
+                storeId: scopedStoreId,
+              });
+              return res.items;
+            }}
+            columns={[
+              { header: 'SKU', value: (p) => p.sku },
+              { header: 'Producto', value: (p) => p.name },
+              { header: 'Tienda', value: (p) => p.storeName ?? 'Tienda Oficial' },
+              { header: 'Categoría', value: (p) => p.categoryName },
+              { header: 'Precio (COP)', value: (p) => p.price },
+              { header: 'Precio Promo (COP)', value: (p) => p.promoPrice ?? '' },
+              { header: 'Precio Efectivo (COP)', value: (p) => p.effectivePrice },
+              { header: 'Stock', value: (p) => p.totalStock },
+              { header: 'Estado', value: (p) => PRODUCT_STATUS_LABELS[p.status] },
+              { header: 'Visible', value: (p) => p.isVisible },
+            ]}
+          />
           {canManageCategories && (
             <Button variant="outline" onClick={() => setCatOpen(true)} className="gap-1.5">
               <FolderPlus className="h-4 w-4" />
@@ -246,24 +319,31 @@ function AdminProductsContent() {
               <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-brand-ink/45" />
               <Input
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
                 placeholder="Buscar por nombre o SKU..."
                 className="pl-9"
               />
             </div>
             <div className="md:col-span-5">
-              <select
+              <SearchableSelect
                 value={categoryIdFilter}
-                onChange={(e) => setCategoryIdFilter(e.target.value)}
-                className="flex h-10 w-full rounded-md border border-brand-forest/20 bg-white px-3 text-sm"
-              >
-                <option value="">Todas las categorías ({categories.length})</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.productsCount})
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => {
+                  setCategoryIdFilter(val);
+                  setPage(1);
+                }}
+                placeholder={`Todas las categorías (${categories.length})`}
+                searchPlaceholder="Buscar categoría..."
+                options={[
+                  { value: '', label: `Todas las categorías (${categories.length})` },
+                  ...categories.map((c) => ({
+                    value: c.id,
+                    label: `${c.name} (${c.productsCount})`,
+                  })),
+                ]}
+              />
             </div>
           </div>
         </CardHeader>
@@ -284,6 +364,7 @@ function AdminProductsContent() {
                 <thead>
                   <tr className="border-b border-brand-forest/15 text-xs uppercase text-brand-ink/60">
                     <th className="py-3 pr-4">Producto / SKU</th>
+                    <th className="py-3 pr-4">Tienda</th>
                     <th className="py-3 pr-4">Categoría</th>
                     <th className="py-3 pr-4">Precio</th>
                     <th className="py-3 pr-4">Stock</th>
@@ -296,6 +377,8 @@ function AdminProductsContent() {
                     const thumb = resolveMediaUrl(
                       p.images.find((i) => i.isPrimary)?.url ?? p.images[0]?.url,
                     );
+                    const hasOverrides =
+                      p.exposeStoreName || p.exposeStorePhone || p.exposeStoreAddress;
                     return (
                     <tr key={p.id}>
                       <td className="py-3 pr-4">
@@ -313,6 +396,17 @@ function AdminProductsContent() {
                             <p className="font-mono text-xs text-brand-ink/55">{p.sku}</p>
                           </div>
                         </div>
+                      </td>
+                      <td className="py-3 pr-4 text-xs text-brand-ink/75">
+                        <p className="font-medium text-brand-forest">
+                          {p.storeName ?? 'Tienda Oficial'}
+                        </p>
+                        {isGlobalAdmin && hasOverrides && (
+                          <span className="mt-0.5 inline-flex items-center gap-1 rounded bg-brand-ochre/15 px-1.5 py-0.5 text-[10px] font-medium text-brand-earth">
+                            <Eye className="h-3 w-3" />
+                            Visibilidad puntual
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 pr-4 text-xs text-brand-ink/75">{p.categoryName}</td>
                       <td className="py-3 pr-4 text-xs font-medium">
@@ -354,6 +448,18 @@ function AdminProductsContent() {
               </table>
             </div>
           )}
+          <TablePagination
+            page={productsQuery.data?.pagination.page ?? page}
+            totalPages={productsQuery.data?.pagination.totalPages ?? 1}
+            totalItems={productsQuery.data?.pagination.total ?? products.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(next) => {
+              setPageSize(next);
+              setPage(1);
+            }}
+            itemLabel="productos"
+          />
         </CardContent>
       </Card>
 
@@ -365,21 +471,39 @@ function AdminProductsContent() {
       >
         <div className="space-y-4">
           {formError && <Alert variant="error">{formError}</Alert>}
+          {stores.length > 0 && (
+            <div className="space-y-1">
+              <Label className="flex items-center gap-1.5">
+                <Store className="h-3.5 w-3.5 text-brand-earth" />
+                Tienda / Local
+              </Label>
+              <SearchableSelect
+                value={form.storeId}
+                onChange={(val) => setForm((f) => ({ ...f, storeId: val }))}
+                disabled={Boolean(editing) && !isGlobalAdmin}
+                placeholder="Selecciona tienda..."
+                searchPlaceholder="Buscar tienda o ciudad..."
+                options={stores.map((s) => ({
+                  value: s.id,
+                  label: s.name,
+                  description: `${s.city}${s.department ? `, ${s.department}` : ''}`,
+                }))}
+              />
+            </div>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <Label>Categoría</Label>
-              <select
+              <SearchableSelect
                 value={form.categoryId}
-                onChange={(e) => setForm((f) => ({ ...f, categoryId: e.target.value }))}
-                className="flex h-10 w-full rounded-md border border-brand-forest/20 bg-white px-3 text-sm"
-              >
-                <option value="">Selecciona categoría...</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setForm((f) => ({ ...f, categoryId: val }))}
+                placeholder="Selecciona categoría..."
+                searchPlaceholder="Buscar categoría..."
+                options={categories.map((c) => ({
+                  value: c.id,
+                  label: c.name,
+                }))}
+              />
             </div>
             <div className="space-y-1">
               <Label>SKU</Label>
@@ -489,6 +613,54 @@ function AdminProductsContent() {
             />
           </div>
 
+          {isGlobalAdmin && (
+            <div className="space-y-2 rounded-lg border border-brand-ochre/35 bg-brand-sand/30 p-3">
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-brand-forest">
+                <Eye className="h-3.5 w-3.5 text-brand-earth" />
+                Visibilidad comercial puntual en este producto (Admin Suma Kaugsai)
+              </p>
+              <p className="text-[11px] text-brand-ink/70">
+                Por defecto los datos del local permanecen ocultos. Activa estas opciones solo si
+                deseas exponerlos públicamente en la ficha de este producto.
+              </p>
+              <div className="grid gap-2 pt-1 sm:grid-cols-3">
+                <label className="flex items-center gap-2 text-xs text-brand-forest">
+                  <input
+                    type="checkbox"
+                    checked={form.exposeStoreName}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, exposeStoreName: e.target.checked }))
+                    }
+                    className="accent-brand-forest"
+                  />
+                  Mostrar tienda / marca
+                </label>
+                <label className="flex items-center gap-2 text-xs text-brand-forest">
+                  <input
+                    type="checkbox"
+                    checked={form.exposeStorePhone}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, exposeStorePhone: e.target.checked }))
+                    }
+                    className="accent-brand-forest"
+                  />
+                  Mostrar teléfono / WhatsApp
+                </label>
+                <label className="flex items-center gap-2 text-xs text-brand-forest">
+                  <input
+                    type="checkbox"
+                    checked={form.exposeStoreAddress}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, exposeStoreAddress: e.target.checked }))
+                    }
+                    className="accent-brand-forest"
+                  />
+                  Mostrar dirección física
+                </label>
+              </div>
+            </div>
+          )}
+
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" onClick={() => setModalOpen(false)}>
               Cancelar
@@ -533,7 +705,7 @@ function AdminProductsContent() {
 
 export default function AdminProductsPage() {
   return (
-    <AuthGuard requiredPermission={PERMISSIONS.PRODUCTS_READ}>
+    <AuthGuard requiredAnyPermission={[PERMISSIONS.PRODUCTS_READ, PERMISSIONS.PRODUCTS_READ_OWN]}>
       <AdminProductsContent />
     </AuthGuard>
   );

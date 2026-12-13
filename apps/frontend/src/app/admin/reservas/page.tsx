@@ -25,6 +25,8 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Modal } from '@/components/ui/modal';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { TableExportButton, TablePagination } from '@/components/ui/table-pagination';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
 import { useAuthStore } from '@/features/auth/store/auth-store';
 import { ceremoniesApi } from '@/features/ceremonies/services/ceremonies-api';
@@ -50,6 +52,7 @@ function AdminReservationsContent() {
   const canUpdateScreening = hasPermission(PERMISSIONS.HEALTH_SCREENINGS_UPDATE_REVIEW);
 
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
@@ -69,11 +72,11 @@ function AdminReservationsContent() {
   const [selectedRiskFlag, setSelectedRiskFlag] = useState<HealthRiskFlag>('pendiente');
 
   const reservationsQuery = useQuery({
-    queryKey: ['admin', 'reservations', { page, search, statusFilter }],
+    queryKey: ['admin', 'reservations', { page, pageSize, search, statusFilter }],
     queryFn: () =>
       ceremoniesApi.listReservations({
         page,
-        limit: 15,
+        limit: pageSize,
         search,
         status: statusFilter || undefined,
       }),
@@ -153,15 +156,39 @@ function AdminReservationsContent() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-earth">
-          Operación Ceremonial
-        </p>
-        <h1 className="font-serif text-4xl font-semibold text-brand-forest">Reservas</h1>
-        <p className="mt-1 text-sm text-brand-ink/70">
-          Revisión, aprobación con justificación, lista de espera y consulta auditada del módulo
-          segregado de tamizaje.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-earth">
+            Operación Ceremonial
+          </p>
+          <h1 className="font-serif text-4xl font-semibold text-brand-forest">Reservas</h1>
+          <p className="mt-1 text-sm text-brand-ink/70">
+            Revisión, aprobación con justificación, lista de espera y consulta auditada del módulo
+            segregado de tamizaje.
+          </p>
+        </div>
+        <TableExportButton
+          fileName="reservas_ceremonias"
+          sheetName="Reservas"
+          fetchRows={async () => {
+            const res = await ceremoniesApi.listReservations({
+              page: 1,
+              limit: 100,
+              search,
+              status: statusFilter || undefined,
+            });
+            return res.items;
+          }}
+          columns={[
+            { header: 'Código', value: (r) => r.code },
+            { header: 'Participante', value: (r) => r.participantName },
+            { header: 'Correo', value: (r) => r.participantEmail },
+            { header: 'Ceremonia', value: (r) => r.ceremonyTitle },
+            { header: 'Monto (COP)', value: (r) => r.amount },
+            { header: 'Estado', value: (r) => RESERVATION_STATUS_LABELS[r.status] },
+            { header: 'Tamizaje registrado', value: (r) => r.hasHealthScreening },
+          ]}
+        />
       </div>
 
       {feedback && <Alert variant={feedback.type}>{feedback.message}</Alert>}
@@ -182,21 +209,22 @@ function AdminReservationsContent() {
               />
             </div>
             <div className="md:col-span-5">
-              <select
+              <SearchableSelect
                 value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(e.target.value);
+                onChange={(val) => {
+                  setStatusFilter(val);
                   setPage(1);
                 }}
-                className="flex h-10 w-full rounded-md border border-brand-forest/20 bg-white px-3 text-sm"
-              >
-                <option value="">Todos los estados (11)</option>
-                {RESERVATION_STATUSES.map((st) => (
-                  <option key={st} value={st}>
-                    {RESERVATION_STATUS_LABELS[st]}
-                  </option>
-                ))}
-              </select>
+                placeholder="Todos los estados (11)"
+                searchPlaceholder="Buscar estado..."
+                options={[
+                  { value: '', label: 'Todos los estados (11)' },
+                  ...RESERVATION_STATUSES.map((st) => ({
+                    value: st,
+                    label: RESERVATION_STATUS_LABELS[st],
+                  })),
+                ]}
+              />
             </div>
           </div>
         </CardHeader>
@@ -307,30 +335,18 @@ function AdminReservationsContent() {
               </div>
 
               {pagination && (
-                <div className="mt-4 flex items-center justify-between border-t border-brand-forest/10 pt-4 text-xs text-brand-ink/70">
-                  <span>
-                    Página {pagination.page} de {pagination.totalPages} ({pagination.total}{' '}
-                    reservas)
-                  </span>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={page <= 1}
-                      onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    >
-                      Anterior
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={page >= pagination.totalPages}
-                      onClick={() => setPage((p) => p + 1)}
-                    >
-                      Siguiente
-                    </Button>
-                  </div>
-                </div>
+                <TablePagination
+                  page={pagination.page}
+                  totalPages={pagination.totalPages}
+                  totalItems={pagination.total}
+                  pageSize={pageSize}
+                  onPageChange={setPage}
+                  onPageSizeChange={(next) => {
+                    setPageSize(next);
+                    setPage(1);
+                  }}
+                  itemLabel="reservas"
+                />
               )}
             </>
           )}

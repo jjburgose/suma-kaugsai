@@ -17,6 +17,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -34,7 +35,12 @@ import {
 import { PaymentModal } from '@/features/finance/components/payment-modal';
 import { HealthScreeningFormModal } from './health-screening-form-modal';
 
-export function MyReservationsPanel() {
+export function MyReservationsPanel({
+  mode = 'all',
+}: {
+  mode?: 'all' | 'reservations' | 'notifications';
+} = {}) {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const [fillTarget, setFillTarget] = useState<ReservationListItem | null>(null);
   const [payTarget, setPayTarget] = useState<ReservationListItem | null>(null);
@@ -108,10 +114,14 @@ export function MyReservationsPanel() {
   const reservations = reservationsQuery.data?.items ?? [];
   const notifications = notificationsQuery.data ?? [];
 
+  const showReservations = mode === 'all' || mode === 'reservations';
+  const showNotifications = mode === 'all' || mode === 'notifications';
+
   return (
     <div className="space-y-6">
       {feedback && <Alert variant={feedback.type}>{feedback.message}</Alert>}
 
+      {showReservations && (
       <Card>
         <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-3">
           <div>
@@ -226,7 +236,9 @@ export function MyReservationsPanel() {
           )}
         </CardContent>
       </Card>
+      )}
 
+      {showNotifications && (
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
@@ -239,22 +251,33 @@ export function MyReservationsPanel() {
             <p className="text-sm text-brand-ink/65">No tienes notificaciones recientes.</p>
           ) : (
             <div className="space-y-2.5">
-              {notifications.slice(0, 8).map((n) => (
+              {notifications.slice(0, 20).map((n) => (
                 <div
                   key={n.id}
-                  className="flex items-start justify-between gap-3 rounded-md border border-brand-forest/10 bg-white p-3 text-xs"
+                  className="flex items-start justify-between gap-3 rounded-md border border-brand-forest/10 bg-white p-3 text-xs transition-colors hover:bg-brand-sand/25"
                 >
-                  <div className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (n.status !== 'leida') {
+                        markReadMutation.mutate(n.id);
+                      }
+                      if (n.actionUrl) {
+                        router.push(n.actionUrl);
+                      }
+                    }}
+                    className="flex-1 space-y-1 text-left"
+                  >
                     <div className="flex items-center gap-2">
-                      <Badge variant={n.status === 'leida' ? 'muted' : 'default'}>
+                      <Badge variant={n.status === 'leida' ? 'muted' : 'ochre'}>
                         {n.channel}
                       </Badge>
-                      <span className="font-medium text-brand-forest">
+                      <span className="font-medium text-brand-forest hover:underline">
                         {n.subject ?? n.eventType}
                       </span>
                     </div>
                     <p className="text-brand-ink/75">{n.bodyRendered}</p>
-                  </div>
+                  </button>
                   {n.status !== 'leida' && (
                     <Button
                       size="sm"
@@ -270,6 +293,7 @@ export function MyReservationsPanel() {
           )}
         </CardContent>
       </Card>
+      )}
 
       {fillTarget && (
         <HealthScreeningFormModal

@@ -9,17 +9,143 @@ export const passwordPolicySchema = z
   .regex(/[0-9]/, 'Debe contener al menos un número')
   .regex(/[^A-Za-z0-9]/, 'Debe contener al menos un carácter especial');
 
-export const registerSchema = z.object({
-  email: z.string().trim().toLowerCase().email('Correo electrónico inválido'),
-  password: passwordPolicySchema,
-  firstName: z.string().trim().min(2, 'Nombre requerido').max(80),
-  lastName: z.string().trim().min(2, 'Apellido requerido').max(80),
-  phone: z.string().trim().min(7, 'Teléfono inválido').max(30).optional(),
-  acceptedTerms: z.literal(true, {
-    errorMap: () => ({ message: 'Debe aceptar los términos y la política de privacidad' }),
-  }),
-  marketingConsent: z.boolean().optional().default(false),
+export const registrationAccountTypeEnum = z.enum(['participant', 'store_owner', 'cabin_host']);
+
+export const socialLinksSchema = z
+  .record(
+    z
+      .string()
+      .trim()
+      .max(300, 'Enlace demasiado largo (máx. 300 caracteres)')
+      .refine(
+        (v) => !v || /^https?:\/\//i.test(v) || /^@[a-zA-Z0-9._-]+$/.test(v),
+        'Usa una URL válida (https://...) o usuario (@handle)',
+      ),
+  )
+  .optional()
+  .nullable();
+
+export const initialStoreRegistrationSchema = z.object({
+  name: z.string().trim().min(3, 'Nombre de la tienda requerido (mín. 3 caracteres)').max(180),
+  city: z.string().trim().min(2, 'Ciudad requerida').max(120),
+  department: z.string().trim().max(120).optional().or(z.literal('')),
+  contactPhone: z.string().trim().max(40).optional().or(z.literal('')),
+  contactWhatsapp: z.string().trim().max(40).optional().or(z.literal('')),
+  socialLinks: socialLinksSchema,
+  culturalFocus: z
+    .string()
+    .trim()
+    .min(15, 'Describe brevemente el enfoque cultural de tu tienda (mín. 15 caracteres)')
+    .max(2000),
+  shortDesc: z.string().trim().max(500).optional().or(z.literal('')),
+  requestedAddonIds: z.array(z.string().uuid()).max(12).optional().default([]),
 });
+
+export const initialCabinHostRegistrationSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(3, 'Nombre de la entidad o persona anfitriona requerido')
+    .max(180),
+  city: z.string().trim().min(2, 'Ciudad requerida').max(120),
+  department: z.string().trim().max(120).optional().or(z.literal('')),
+  contactPhone: z.string().trim().max(40).optional().or(z.literal('')),
+  contactWhatsapp: z.string().trim().max(40).optional().or(z.literal('')),
+  socialLinks: socialLinksSchema,
+  culturalFocus: z
+    .string()
+    .trim()
+    .min(10, 'Describe brevemente tu propuesta de alojamiento/entorno (mín. 10 caracteres)')
+    .max(2000)
+    .optional()
+    .or(z.literal('')),
+  shortDesc: z.string().trim().max(500).optional().or(z.literal('')),
+  requestedAddonIds: z.array(z.string().uuid()).max(12).optional().default([]),
+});
+
+export const registerSchema = z
+  .object({
+    email: z.string().trim().toLowerCase().email('Correo electrónico inválido'),
+    password: passwordPolicySchema,
+    firstName: z.string().trim().min(2, 'Nombre requerido').max(80),
+    lastName: z.string().trim().min(2, 'Apellido requerido').max(80),
+    phone: z.string().trim().min(7, 'Teléfono inválido').max(30).optional(),
+    accountTypes: z
+      .array(registrationAccountTypeEnum)
+      .min(1, 'Selecciona al menos un tipo de cuenta')
+      .optional()
+      .default(['participant']),
+    initialStore: initialStoreRegistrationSchema.optional(),
+    initialCabinHost: initialCabinHostRegistrationSchema.optional(),
+    acceptedTerms: z.literal(true, {
+      errorMap: () => ({ message: 'Debe aceptar los términos y la política de privacidad' }),
+    }),
+    acceptedCommercialTerms: z.boolean().optional().default(false),
+    marketingConsent: z.boolean().optional().default(false),
+  })
+  .superRefine((data, ctx) => {
+    const types = new Set(data.accountTypes ?? ['participant']);
+    const wantsStore = types.has('store_owner');
+    const wantsCabin = types.has('cabin_host');
+
+    if (wantsStore && !data.initialStore) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['initialStore', 'name'],
+        message: 'Completa los datos básicos y propuesta cultural de tu primera tienda',
+      });
+    }
+    if (wantsCabin && !data.initialCabinHost) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['initialCabinHost', 'name'],
+        message: 'Completa los datos básicos de tu primera entidad de cabañas',
+      });
+    }
+    if ((wantsStore || wantsCabin) && !data.acceptedCommercialTerms) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['acceptedCommercialTerms'],
+        message:
+          'Debes confirmar que comprendes las condiciones de aprobación cultural, tarifas por venta y servicios adicionales',
+      });
+    }
+  });
+
+export const activatePartnerRoleSchema = z
+  .object({
+    accountTypes: z
+      .array(z.enum(['store_owner', 'cabin_host']))
+      .min(1, 'Selecciona al menos un perfil aliado para activar'),
+    initialStore: initialStoreRegistrationSchema.optional(),
+    initialCabinHost: initialCabinHostRegistrationSchema.optional(),
+    acceptedCommercialTerms: z.literal(true, {
+      errorMap: () => ({
+        message: 'Debes aceptar las condiciones comerciales y de aprobación cultural',
+      }),
+    }),
+  })
+  .superRefine((data, ctx) => {
+    const types = new Set(data.accountTypes);
+    if (types.has('store_owner') && !data.initialStore) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['initialStore', 'name'],
+        message: 'Completa los datos y propuesta cultural de tu tienda',
+      });
+    }
+    if (types.has('cabin_host') && !data.initialCabinHost) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['initialCabinHost', 'name'],
+        message: 'Completa los datos de tu entidad de cabañas',
+      });
+    }
+  });
+
+export type InitialStoreRegistrationInput = z.infer<typeof initialStoreRegistrationSchema>;
+export type InitialCabinHostRegistrationInput = z.infer<typeof initialCabinHostRegistrationSchema>;
+export type ActivatePartnerRoleInput = z.infer<typeof activatePartnerRoleSchema>;
 
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email('Correo electrónico inválido'),
@@ -64,6 +190,7 @@ export const updateOwnProfileSchema = z.object({
   avatarUrl: imageUrlSchema.optional().nullable(),
   preferredChannel: z.enum(['email', 'whatsapp']).default('email'),
   marketingConsent: z.boolean().optional(),
+  socialLinks: socialLinksSchema,
 });
 
 export const createUserAdminSchema = z.object({
@@ -351,6 +478,7 @@ const productVariantInputSchema = z.object({
 });
 
 export const createProductSchema = z.object({
+  storeId: z.string().uuid('Tienda inválida').optional(),
   categoryId: z.string().uuid('Categoría requerida'),
   name: z.string().trim().min(3, 'Nombre de producto requerido').max(200),
   slug: z
@@ -373,6 +501,9 @@ export const createProductSchema = z.object({
   status: z.enum(['borrador', 'activo', 'agotado', 'inactivo', 'archivado']).default('activo'),
   isVisible: z.boolean().default(true),
   isFeatured: z.boolean().default(false),
+  exposeStoreName: z.boolean().optional(),
+  exposeStorePhone: z.boolean().optional(),
+  exposeStoreAddress: z.boolean().optional(),
   initialStock: z.coerce.number().int().min(0).default(0),
   stockMinimo: z.coerce.number().int().min(0).default(5),
   locationCode: z.string().trim().max(60).default('MALOCA-PRINCIPAL'),
@@ -381,6 +512,7 @@ export const createProductSchema = z.object({
 });
 
 export const updateProductSchema = z.object({
+  storeId: z.string().uuid('Tienda inválida').optional(),
   categoryId: z.string().uuid().optional(),
   name: z.string().trim().min(3).max(200).optional(),
   referenceCode: z.string().trim().max(80).optional().or(z.literal('')),
@@ -394,6 +526,9 @@ export const updateProductSchema = z.object({
   status: z.enum(['borrador', 'activo', 'agotado', 'inactivo', 'archivado']).optional(),
   isVisible: z.boolean().optional(),
   isFeatured: z.boolean().optional(),
+  exposeStoreName: z.boolean().optional(),
+  exposeStorePhone: z.boolean().optional(),
+  exposeStoreAddress: z.boolean().optional(),
   images: z.array(productImageInputSchema).optional(),
 });
 
@@ -450,6 +585,24 @@ export const checkoutOrderSchema = z.object({
     )
     .optional(),
 });
+
+export const checkoutMultiStoreSchema = z.object({
+  storeDeliveries: z
+    .array(
+      z.object({
+        storeKey: z.string().trim().min(1).max(80),
+        deliveryMethod: z.enum(['envio_nacional', 'recogida_maloca']),
+      }),
+    )
+    .optional()
+    .default([]),
+  defaultDeliveryMethod: z.enum(['envio_nacional', 'recogida_maloca']).default('envio_nacional'),
+  addressId: z.string().uuid().optional(),
+  shippingAddress: shippingAddressInputSchema.optional(),
+  customerNotes: z.string().trim().max(1000).optional().or(z.literal('')),
+});
+
+export type CheckoutMultiStoreInput = z.infer<typeof checkoutMultiStoreSchema>;
 
 export const updateOrderStatusSchema = z.object({
   status: z.enum([
@@ -753,6 +906,9 @@ export const createMalocaSchema = z.object({
     .refine((v) => !v || /^https?:\/\//i.test(v), 'Debe ser un enlace http(s) válido')
     .optional()
     .or(z.literal('')),
+  contactWhatsapp: z.string().trim().max(40).optional().or(z.literal('')),
+  socialLinks: socialLinksSchema,
+  showSocialLinksPublicly: z.boolean().optional().default(false),
   isActive: z.boolean().default(true),
   isPublic: z.boolean().default(true),
 });
@@ -774,10 +930,11 @@ export const cabinAvailabilityStatusEnum = z.enum([
 ]);
 
 export const createCabinHostSchema = z.object({
-  userId: z.string().uuid('Debes seleccionar un usuario responsable'),
+  userId: z.string().uuid('Debes seleccionar un usuario responsable').optional(),
   name: z.string().trim().min(3, 'Nombre de la entidad requerido').max(180),
   shortDesc: z.string().trim().max(500).optional().or(z.literal('')),
   description: z.string().trim().max(4000).optional().or(z.literal('')),
+  culturalFocus: z.string().trim().max(2000).optional().or(z.literal('')),
   city: z.string().trim().min(2, 'Ciudad requerida').max(120),
   department: z.string().trim().max(120).optional().or(z.literal('')),
   taxId: z.string().trim().max(60).optional().or(z.literal('')),
@@ -786,6 +943,11 @@ export const createCabinHostSchema = z.object({
   contactWhatsapp: z.string().trim().max(40).optional().or(z.literal('')),
   exactAddress: z.string().trim().max(1000).optional().or(z.literal('')),
   logoUrl: imageUrlSchema.optional().or(z.literal('')),
+  coverImageUrl: imageUrlSchema.optional().or(z.literal('')),
+  checkInTime: z.string().trim().max(20).optional().or(z.literal('')),
+  checkOutTime: z.string().trim().max(20).optional().or(z.literal('')),
+  policies: z.string().trim().max(4000).optional().or(z.literal('')),
+  socialLinks: z.record(z.string().trim().max(300)).optional().nullable(),
   isActive: z.boolean().default(true),
 });
 
@@ -822,6 +984,9 @@ export const createCabinSchema = z.object({
   coverImageUrl: imageUrlSchema.optional().or(z.literal('')),
   galleryUrls: z.array(imageUrlSchema).max(12).default([]),
   isPublic: z.boolean().default(true),
+  reviewModerationMode: z.enum(['heredar_global', 'automatica', 'revision_manual']).optional(),
+  exposeHostPhone: z.boolean().optional(),
+  exposeHostAddress: z.boolean().optional(),
   services: z.array(cabinServiceInputSchema).default([]),
 });
 
@@ -859,3 +1024,318 @@ export type UpdateCabinInput = z.infer<typeof updateCabinSchema>;
 export type UpdateCabinAvailabilityInput = z.infer<typeof updateCabinAvailabilitySchema>;
 export type CreateCabinBookingInput = z.infer<typeof createCabinBookingSchema>;
 export type CreateCabinReviewInput = z.infer<typeof createCabinReviewSchema>;
+
+// ============================================================================
+// FASE 2 — TARIFAS GLOBALES, SERVICIOS ADICIONALES, TIENDAS Y GOBERNANZA
+// ============================================================================
+
+export const approvalStatusEnum = z.enum([
+  'borrador',
+  'pendiente_revision',
+  'aprobada',
+  'rechazada',
+  'suspendida',
+]);
+
+export const addonScopeEnum = z.enum(['tienda', 'cabana', 'ambos']);
+
+export const addonSubscriptionStatusEnum = z.enum([
+  'solicitado',
+  'activo',
+  'pausado',
+  'cancelado',
+  'rechazado',
+]);
+
+export const reviewModerationModeEnum = z.enum([
+  'heredar_global',
+  'automatica',
+  'revision_manual',
+]);
+
+export const updateGlobalTariffsSchema = z.object({
+  storeDefaultCommissionPercent: z.coerce.number().min(0).max(100),
+  storeDefaultFixedFee: z.coerce.number().min(0).max(10_000_000),
+  cabinDefaultCommissionPercent: z.coerce.number().min(0).max(100),
+  cabinDefaultFixedFee: z.coerce.number().min(0).max(10_000_000),
+  requireStoreApproval: z.boolean().default(true),
+  requireCabinHostApproval: z.boolean().default(true),
+});
+
+export const createMarketplaceAddonSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .min(3, 'Código requerido (mín. 3 caracteres)')
+    .max(60)
+    .regex(/^[A-Z0-9_]+$/, 'Solo mayúsculas, números y guion bajo'),
+  featureKey: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .min(3, 'Clave funcional requerida')
+    .max(80)
+    .regex(/^[A-Z0-9_]+$/, 'Solo mayúsculas, números y guion bajo'),
+  name: z.string().trim().min(3, 'Nombre del servicio requerido').max(150),
+  description: z.string().trim().max(2000).optional().or(z.literal('')),
+  scope: addonScopeEnum.default('ambos'),
+  monthlyPrice: z.coerce.number().min(0, 'El valor mensual no puede ser negativo').max(100_000_000),
+  currency: z.string().trim().toUpperCase().default('COP'),
+  sortOrder: z.coerce.number().int().min(0).default(0),
+  isActive: z.boolean().default(true),
+});
+
+export const updateMarketplaceAddonSchema = createMarketplaceAddonSchema
+  .omit({ code: true })
+  .partial();
+
+export const storeCapabilitiesSchema = z.object({
+  canManageBranding: z.boolean(),
+  canManageProducts: z.boolean(),
+  canManageInventory: z.boolean(),
+  canManageOrders: z.boolean(),
+  canManageSuppliers: z.boolean(),
+  canViewFinancialSummary: z.boolean(),
+  canExportExcel: z.boolean().optional().default(false),
+});
+
+export const cabinHostCapabilitiesSchema = z.object({
+  canManageBranding: z.boolean(),
+  canManageCabins: z.boolean(),
+  canManageAvailability: z.boolean(),
+  canManageServices: z.boolean(),
+  canViewBookings: z.boolean(),
+  canViewFinancialSummary: z.boolean(),
+  canExportExcel: z.boolean().optional().default(false),
+});
+
+export const entityAddonGovernanceItemSchema = z.object({
+  addonId: z.string().uuid('ID de servicio adicional inválido'),
+  status: addonSubscriptionStatusEnum,
+  useGlobalPrice: z.boolean().default(true),
+  customMonthlyPrice: z.coerce.number().min(0).max(100_000_000).optional().nullable(),
+  billingDayOfMonth: z.coerce.number().int().min(1).max(28).optional().default(1),
+  notes: z.string().trim().max(1000).optional().or(z.literal('')),
+});
+
+export const createStoreSchema = z.object({
+  userId: z.string().uuid('Usuario propietario inválido').optional(),
+  name: z.string().trim().min(3, 'Nombre de la tienda requerido').max(180),
+  shortDesc: z.string().trim().max(500).optional().or(z.literal('')),
+  description: z.string().trim().max(5000).optional().or(z.literal('')),
+  culturalFocus: z
+    .string()
+    .trim()
+    .min(10, 'Describe el enfoque cultural de la tienda (mín. 10 caracteres)')
+    .max(2000),
+  logoUrl: imageUrlSchema.optional().or(z.literal('')),
+  coverImageUrl: imageUrlSchema.optional().or(z.literal('')),
+  city: z.string().trim().min(2, 'Ciudad requerida').max(120),
+  department: z.string().trim().max(120).optional().or(z.literal('')),
+  address: z.string().trim().max(1000).optional().or(z.literal('')),
+  contactEmail: z.string().trim().email('Correo inválido').optional().or(z.literal('')),
+  contactPhone: z.string().trim().max(40).optional().or(z.literal('')),
+  contactWhatsapp: z.string().trim().max(40).optional().or(z.literal('')),
+  businessHours: z.string().trim().max(255).optional().or(z.literal('')),
+  socialLinks: z.record(z.string().trim().max(300)).optional().nullable(),
+  shippingPolicy: z.string().trim().max(3000).optional().or(z.literal('')),
+  returnPolicy: z.string().trim().max(3000).optional().or(z.literal('')),
+  allowsNationalShipping: z.boolean().default(true),
+  allowsLocalPickup: z.boolean().default(false),
+  defaultShippingFee: z.coerce.number().min(0).max(5_000_000).default(18000),
+  isActive: z.boolean().default(true),
+});
+
+export const updateStoreSchema = createStoreSchema.partial();
+
+export const requestEntityAddonsSchema = z.object({
+  addonIds: z.array(z.string().uuid('Servicio adicional inválido')).min(1).max(12),
+  notes: z.string().trim().max(1000).optional().or(z.literal('')),
+});
+
+export const updateStoreGovernanceSchema = z.object({
+  approvalStatus: approvalStatusEnum,
+  approvalNotes: z.string().trim().max(2000).optional().or(z.literal('')),
+  isActive: z.boolean().optional(),
+  useGlobalCommission: z.boolean(),
+  commissionPercent: z.coerce.number().min(0).max(100).optional().nullable(),
+  fixedFeeAmount: z.coerce.number().min(0).max(10_000_000).optional().nullable(),
+  tariffNotes: z.string().trim().max(2000).optional().or(z.literal('')),
+  showBrandPublicly: z.boolean(),
+  showContactPublicly: z.boolean(),
+  showAddressPublicly: z.boolean(),
+  showSocialLinksPublicly: z.boolean().optional().default(false),
+  capabilities: storeCapabilitiesSchema,
+  reviewModerationMode: reviewModerationModeEnum,
+  addons: z.array(entityAddonGovernanceItemSchema).default([]),
+});
+
+export const updateCabinHostGovernanceSchema = z.object({
+  approvalStatus: approvalStatusEnum,
+  approvalNotes: z.string().trim().max(2000).optional().or(z.literal('')),
+  isActive: z.boolean().optional(),
+  useGlobalCommission: z.boolean(),
+  commissionPercent: z.coerce.number().min(0).max(100).optional().nullable(),
+  fixedFeeAmount: z.coerce.number().min(0).max(10_000_000).optional().nullable(),
+  tariffNotes: z.string().trim().max(2000).optional().or(z.literal('')),
+  showBrandPublicly: z.boolean(),
+  showContactPublicly: z.boolean(),
+  showAddressPublicly: z.boolean(),
+  showSocialLinksPublicly: z.boolean().optional().default(false),
+  capabilities: cabinHostCapabilitiesSchema,
+  addons: z.array(entityAddonGovernanceItemSchema).default([]),
+});
+
+export type UpdateGlobalTariffsInput = z.infer<typeof updateGlobalTariffsSchema>;
+export type CreateMarketplaceAddonInput = z.infer<typeof createMarketplaceAddonSchema>;
+export type UpdateMarketplaceAddonInput = z.infer<typeof updateMarketplaceAddonSchema>;
+export type EntityAddonGovernanceItemInput = z.infer<typeof entityAddonGovernanceItemSchema>;
+export type CreateStoreInput = z.infer<typeof createStoreSchema>;
+export type UpdateStoreInput = z.infer<typeof updateStoreSchema>;
+export type RequestEntityAddonsInput = z.infer<typeof requestEntityAddonsSchema>;
+export type UpdateStoreGovernanceInput = z.infer<typeof updateStoreGovernanceSchema>;
+export type UpdateCabinHostGovernanceInput = z.infer<typeof updateCabinHostGovernanceSchema>;
+
+// ============================================================================
+// FASE 3 — FACTURACIÓN, CUENTAS BANCARIAS Y CARGOS MENSUALES
+// ============================================================================
+
+export const legalPersonTypeEnum = z.enum(['natural', 'juridica']);
+export const taxRegimeEnum = z.enum([
+  'no_responsable_iva',
+  'responsable_iva',
+  'regimen_simple',
+  'gran_contribuyente',
+]);
+export const bankAccountTypeEnum = z.enum(['ahorros', 'corriente', 'billetera_digital']);
+export const documentVerificationStatusEnum = z.enum([
+  'incompleto',
+  'pendiente_revision',
+  'verificado',
+  'rechazado',
+]);
+export const monthlyChargeStatusEnum = z.enum([
+  'pendiente',
+  'pagado',
+  'descontado_de_liquidacion',
+  'anulado',
+]);
+
+export const createBillingProfileSchema = z.object({
+  label: z.string().trim().min(2, 'Etiqueta del perfil requerida').max(120),
+  personType: legalPersonTypeEnum.default('natural'),
+  documentType: z.string().trim().min(2, 'Tipo de documento requerido').max(30),
+  documentNumber: z
+    .string()
+    .trim()
+    .min(5, 'Número de documento inválido')
+    .max(50)
+    .regex(/^[A-Za-z0-9-]+$/, 'Solo letras, números y guiones'),
+  verificationDigit: z.string().trim().max(5).optional().or(z.literal('')),
+  legalName: z.string().trim().min(3, 'Razón social o nombre legal requerido').max(200),
+  taxRegime: taxRegimeEnum.default('no_responsable_iva'),
+  ciiuCode: z.string().trim().max(20).optional().or(z.literal('')),
+  billingEmail: z.string().trim().toLowerCase().email('Correo de facturación inválido'),
+  billingPhone: z.string().trim().max(40).optional().or(z.literal('')),
+  fiscalAddress: z.string().trim().min(5, 'Dirección fiscal requerida').max(255),
+  city: z.string().trim().min(2, 'Ciudad fiscal requerida').max(120),
+  department: z.string().trim().max(120).optional().or(z.literal('')),
+  isDefault: z.boolean().optional().default(false),
+});
+
+export const updateBillingProfileSchema = createBillingProfileSchema.partial();
+
+export const createBankAccountSchema = z.object({
+  bankName: z.string().trim().min(2, 'Entidad bancaria o billetera requerida').max(120),
+  accountType: bankAccountTypeEnum.default('ahorros'),
+  accountNumber: z
+    .string()
+    .trim()
+    .min(6, 'Número de cuenta inválido (mín. 6 dígitos)')
+    .max(40)
+    .regex(/^[0-9-]+$/, 'El número de cuenta solo debe contener dígitos y guiones'),
+  holderName: z.string().trim().min(3, 'Nombre del titular requerido').max(180),
+  holderDocumentType: z.string().trim().min(2, 'Tipo de documento del titular requerido').max(30),
+  holderDocumentNumber: z.string().trim().min(5, 'Documento del titular inválido').max(50),
+  interbankKey: z.string().trim().max(120).optional().or(z.literal('')),
+  isPrimary: z.boolean().optional().default(true),
+});
+
+export const verifyBillingDocumentSchema = z.object({
+  verificationStatus: z.enum(['verificado', 'rechazado', 'pendiente_revision']),
+  verificationNotes: z.string().trim().max(1500).optional().or(z.literal('')),
+});
+
+export const assignEntityBillingSchema = z.object({
+  entityType: z.enum(['tienda', 'cabana_host']),
+  entityId: z.string().uuid('ID de entidad inválido'),
+  billingProfileId: z.string().uuid('ID de perfil de facturación inválido').nullable(),
+});
+
+export const generateMonthlyChargesSchema = z.object({
+  billingPeriod: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Periodo inválido (usa formato YYYY-MM, ej: 2026-12)'),
+});
+
+export const updateMonthlyChargeStatusSchema = z.object({
+  status: monthlyChargeStatusEnum,
+  notes: z.string().trim().max(1000).optional().or(z.literal('')),
+});
+
+export type CreateBillingProfileInput = z.infer<typeof createBillingProfileSchema>;
+export type UpdateBillingProfileInput = z.infer<typeof updateBillingProfileSchema>;
+export type CreateBankAccountInput = z.infer<typeof createBankAccountSchema>;
+export type VerifyBillingDocumentInput = z.infer<typeof verifyBillingDocumentSchema>;
+export type AssignEntityBillingInput = z.infer<typeof assignEntityBillingSchema>;
+export type GenerateMonthlyChargesInput = z.infer<typeof generateMonthlyChargesSchema>;
+export type UpdateMonthlyChargeStatusInput = z.infer<typeof updateMonthlyChargeStatusSchema>;
+
+// ============================================================================
+// FASE 5 — PÁGINA PRINCIPAL CONFIGURABLE Y MODERACIÓN DE RESEÑAS
+// ============================================================================
+
+export const updateHomepageConfigSchema = z.object({
+  visibilityMode: z.enum(['all', 'custom']),
+  showHero: z.boolean(),
+  showPillars: z.boolean(),
+  showCeremonies: z.boolean(),
+  ceremoniesLimit: z.coerce.number().int().min(1).max(24),
+  showTopProducts: z.boolean(),
+  topProductsLimit: z.coerce.number().int().min(1).max(24),
+  productsSortMode: z.enum(['most_sold', 'featured', 'recent']),
+  storeVisibilityMode: z.enum(['all', 'featured_only', 'hidden']),
+  showTopCabins: z.boolean(),
+  topCabinsLimit: z.coerce.number().int().min(1).max(24),
+  cabinsSortMode: z.enum(['most_booked', 'top_rated', 'recent']),
+  showFeaturedStores: z.boolean(),
+  showCommunitySections: z.boolean(),
+  showPartnerCta: z.boolean(),
+});
+
+export const updateGlobalReviewModerationSchema = z.object({
+  productsModerationMode: z.enum(['revision_manual', 'automatica']),
+  cabinsModerationMode: z.enum(['revision_manual', 'automatica']),
+});
+
+export const createProductReviewSchema = z.object({
+  orderId: z.string().uuid('Pedido inválido').optional(),
+  rating: z.coerce.number().int().min(1, 'Calificación mínima 1 estrella').max(5, 'Máximo 5 estrellas'),
+  comment: z
+    .string()
+    .trim()
+    .min(5, 'Cuéntanos brevemente tu experiencia (mínimo 5 caracteres)')
+    .max(2000, 'El comentario no puede superar 2000 caracteres'),
+});
+
+export const moderateReviewSchema = z.object({
+  moderationStatus: z.enum(['aprobada', 'rechazada', 'oculta']),
+  moderationNotes: z.string().trim().max(1000).optional().or(z.literal('')),
+});
+
+export type UpdateHomepageConfigInput = z.infer<typeof updateHomepageConfigSchema>;
+export type UpdateGlobalReviewModerationInput = z.infer<typeof updateGlobalReviewModerationSchema>;
+export type CreateProductReviewInput = z.infer<typeof createProductReviewSchema>;
+export type ModerateReviewInput = z.infer<typeof moderateReviewSchema>;

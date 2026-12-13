@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ProductStatus } from '@prisma/client';
-import type { CartView } from '@suma-kaugsai/shared-types';
+import type { CartStoreGroup, CartView } from '@suma-kaugsai/shared-types';
 import type {
   AddCartItemInput,
   UpdateCartItemInput,
@@ -27,6 +27,18 @@ export class CartService {
           include: {
             product: {
               include: {
+                store: {
+                  select: {
+                    id: true,
+                    name: true,
+                    city: true,
+                    isOfficial: true,
+                    showBrandPublicly: true,
+                    allowsNationalShipping: true,
+                    allowsLocalPickup: true,
+                    defaultShippingFee: true,
+                  },
+                },
                 images: { orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }], take: 1 },
                 inventories: true,
               },
@@ -55,8 +67,17 @@ export class CartService {
 
       const lineTotal = unitPrice * item.quantity;
 
+      const store = item.product.store;
+      const storeDisplayName = store
+        ? store.showBrandPublicly || store.isOfficial
+          ? store.name
+          : `Tienda Artesanal Verificada (${store.city})`
+        : 'Tienda Oficial Suma Kaugsai';
+
       return {
         id: item.id,
+        storeId: item.product.storeId,
+        storeDisplayName,
         productId: item.productId,
         productSlug: item.product.slug,
         productName: item.product.name,
@@ -71,12 +92,39 @@ export class CartService {
       };
     });
 
+    const groupsMap = new Map<string, CartStoreGroup>();
+    cart.items.forEach((raw, idx) => {
+      const mappedItem = items[idx];
+      const store = raw.product.store;
+      const storeKey = raw.product.storeId ?? 'official';
+      const existingGroup = groupsMap.get(storeKey);
+      if (existingGroup) {
+        existingGroup.items.push(mappedItem);
+        existingGroup.itemsCount += mappedItem.quantity;
+        existingGroup.subtotal += mappedItem.lineTotal;
+      } else {
+        groupsMap.set(storeKey, {
+          storeKey,
+          storeId: raw.product.storeId,
+          displayName: mappedItem.storeDisplayName ?? 'Tienda Oficial Suma Kaugsai',
+          city: store?.city ?? null,
+          allowsNationalShipping: store?.allowsNationalShipping ?? true,
+          allowsLocalPickup: store?.allowsLocalPickup ?? true,
+          defaultShippingFee: store ? Number(store.defaultShippingFee) : 18000,
+          itemsCount: mappedItem.quantity,
+          subtotal: mappedItem.lineTotal,
+          items: [mappedItem],
+        });
+      }
+    });
+
     const subtotal = items.reduce((acc, i) => acc + i.lineTotal, 0);
     const itemsCount = items.reduce((acc, i) => acc + i.quantity, 0);
 
     return {
       id: cart.id,
       items,
+      storeGroups: Array.from(groupsMap.values()),
       itemsCount,
       subtotal,
       currency: 'COP',

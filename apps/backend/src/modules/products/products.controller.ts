@@ -36,6 +36,8 @@ import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { ProductsService } from './products.service';
 
 const listProductsQuerySchema = paginationQuerySchema.extend({
+  storeId: z.string().uuid().optional(),
+  storeSlug: z.string().trim().max(160).optional(),
   categorySlug: z.string().trim().max(140).optional(),
   categoryId: z.string().uuid().optional(),
   status: z.nativeEnum(ProductStatus).optional(),
@@ -64,8 +66,12 @@ export class ProductsController {
 
   @Get('categories')
   @ApiBearerAuth()
-  @RequireAnyPermission(PERMISSIONS.PRODUCTS_READ, PERMISSIONS.CATEGORIES_MANAGE)
-  @ApiOperation({ summary: 'Lista todas las categorías (vista administrativa)' })
+  @RequireAnyPermission(
+    PERMISSIONS.PRODUCTS_READ,
+    PERMISSIONS.PRODUCTS_READ_OWN,
+    PERMISSIONS.CATEGORIES_MANAGE,
+  )
+  @ApiOperation({ summary: 'Lista todas las categorías globales (vista administrativa y vendedores)' })
   listAdminCategories() {
     return this.productsService.listCategories(false);
   }
@@ -126,57 +132,63 @@ export class ProductsController {
 
   @Get('products')
   @ApiBearerAuth()
-  @RequirePermissions(PERMISSIONS.PRODUCTS_READ)
-  @ApiOperation({ summary: 'Listado administrativo de productos' })
+  @RequireAnyPermission(PERMISSIONS.PRODUCTS_READ, PERMISSIONS.PRODUCTS_READ_OWN)
+  @ApiOperation({
+    summary: 'Listado administrativo de productos (todos para Admin; propios para STORE_ADMIN)',
+  })
   listAdminProducts(
     @Query(new ZodValidationPipe(listProductsQuerySchema)) query: ListProductsQueryInput,
+    @CurrentUser() actor: AuthenticatedUser,
   ) {
-    return this.productsService.listProducts(query, false);
+    return this.productsService.listProducts(query, false, actor);
   }
 
   @Get('products/:id')
   @ApiBearerAuth()
-  @RequirePermissions(PERMISSIONS.PRODUCTS_READ)
+  @RequireAnyPermission(PERMISSIONS.PRODUCTS_READ, PERMISSIONS.PRODUCTS_READ_OWN)
   @ApiOperation({ summary: 'Detalle administrativo de un producto' })
-  findAdminProduct(@Param('id', ParseUUIDPipe) id: string) {
-    return this.productsService.findProductByIdAdmin(id);
+  findAdminProduct(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.productsService.findProductByIdAdmin(id, actor);
   }
 
   @Post('products')
   @ApiBearerAuth()
-  @RequirePermissions(PERMISSIONS.PRODUCTS_CREATE)
+  @RequireAnyPermission(PERMISSIONS.PRODUCTS_CREATE, PERMISSIONS.PRODUCTS_CREATE_OWN)
   @ApiOperation({ summary: 'Crea un producto, sus imágenes/variantes y registros de inventario' })
   createProduct(
     @Body(new ZodValidationPipe(createProductSchema)) body: CreateProductInput,
     @CurrentUser() actor: AuthenticatedUser,
     @Req() req: RequestWithAuth,
   ) {
-    return this.productsService.createProduct(body, actor.id, this.extractMeta(req));
+    return this.productsService.createProduct(body, actor, this.extractMeta(req));
   }
 
   @Patch('products/:id')
   @ApiBearerAuth()
-  @RequirePermissions(PERMISSIONS.PRODUCTS_UPDATE)
-  @ApiOperation({ summary: 'Actualiza datos e imágenes de un producto' })
+  @RequireAnyPermission(PERMISSIONS.PRODUCTS_UPDATE, PERMISSIONS.PRODUCTS_UPDATE_OWN)
+  @ApiOperation({ summary: 'Actualiza datos, imágenes y visibilidad comercial de un producto' })
   updateProduct(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(updateProductSchema)) body: UpdateProductInput,
     @CurrentUser() actor: AuthenticatedUser,
     @Req() req: RequestWithAuth,
   ) {
-    return this.productsService.updateProduct(id, body, actor.id, this.extractMeta(req));
+    return this.productsService.updateProduct(id, body, actor, this.extractMeta(req));
   }
 
   @Delete('products/:id')
   @ApiBearerAuth()
-  @RequirePermissions(PERMISSIONS.PRODUCTS_DELETE)
+  @RequireAnyPermission(PERMISSIONS.PRODUCTS_DELETE, PERMISSIONS.PRODUCTS_DELETE_OWN)
   @ApiOperation({ summary: 'Archivado lógico de un producto' })
   deleteProduct(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: AuthenticatedUser,
     @Req() req: RequestWithAuth,
   ) {
-    return this.productsService.deleteProduct(id, actor.id, this.extractMeta(req));
+    return this.productsService.deleteProduct(id, actor, this.extractMeta(req));
   }
 
   private extractMeta(req: RequestWithAuth) {

@@ -1,21 +1,30 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InventoryMovementType, Prisma, ProductStatus } from '@prisma/client';
-import type {
-  InventoryItem,
-  InventoryMovementItem,
-  PaginatedResult,
+import {
+  PERMISSIONS,
+  type InventoryItem,
+  type InventoryMovementItem,
+  type PaginatedResult,
 } from '@suma-kaugsai/shared-types';
 import type {
   AdjustInventoryInput,
   TransferInventoryInput,
 } from '@suma-kaugsai/shared-validation';
 import { AuditService } from '../../common/audit/audit.service';
+import type { AuthenticatedUser } from '../../common/auth/auth.types';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { RequestMeta } from '../auth/auth.service';
+
+function canManageInventoryCapability(raw: Prisma.JsonValue | null): boolean {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return true;
+  const obj = raw as Record<string, unknown>;
+  return typeof obj.canManageInventory === 'boolean' ? obj.canManageInventory : true;
+}
 
 interface LockedInventoryRow {
   id: string;
@@ -34,12 +43,24 @@ export class InventoryService {
     private readonly auditService: AuditService,
   ) {}
 
-  async listInventory(params: {
-    search?: string;
-    lowStockOnly?: boolean;
-  }): Promise<InventoryItem[]> {
+  async listInventory(
+    params: {
+      search?: string;
+      lowStockOnly?: boolean;
+      storeId?: string;
+    },
+    actor?: AuthenticatedUser,
+  ): Promise<InventoryItem[]> {
+    const canReadAll = !actor || actor.permissionSet.has(PERMISSIONS.INVENTORY_READ);
+
     const where: Prisma.InventoryWhereInput = {
-      product: { deletedAt: null },
+      product: {
+        deletedAt: null,
+        ...(!canReadAll && actor
+          ? { store: { userId: actor.id, deletedAt: null } }
+          : {}),
+        ...(params.storeId ? { storeId: params.storeId } : {}),
+      },
     };
 
     if (params.search) {
@@ -55,13 +76,22 @@ export class InventoryService {
       where,
       orderBy: [{ stockActual: 'asc' }, { skuKey: 'asc' }],
       include: {
-        product: { select: { name: true, status: true } },
+        product: {
+          select: {
+            name: true,
+            status: true,
+            storeId: true,
+            store: { select: { name: true } },
+          },
+        },
         variant: { select: { name: true } },
       },
     });
 
     const mapped: InventoryItem[] = rows.map((inv) => ({
       id: inv.id,
+      storeId: inv.storeId ?? inv.product.storeId,
+      storeName: inv.product.store?.name ?? null,
       productId: inv.productId,
       productName: inv.product.name,
       productStatus: inv.product.status,
@@ -79,13 +109,31 @@ export class InventoryService {
     return params.lowStockOnly ? mapped.filter((item) => item.isLowStock) : mapped;
   }
 
-  async listMovements(params: {
-    page: number;
-    limit: number;
-    inventoryId?: string;
-  }): Promise<PaginatedResult<InventoryMovementItem>> {
+  async listMovements(
+    params: {
+      page: number;
+      limit: number;
+      inventoryId?: string;
+      storeId?: string;
+    },
+    actor?: AuthenticatedUser,
+  ): Promise<PaginatedResult<InventoryMovementItem>> {
+    const canReadAll =
+      !actor ||
+      actor.permissionSet.has(PERMISSIONS.INVENTORY_MOVEMENTS_READ) ||
+      actor.permissionSet.has(PERMISSIONS.INVENTORY_READ);
+
     const where: Prisma.InventoryMovementWhereInput = {
       ...(params.inventoryId ? { inventoryId: params.inventoryId } : {}),
+      ...(!canReadAll && actor
+        ? {
+            inventory: {
+              product: { store: { userId: actor.id, deletedAt: null } },
+            },
+          }
+        : params.storeId
+          ? { inventory: { product: { storeId: params.storeId } } }
+          : {}),
     };
     const skip = (params.page - 1) * params.limit;
 
@@ -100,7 +148,13 @@ export class InventoryService {
           inventory: {
             select: {
               skuKey: true,
-              product: { select: { name: true } },
+              product: {
+                select: {
+                  name: true,
+                  storeId: true,
+                  store: { select: { name: true } },
+                },
+              },
               variant: { select: { name: true } },
             },
           },
@@ -112,6 +166,8 @@ export class InventoryService {
     return {
       items: rows.map((m) => ({
         id: m.id,
+        storeId: m.inventory.product.storeId,
+        storeName: m.inventory.product.store?.name ?? null,
         inventoryId: m.inventoryId,
         skuKey: m.inventory.skuKey,
         productName: m.inventory.product.name,
@@ -137,9 +193,42 @@ export class InventoryService {
 
   async adjustStock(
     input: AdjustInventoryInput,
-    actorUserId: string,
+    actor: AuthenticatedUser,
     meta: RequestMeta,
   ): Promise<InventoryItem> {
+    const canAdjustAll = actor.permissionSet.has(PERMISSIONS.INVENTORY_ADJUST);
+    if (!canAdjustAll) {
+      const check = await this.prisma.inventory.findUnique({
+        where: { id: input.inventoryId },
+        include: {
+          product: {
+            select: {
+              store: { select: { userId: true, capabilities: true } },
+            },
+          },
+        },
+      });
+      if (!check) {
+        throw new NotFoundException({
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Registro de inventario no encontrado.',
+        });
+      }
+      if (!check.product.store || check.product.store.userId !== actor.id) {
+        throw new ForbiddenException({
+          code: 'STORE_OWNERSHIP_REQUIRED',
+          message: 'Solo puedes ajustar el inventario de tus propias tiendas.',
+        });
+      }
+      if (!canManageInventoryCapability(check.product.store.capabilities)) {
+        throw new ForbiddenException({
+          code: 'CAPABILITY_DISABLED',
+          message:
+            'El administrador de Suma Kaugsai deshabilitó el ajuste de inventario para esta tienda.',
+        });
+      }
+    }
+
     const isOutbound = input.type === 'salida_ajuste';
 
     const result = await this.prisma.$transaction(
@@ -177,7 +266,14 @@ export class InventoryService {
             ...(input.stockMinimo !== undefined ? { stockMinimo: input.stockMinimo } : {}),
           },
           include: {
-            product: { select: { name: true, status: true } },
+            product: {
+              select: {
+                name: true,
+                status: true,
+                storeId: true,
+                store: { select: { name: true } },
+              },
+            },
             variant: { select: { name: true } },
           },
         });
@@ -191,7 +287,7 @@ export class InventoryService {
             newStock,
             referenceType: 'MANUAL_ADJUSTMENT',
             notes: input.notes,
-            responsibleId: actorUserId,
+            responsibleId: actor.id,
           },
         });
 
@@ -203,7 +299,7 @@ export class InventoryService {
     );
 
     await this.auditService.record({
-      userId: actorUserId,
+      userId: actor.id,
       module: 'inventory',
       action: 'INVENTORY_ADJUSTED',
       entityName: 'Inventory',

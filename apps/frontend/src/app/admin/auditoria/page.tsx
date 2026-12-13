@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { TableExportButton, TablePagination } from '@/components/ui/table-pagination';
 import { adminAdvancedApi } from '@/features/admin-advanced/services/admin-advanced-api';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
 import { useAuthStore } from '@/features/auth/store/auth-store';
@@ -14,6 +15,7 @@ import {
   formatCurrencyCOP,
   RESERVATION_STATUS_LABELS,
 } from '@/features/ceremonies/utils/status-labels';
+import { useClientPagination } from '@/hooks/use-table-tools';
 
 function AdminAuditReportsContent() {
   const hasPermission = useAuthStore((s) => s.hasPermission);
@@ -26,6 +28,8 @@ function AdminAuditReportsContent() {
   );
   const [search, setSearch] = useState('');
   const [outcome, setOutcome] = useState('');
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditPageSize, setAuditPageSize] = useState(20);
 
   const reportsQuery = useQuery({
     queryKey: ['admin', 'reports', 'summary'],
@@ -34,11 +38,11 @@ function AdminAuditReportsContent() {
   });
 
   const auditQuery = useQuery({
-    queryKey: ['admin', 'audit', search, outcome],
+    queryKey: ['admin', 'audit', search, outcome, auditPage, auditPageSize],
     queryFn: () =>
       adminAdvancedApi.listAuditLogs({
-        page: 1,
-        limit: 50,
+        page: auditPage,
+        limit: auditPageSize,
         search: search.trim() || undefined,
         outcome: outcome || undefined,
       }),
@@ -54,6 +58,7 @@ function AdminAuditReportsContent() {
   const rep = reportsQuery.data;
   const logs = auditQuery.data?.items ?? [];
   const sensitiveLogs = sensitiveQuery.data ?? [];
+  const sensitivePagination = useClientPagination(sensitiveLogs, 15);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -211,19 +216,46 @@ function AdminAuditReportsContent() {
         <Card>
           <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-3">
             <CardTitle className="text-xl">Bitácora Append-Only</CardTitle>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <TableExportButton
+                fileName="auditoria_general"
+                sheetName="Auditoría"
+                fetchRows={async () => {
+                  const res = await adminAdvancedApi.listAuditLogs({
+                    page: 1,
+                    limit: 100,
+                    search: search.trim() || undefined,
+                    outcome: outcome || undefined,
+                  });
+                  return res.items;
+                }}
+                columns={[
+                  { header: 'Fecha', value: (l) => new Date(l.createdAt).toLocaleString('es-CO') },
+                  { header: 'Usuario', value: (l) => l.userEmail ?? 'Sistema / Webhook' },
+                  { header: 'Módulo', value: (l) => l.module },
+                  { header: 'Acción', value: (l) => l.action },
+                  { header: 'Entidad', value: (l) => l.entityName },
+                  { header: 'Resultado', value: (l) => l.outcome },
+                ]}
+              />
               <div className="relative">
                 <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-brand-ink/45" />
                 <Input
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setAuditPage(1);
+                  }}
                   placeholder="Módulo, acción, usuario..."
                   className="h-9 w-full pl-8 text-xs sm:w-56"
                 />
               </div>
               <select
                 value={outcome}
-                onChange={(e) => setOutcome(e.target.value)}
+                onChange={(e) => {
+                  setOutcome(e.target.value);
+                  setAuditPage(1);
+                }}
                 className="h-9 rounded-md border border-brand-forest/20 bg-white px-2.5 text-xs"
               >
                 <option value="">Todos</option>
@@ -275,14 +307,38 @@ function AdminAuditReportsContent() {
                 </table>
               </div>
             )}
+            <TablePagination
+              page={auditQuery.data?.pagination.page ?? auditPage}
+              totalPages={auditQuery.data?.pagination.totalPages ?? 1}
+              totalItems={auditQuery.data?.pagination.total ?? logs.length}
+              pageSize={auditPageSize}
+              onPageChange={setAuditPage}
+              onPageSizeChange={(next) => {
+                setAuditPageSize(next);
+                setAuditPage(1);
+              }}
+              itemLabel="eventos"
+            />
           </CardContent>
         </Card>
       )}
 
       {tab === 'sensitive' && (
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
             <CardTitle className="text-xl">Accesos a Tamizajes de Salud</CardTitle>
+            <TableExportButton
+              fileName="auditoria_datos_sensibles"
+              sheetName="Accesos Sensibles"
+              rows={sensitiveLogs}
+              columns={[
+                { header: 'Fecha', value: (s) => new Date(s.createdAt).toLocaleString('es-CO') },
+                { header: 'Actor', value: (s) => s.actorEmail },
+                { header: 'Acción', value: (s) => s.action },
+                { header: 'Motivo', value: (s) => s.reason ?? '' },
+                { header: 'Autorizado', value: (s) => s.granted },
+              ]}
+            />
           </CardHeader>
           <CardContent>
             <div className="overflow-x-auto">
@@ -297,7 +353,7 @@ function AdminAuditReportsContent() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-brand-forest/10">
-                  {sensitiveLogs.map((s) => (
+                  {sensitivePagination.paginatedItems.map((s) => (
                     <tr key={s.id}>
                       <td className="py-2 pr-3 text-brand-ink/65">
                         {new Date(s.createdAt).toLocaleString('es-CO')}
@@ -315,6 +371,15 @@ function AdminAuditReportsContent() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={sensitivePagination.page}
+              totalPages={sensitivePagination.totalPages}
+              totalItems={sensitivePagination.total}
+              pageSize={sensitivePagination.pageSize}
+              onPageChange={sensitivePagination.setPage}
+              onPageSizeChange={sensitivePagination.setPageSize}
+              itemLabel="accesos"
+            />
           </CardContent>
         </Card>
       )}

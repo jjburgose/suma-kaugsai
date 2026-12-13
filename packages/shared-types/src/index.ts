@@ -3,6 +3,7 @@ export const ROLE_CODES = {
   ADMIN: 'ADMIN',
   TAITA: 'TAITA',
   COLLABORATOR: 'COLLABORATOR',
+  STORE_ADMIN: 'STORE_ADMIN',
   CABIN_ADMIN: 'CABIN_ADMIN',
   PARTICIPANT: 'PARTICIPANT',
 } as const;
@@ -108,6 +109,7 @@ export const PERMISSIONS = {
   DASHBOARD_ADMIN_READ: 'dashboard:admin_read',
   REPORTS_READ: 'reports:read',
   REPORTS_EXPORT: 'reports:export',
+  TABLES_EXPORT_EXCEL: 'tables:export_excel',
   AUDIT_READ: 'audit:read',
   AUDIT_EXPORT: 'audit:export',
   SETTINGS_READ: 'settings:read',
@@ -123,8 +125,36 @@ export const PERMISSIONS = {
   CABINS_MANAGE_AVAILABILITY: 'cabins:manage_availability',
   CABINS_MANAGE_ALL: 'cabins:manage_all',
   CABINS_HOSTS_MANAGE: 'cabins:hosts_manage',
+  CABINS_HOSTS_CREATE_OWN: 'cabins:hosts_create_own',
+  CABINS_HOSTS_UPDATE_OWN: 'cabins:hosts_update_own',
   CABINS_BOOKINGS_READ_OWN: 'cabins:bookings_read_own',
   CABINS_BOOKINGS_CREATE: 'cabins:bookings_create',
+
+  // Multi-Store Marketplace
+  STORES_READ_OWN: 'stores:read_own',
+  STORES_CREATE: 'stores:create',
+  STORES_UPDATE_OWN: 'stores:update_own',
+  STORES_MANAGE_ALL: 'stores:manage_all',
+  STORES_APPROVE: 'stores:approve',
+  PRODUCTS_READ_OWN: 'products:read_own',
+  PRODUCTS_CREATE_OWN: 'products:create_own',
+  PRODUCTS_UPDATE_OWN: 'products:update_own',
+  PRODUCTS_DELETE_OWN: 'products:delete_own',
+  INVENTORY_READ_OWN: 'inventory:read_own',
+  INVENTORY_ADJUST_OWN: 'inventory:adjust_own',
+  ORDERS_READ_OWN_STORE: 'orders:read_own_store',
+  ORDERS_UPDATE_STATUS_OWN_STORE: 'orders:update_status_own_store',
+
+  // Billing, Bank Accounts, Tariffs, Add-ons & Reviews Moderation
+  BILLING_READ_OWN: 'billing:read_own',
+  BILLING_MANAGE_OWN: 'billing:manage_own',
+  BILLING_READ_ALL: 'billing:read_all',
+  BILLING_VERIFY: 'billing:verify',
+  TARIFFS_MANAGE: 'tariffs:manage',
+  ADDONS_MANAGE: 'addons:manage',
+  PARTNER_FINANCE_READ_OWN: 'partner_finance:read_own',
+  PARTNER_FINANCE_MANAGE: 'partner_finance:manage',
+  REVIEWS_MODERATE: 'reviews:moderate',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -236,6 +266,7 @@ export interface UserProfileSummary {
   preferredChannel: string;
   marketingConsent: boolean;
   avatarUrl: string | null;
+  socialLinks?: Record<string, string> | null;
 }
 
 export interface RoleBrief {
@@ -445,6 +476,9 @@ export interface MalocaItem {
   coverImageUrl: string | null;
   galleryUrls: string[];
   mapUrl: string | null;
+  contactWhatsapp?: string | null;
+  socialLinks?: Record<string, string> | null;
+  showSocialLinksPublicly?: boolean;
   isActive: boolean;
   isPublic: boolean;
   ceremoniesCount: number;
@@ -652,6 +686,7 @@ export interface NotificationItem {
   status: 'pendiente' | 'enviada' | 'fallida' | 'leida';
   subject: string | null;
   bodyRendered: string;
+  actionUrl?: string | null;
   sentAt: string | null;
   readAt: string | null;
   createdAt: string;
@@ -720,6 +755,20 @@ export interface ProductVariantItem {
 
 export interface ProductItem {
   id: string;
+  storeId?: string | null;
+  storeName?: string | null;
+  storeSlug?: string | null;
+  storeLogoUrl?: string | null;
+  storeCity?: string | null;
+  publicContactPhone?: string | null;
+  publicContactWhatsapp?: string | null;
+  publicAddress?: string | null;
+  publicSocialLinks?: Record<string, string> | null;
+  exposeStoreName?: boolean;
+  exposeStorePhone?: boolean;
+  exposeStoreAddress?: boolean;
+  ratingAvg?: number;
+  ratingCount?: number;
   categoryId: string;
   categoryName: string;
   categorySlug: string;
@@ -748,6 +797,8 @@ export interface ProductItem {
 
 export interface InventoryItem {
   id: string;
+  storeId?: string | null;
+  storeName?: string | null;
   productId: string;
   productName: string;
   productStatus: ProductStatus;
@@ -764,6 +815,8 @@ export interface InventoryItem {
 
 export interface InventoryMovementItem {
   id: string;
+  storeId?: string | null;
+  storeName?: string | null;
   inventoryId: string;
   skuKey: string;
   productName: string;
@@ -781,6 +834,8 @@ export interface InventoryMovementItem {
 
 export interface CartItemView {
   id: string;
+  storeId?: string | null;
+  storeDisplayName?: string;
   productId: string;
   productSlug: string;
   productName: string;
@@ -794,9 +849,23 @@ export interface CartItemView {
   availableStock: number;
 }
 
+export interface CartStoreGroup {
+  storeKey: string;
+  storeId: string | null;
+  displayName: string;
+  city: string | null;
+  allowsNationalShipping: boolean;
+  allowsLocalPickup: boolean;
+  defaultShippingFee: number;
+  itemsCount: number;
+  subtotal: number;
+  items: CartItemView[];
+}
+
 export interface CartView {
   id: string;
   items: CartItemView[];
+  storeGroups?: CartStoreGroup[];
   itemsCount: number;
   subtotal: number;
   currency: string;
@@ -816,6 +885,9 @@ export interface OrderItemView {
 export interface OrderListItem {
   id: string;
   code: string;
+  checkoutGroupCode?: string | null;
+  storeId?: string | null;
+  storeName?: string | null;
   userId: string;
   customerName: string;
   customerEmail: string;
@@ -831,6 +903,13 @@ export interface OrderListItem {
   shippingCarrier: string | null;
   trackingNumber: string | null;
   createdAt: string;
+}
+
+export interface MultiOrderCheckoutResponse {
+  checkoutGroupCode: string;
+  orders: OrderDetail[];
+  grandTotal: number;
+  currency: string;
 }
 
 export interface MediaUploadResponse {
@@ -1261,11 +1340,33 @@ export interface CabinHostAdminItem extends CabinHostPublicBrief {
   userId: string;
   userEmail: string;
   userName: string;
+  billingProfileId?: string | null;
+  culturalFocus?: string | null;
+  coverImageUrl?: string | null;
+  socialLinks?: Record<string, string> | null;
+  checkInTime?: string | null;
+  checkOutTime?: string | null;
+  policies?: string | null;
   taxId: string | null;
   contactEmail: string | null;
   contactPhone: string | null;
   contactWhatsapp: string | null;
   exactAddress: string | null;
+  approvalStatus: ApprovalStatus;
+  approvalNotes?: string | null;
+  approvedAt?: string | null;
+  useGlobalCommission: boolean;
+  commissionPercent: number | null;
+  fixedFeeAmount: number | null;
+  effectiveCommissionPercent: number;
+  effectiveFixedFee: number;
+  tariffNotes?: string | null;
+  showBrandPublicly: boolean;
+  showContactPublicly: boolean;
+  showAddressPublicly: boolean;
+  showSocialLinksPublicly?: boolean;
+  capabilities: CabinHostCapabilities;
+  addons: EntityAddonSubscriptionItem[];
   isActive: boolean;
   cabinsCount: number;
   createdAt: string;
@@ -1292,6 +1393,9 @@ export interface CabinReviewItem {
   authorName: string;
   rating: number;
   comment: string;
+  moderationStatus?: ReviewModerationStatus;
+  publishedImmediately?: boolean;
+  message?: string;
   createdAt: string;
 }
 
@@ -1321,6 +1425,12 @@ export interface CabinPublicItem {
   ratingAvg: number;
   ratingCount: number;
   isPublic: boolean;
+  publicHostContact?: {
+    phone: string | null;
+    whatsapp: string | null;
+    address: string | null;
+  } | null;
+  publicSocialLinks?: Record<string, string> | null;
   services: CabinServiceItem[];
   createdAt: string;
   updatedAt: string;
@@ -1333,6 +1443,9 @@ export interface CabinPublicDetail extends CabinPublicItem {
 export interface CabinAdminItem extends CabinPublicItem {
   exactAddress: string;
   arrivalInstructions: string | null;
+  reviewModerationMode?: ReviewModerationMode;
+  exposeHostPhone?: boolean;
+  exposeHostAddress?: boolean;
   bookingsCount: number;
 }
 
@@ -1375,4 +1488,529 @@ export interface CabinBookingItem {
   } | null;
   confirmedAt: string | null;
   createdAt: string;
+}
+
+// ============================================================================
+// FASE 1 — MARKETPLACE MULTI-TIENDA, TARIFAS, FACTURACIÓN Y RESEÑAS
+// ============================================================================
+
+export const REGISTRATION_ACCOUNT_TYPES = ['participant', 'store_owner', 'cabin_host'] as const;
+export type RegistrationAccountType = (typeof REGISTRATION_ACCOUNT_TYPES)[number];
+
+export const APPROVAL_STATUSES = [
+  'borrador',
+  'pendiente_revision',
+  'aprobada',
+  'rechazada',
+  'suspendida',
+] as const;
+export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
+
+export const ADDON_SCOPES = ['tienda', 'cabana', 'ambos'] as const;
+export type AddonScope = (typeof ADDON_SCOPES)[number];
+
+export const REVIEW_MODERATION_MODES = [
+  'heredar_global',
+  'automatica',
+  'revision_manual',
+] as const;
+export type ReviewModerationMode = (typeof REVIEW_MODERATION_MODES)[number];
+
+export const REVIEW_MODERATION_STATUSES = [
+  'pendiente_revision',
+  'aprobada',
+  'rechazada',
+  'oculta',
+] as const;
+export type ReviewModerationStatus = (typeof REVIEW_MODERATION_STATUSES)[number];
+
+export interface StoreCapabilities {
+  canManageBranding: boolean;
+  canManageProducts: boolean;
+  canManageInventory: boolean;
+  canManageOrders: boolean;
+  canManageSuppliers: boolean;
+  canViewFinancialSummary: boolean;
+  canExportExcel?: boolean;
+}
+
+export interface CabinHostCapabilities {
+  canManageBranding: boolean;
+  canManageCabins: boolean;
+  canManageAvailability: boolean;
+  canManageServices: boolean;
+  canViewBookings: boolean;
+  canViewFinancialSummary: boolean;
+  canExportExcel?: boolean;
+}
+
+export const DEFAULT_STORE_CAPABILITIES: StoreCapabilities = {
+  canManageBranding: true,
+  canManageProducts: true,
+  canManageInventory: true,
+  canManageOrders: true,
+  canManageSuppliers: false,
+  canViewFinancialSummary: true,
+  canExportExcel: false,
+};
+
+export const DEFAULT_CABIN_HOST_CAPABILITIES: CabinHostCapabilities = {
+  canManageBranding: true,
+  canManageCabins: true,
+  canManageAvailability: true,
+  canManageServices: true,
+  canViewBookings: true,
+  canViewFinancialSummary: true,
+  canExportExcel: false,
+};
+
+export interface PublicMarketplaceAddonOption {
+  id: string;
+  code: string;
+  featureKey: string;
+  name: string;
+  description: string | null;
+  scope: AddonScope;
+  monthlyPrice: number;
+  currency: string;
+}
+
+export interface PublicRegistrationCommercialInfo {
+  currency: string;
+  storeDefaultCommissionPercent: number;
+  storeDefaultFixedFee: number;
+  cabinDefaultCommissionPercent: number;
+  cabinDefaultFixedFee: number;
+  requireStoreApproval: boolean;
+  requireCabinHostApproval: boolean;
+  addons: PublicMarketplaceAddonOption[];
+}
+
+export interface PartnerEntityCreationSummary {
+  id: string;
+  slug: string;
+  name: string;
+  approvalStatus: ApprovalStatus;
+}
+
+export interface ActivatePartnerRoleResponse {
+  user: AuthUser;
+  createdStore: PartnerEntityCreationSummary | null;
+  createdCabinHost: PartnerEntityCreationSummary | null;
+}
+
+// ============================================================================
+// FASE 2 — TARIFAS GLOBALES, SERVICIOS ADICIONALES, TIENDAS Y GOBERNANZA
+// ============================================================================
+
+export const ADDON_SUBSCRIPTION_STATUSES = [
+  'solicitado',
+  'activo',
+  'pausado',
+  'cancelado',
+  'rechazado',
+] as const;
+export type AddonSubscriptionStatus = (typeof ADDON_SUBSCRIPTION_STATUSES)[number];
+
+export interface GlobalTariffConfig {
+  currency: string;
+  storeDefaultCommissionPercent: number;
+  storeDefaultFixedFee: number;
+  cabinDefaultCommissionPercent: number;
+  cabinDefaultFixedFee: number;
+  requireStoreApproval: boolean;
+  requireCabinHostApproval: boolean;
+}
+
+export interface MarketplaceAddonAdminItem {
+  id: string;
+  code: string;
+  featureKey: string;
+  name: string;
+  description: string | null;
+  scope: AddonScope;
+  monthlyPrice: number;
+  currency: string;
+  sortOrder: number;
+  isActive: boolean;
+  activeSubscriptionsCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MarketplaceTariffsOverview {
+  tariffs: GlobalTariffConfig;
+  addons: MarketplaceAddonAdminItem[];
+}
+
+export interface EntityAddonSubscriptionItem {
+  id: string;
+  addonId: string;
+  addonCode: string;
+  featureKey: string;
+  addonName: string;
+  addonDescription: string | null;
+  globalMonthlyPrice: number;
+  currency: string;
+  status: AddonSubscriptionStatus;
+  useGlobalPrice: boolean;
+  customMonthlyPrice: number | null;
+  effectiveMonthlyPrice: number;
+  billingDayOfMonth: number;
+  startsAt: string | null;
+  endsAt: string | null;
+  notes: string | null;
+  approvedAt: string | null;
+}
+
+export interface StoreAdminItem {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  billingProfileId: string | null;
+  slug: string;
+  name: string;
+  shortDesc: string | null;
+  description: string | null;
+  culturalFocus: string | null;
+  logoUrl: string | null;
+  coverImageUrl: string | null;
+  city: string;
+  department: string | null;
+  address: string | null;
+  contactEmail: string | null;
+  contactPhone: string | null;
+  contactWhatsapp: string | null;
+  businessHours: string | null;
+  socialLinks: Record<string, string> | null;
+  shippingPolicy: string | null;
+  returnPolicy: string | null;
+  allowsNationalShipping: boolean;
+  allowsLocalPickup: boolean;
+  defaultShippingFee: number;
+  isOfficial: boolean;
+  approvalStatus: ApprovalStatus;
+  approvalNotes: string | null;
+  approvedAt: string | null;
+  useGlobalCommission: boolean;
+  commissionPercent: number | null;
+  fixedFeeAmount: number | null;
+  effectiveCommissionPercent: number;
+  effectiveFixedFee: number;
+  tariffNotes: string | null;
+  showBrandPublicly: boolean;
+  showContactPublicly: boolean;
+  showAddressPublicly: boolean;
+  showSocialLinksPublicly?: boolean;
+  capabilities: StoreCapabilities;
+  reviewModerationMode: ReviewModerationMode;
+  addons: EntityAddonSubscriptionItem[];
+  isActive: boolean;
+  productsCount: number;
+  ordersCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ============================================================================
+// FASE 3 — FACTURACIÓN, CUENTAS BANCARIAS CIFRADAS Y FINANZAS DE ALIADOS
+// ============================================================================
+
+export const LEGAL_PERSON_TYPES = ['natural', 'juridica'] as const;
+export type LegalPersonType = (typeof LEGAL_PERSON_TYPES)[number];
+
+export const TAX_REGIMES = [
+  'no_responsable_iva',
+  'responsable_iva',
+  'regimen_simple',
+  'gran_contribuyente',
+] as const;
+export type TaxRegime = (typeof TAX_REGIMES)[number];
+
+export const BANK_ACCOUNT_TYPES = ['ahorros', 'corriente', 'billetera_digital'] as const;
+export type BankAccountType = (typeof BANK_ACCOUNT_TYPES)[number];
+
+export const DOCUMENT_VERIFICATION_STATUSES = [
+  'incompleto',
+  'pendiente_revision',
+  'verificado',
+  'rechazado',
+] as const;
+export type DocumentVerificationStatus = (typeof DOCUMENT_VERIFICATION_STATUSES)[number];
+
+export const PARTNER_ENTITY_TYPES = ['tienda', 'cabana_host'] as const;
+export type PartnerEntityType = (typeof PARTNER_ENTITY_TYPES)[number];
+
+export const SETTLEMENT_STATUSES = [
+  'pendiente_liquidacion',
+  'incluido_en_corte',
+  'girado',
+  'anulado',
+] as const;
+export type SettlementStatus = (typeof SETTLEMENT_STATUSES)[number];
+
+export const MONTHLY_CHARGE_STATUSES = [
+  'pendiente',
+  'pagado',
+  'descontado_de_liquidacion',
+  'anulado',
+] as const;
+export type MonthlyChargeStatus = (typeof MONTHLY_CHARGE_STATUSES)[number];
+
+export interface BankAccountItem {
+  id: string;
+  billingProfileId: string;
+  bankName: string;
+  accountType: BankAccountType;
+  accountLast4: string;
+  accountMasked: string;
+  holderName: string;
+  holderDocumentType: string;
+  holderDocumentNumber: string;
+  interbankKey: string | null;
+  hasCertificateDocument: boolean;
+  isPrimary: boolean;
+  verificationStatus: DocumentVerificationStatus;
+  verificationNotes: string | null;
+  verifiedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BillingProfileItem {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  label: string;
+  personType: LegalPersonType;
+  documentType: string;
+  documentNumber: string;
+  verificationDigit: string | null;
+  legalName: string;
+  taxRegime: TaxRegime;
+  ciiuCode: string | null;
+  billingEmail: string;
+  billingPhone: string | null;
+  fiscalAddress: string;
+  city: string;
+  department: string | null;
+  hasRutDocument: boolean;
+  hasChamberDocument: boolean;
+  verificationStatus: DocumentVerificationStatus;
+  verificationNotes: string | null;
+  verifiedAt: string | null;
+  isDefault: boolean;
+  bankAccounts: BankAccountItem[];
+  linkedStores: Array<{ id: string; name: string }>;
+  linkedCabinHosts: Array<{ id: string; name: string }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PartnerLedgerItem {
+  id: string;
+  entityType: PartnerEntityType;
+  entityId: string | null;
+  entityName: string;
+  paymentId: string | null;
+  paymentReference: string | null;
+  orderCode: string | null;
+  cabinBookingCode: string | null;
+  grossAmount: number;
+  commissionPercentSnapshot: number;
+  fixedFeeSnapshot: number;
+  platformFeeAmount: number;
+  netPartnerAmount: number;
+  currency: string;
+  settlementStatus: SettlementStatus;
+  settledAt: string | null;
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface PartnerMonthlyChargeItem {
+  id: string;
+  entityType: PartnerEntityType;
+  entityId: string | null;
+  entityName: string;
+  subscriptionId: string | null;
+  addonName: string | null;
+  billingPeriod: string;
+  concept: string;
+  amount: number;
+  currency: string;
+  status: MonthlyChargeStatus;
+  dueDate: string | null;
+  paidAt: string | null;
+  incomeId: string | null;
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface PartnerBalanceRow {
+  entityType: PartnerEntityType;
+  entityId: string;
+  entityName: string;
+  ownerName: string;
+  ownerEmail: string;
+  effectiveCommissionPercent: number;
+  activeMonthlyAddonsTotal: number;
+  grossSalesTotal: number;
+  platformCommissionTotal: number;
+  netPendingPayout: number;
+  netSettledTotal: number;
+  pendingMonthlyCharges: number;
+  netAfterPendingCharges: number;
+  billingStatus: DocumentVerificationStatus | 'sin_perfil';
+  primaryBankSummary: string | null;
+}
+
+export interface MarketplaceFinanceOverview {
+  isGlobalView: boolean;
+  currency: string;
+  summary: {
+    grossPartnerVolume: number;
+    platformCommissionsEarned: number;
+    monthlyAddonsBilled: number;
+    monthlyAddonsCollected: number;
+    monthlyAddonsPending: number;
+    thirdPartyPendingPayout: number;
+    thirdPartySettledPayout: number;
+    platformOwnRevenueEstimate: number;
+  };
+  balances: PartnerBalanceRow[];
+  recentLedger: PartnerLedgerItem[];
+  monthlyCharges: PartnerMonthlyChargeItem[];
+}
+
+// ============================================================================
+// FASE 5 — PÁGINA PRINCIPAL CONFIGURABLE, RANKINGS Y MODERACIÓN DE RESEÑAS
+// ============================================================================
+
+export const HOME_VISIBILITY_MODES = ['all', 'custom'] as const;
+export type HomeVisibilityMode = (typeof HOME_VISIBILITY_MODES)[number];
+
+export const HOME_PRODUCTS_SORT_MODES = ['most_sold', 'featured', 'recent'] as const;
+export type HomeProductsSortMode = (typeof HOME_PRODUCTS_SORT_MODES)[number];
+
+export const HOME_STORE_VISIBILITY_MODES = ['all', 'featured_only', 'hidden'] as const;
+export type HomeStoreVisibilityMode = (typeof HOME_STORE_VISIBILITY_MODES)[number];
+
+export const HOME_CABINS_SORT_MODES = ['most_booked', 'top_rated', 'recent'] as const;
+export type HomeCabinsSortMode = (typeof HOME_CABINS_SORT_MODES)[number];
+
+export const GLOBAL_REVIEW_MODERATION_MODES = ['revision_manual', 'automatica'] as const;
+export type GlobalReviewModerationMode = (typeof GLOBAL_REVIEW_MODERATION_MODES)[number];
+
+export interface HomepageVisibilityConfig {
+  visibilityMode: HomeVisibilityMode;
+  showHero: boolean;
+  showPillars: boolean;
+  showCeremonies: boolean;
+  ceremoniesLimit: number;
+  showTopProducts: boolean;
+  topProductsLimit: number;
+  productsSortMode: HomeProductsSortMode;
+  storeVisibilityMode: HomeStoreVisibilityMode;
+  showTopCabins: boolean;
+  topCabinsLimit: number;
+  cabinsSortMode: HomeCabinsSortMode;
+  showFeaturedStores: boolean;
+  showCommunitySections: boolean;
+  showPartnerCta: boolean;
+}
+
+export interface GlobalReviewModerationConfig {
+  productsModerationMode: GlobalReviewModerationMode;
+  cabinsModerationMode: GlobalReviewModerationMode;
+}
+
+export interface FeaturedStorePublicCard {
+  id: string;
+  slug: string;
+  name: string;
+  shortDesc: string | null;
+  city: string;
+  department: string | null;
+  logoUrl: string | null;
+  coverImageUrl: string | null;
+  isOfficial: boolean;
+  productsCount: number;
+}
+
+export interface HomeRankedProductItem extends ProductItem {
+  unitsSold: number;
+}
+
+export interface HomeRankedCabinItem extends CabinPublicItem {
+  bookingsCount: number;
+}
+
+export interface PublicHomeShowcaseResponse {
+  config: HomepageVisibilityConfig;
+  topProducts: HomeRankedProductItem[];
+  topCabins: HomeRankedCabinItem[];
+  featuredStores: FeaturedStorePublicCard[];
+}
+
+export interface ProductReviewItem {
+  id: string;
+  productId: string;
+  orderId: string;
+  userId: string;
+  authorName: string;
+  rating: number;
+  comment: string;
+  moderationStatus: ReviewModerationStatus;
+  isPublic: boolean;
+  createdAt: string;
+}
+
+export interface CreateProductReviewResponse {
+  review: ProductReviewItem;
+  publishedImmediately: boolean;
+  message: string;
+}
+
+export interface EligibleProductReviewItem {
+  orderId: string;
+  orderCode: string;
+  orderDate: string;
+  productId: string;
+  productSlug: string;
+  productName: string;
+  imageUrl: string | null;
+  existingReview: ProductReviewItem | null;
+}
+
+export interface AdminReviewModerationItem {
+  id: string;
+  entityType: 'product' | 'cabin';
+  entityId: string;
+  entityName: string;
+  entitySlug: string;
+  partnerName: string;
+  authorName: string;
+  authorEmail: string;
+  orderOrBookingCode: string;
+  rating: number;
+  comment: string;
+  moderationStatus: ReviewModerationStatus;
+  moderationNotes: string | null;
+  moderatedAt: string | null;
+  isPublic: boolean;
+  createdAt: string;
+}
+
+export interface AdminReviewModerationListResponse {
+  data: AdminReviewModerationItem[];
+  pendingCount: number;
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
 }

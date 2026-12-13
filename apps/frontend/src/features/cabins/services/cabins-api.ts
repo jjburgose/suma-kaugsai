@@ -13,6 +13,8 @@ import type {
   CreateCabinHostInput,
   CreateCabinInput,
   CreateCabinReviewInput,
+  RequestEntityAddonsInput,
+  UpdateCabinHostGovernanceInput,
   UpdateCabinHostInput,
   UpdateCabinInput,
 } from '@suma-kaugsai/shared-validation';
@@ -71,6 +73,23 @@ export const cabinsApi = {
 
   updateHost(id: string, input: UpdateCabinHostInput): Promise<CabinHostAdminItem> {
     return apiRequest<CabinHostAdminItem>(`/cabins/hosts/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+
+  requestHostAddons(id: string, input: RequestEntityAddonsInput): Promise<CabinHostAdminItem> {
+    return apiRequest<CabinHostAdminItem>(`/cabins/hosts/${id}/addons/request`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateHostGovernance(
+    id: string,
+    input: UpdateCabinHostGovernanceInput,
+  ): Promise<CabinHostAdminItem> {
+    return apiRequest<CabinHostAdminItem>(`/cabins/hosts/${id}/governance`, {
       method: 'PATCH',
       body: JSON.stringify(input),
     });

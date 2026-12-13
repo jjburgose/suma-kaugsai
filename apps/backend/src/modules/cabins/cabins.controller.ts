@@ -18,14 +18,18 @@ import {
   createCabinHostSchema,
   createCabinReviewSchema,
   createCabinSchema,
+  requestEntityAddonsSchema,
   updateCabinAvailabilitySchema,
+  updateCabinHostGovernanceSchema,
   updateCabinHostSchema,
   updateCabinSchema,
   type CreateCabinBookingInput,
   type CreateCabinHostInput,
   type CreateCabinInput,
   type CreateCabinReviewInput,
+  type RequestEntityAddonsInput,
   type UpdateCabinAvailabilityInput,
+  type UpdateCabinHostGovernanceInput,
   type UpdateCabinHostInput,
   type UpdateCabinInput,
 } from '@suma-kaugsai/shared-validation';
@@ -98,8 +102,11 @@ export class CabinsController {
 
   @Post('hosts')
   @ApiBearerAuth()
-  @RequirePermissions(PERMISSIONS.CABINS_HOSTS_MANAGE)
-  @ApiOperation({ summary: 'Crea una entidad administradora de cabañas vinculada a un usuario' })
+  @RequireAnyPermission(PERMISSIONS.CABINS_HOSTS_MANAGE, PERMISSIONS.CABINS_HOSTS_CREATE_OWN)
+  @ApiOperation({
+    summary:
+      'Crea una entidad administradora de cabañas (soporta múltiples entidades por usuario anfitrión)',
+  })
   createHost(
     @Body(new ZodValidationPipe(createCabinHostSchema)) body: CreateCabinHostInput,
     @CurrentUser() actor: AuthenticatedUser,
@@ -110,8 +117,10 @@ export class CabinsController {
 
   @Patch('hosts/:id')
   @ApiBearerAuth()
-  @RequirePermissions(PERMISSIONS.CABINS_HOSTS_MANAGE)
-  @ApiOperation({ summary: 'Actualiza una entidad administradora de cabañas' })
+  @RequireAnyPermission(PERMISSIONS.CABINS_HOSTS_MANAGE, PERMISSIONS.CABINS_HOSTS_UPDATE_OWN)
+  @ApiOperation({
+    summary: 'Actualiza una entidad administradora de cabañas (propia para CABIN_ADMIN)',
+  })
   updateHost(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(updateCabinHostSchema)) body: UpdateCabinHostInput,
@@ -119,6 +128,38 @@ export class CabinsController {
     @Req() req: RequestWithAuth,
   ) {
     return this.cabinsService.updateHost(id, body, actor, this.extractMeta(req));
+  }
+
+  @Post('hosts/:id/addons/request')
+  @ApiBearerAuth()
+  @RequireAnyPermission(PERMISSIONS.CABINS_HOSTS_MANAGE, PERMISSIONS.CABINS_HOSTS_UPDATE_OWN)
+  @ApiOperation({
+    summary: 'Solicita servicios adicionales mensuales para una entidad de cabañas',
+  })
+  requestHostAddons(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(requestEntityAddonsSchema)) body: RequestEntityAddonsInput,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.cabinsService.requestHostAddons(id, body, actor, this.extractMeta(req));
+  }
+
+  @Patch('hosts/:id/governance')
+  @ApiBearerAuth()
+  @RequirePermissions(PERMISSIONS.CABINS_HOSTS_MANAGE)
+  @ApiOperation({
+    summary:
+      'Aprobación, tarifas independientes, servicios mensuales, visibilidad y matriz de capacidades de una entidad de cabañas',
+  })
+  updateHostGovernance(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(updateCabinHostGovernanceSchema))
+    body: UpdateCabinHostGovernanceInput,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.cabinsService.updateHostGovernance(id, body, actor, this.extractMeta(req));
   }
 
   // --- Reservas de Cabañas ---

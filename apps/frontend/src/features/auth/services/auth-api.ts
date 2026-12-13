@@ -1,5 +1,11 @@
-import type { AuthSessionResponse, AuthUser } from '@suma-kaugsai/shared-types';
 import type {
+  ActivatePartnerRoleResponse,
+  AuthSessionResponse,
+  AuthUser,
+  PublicRegistrationCommercialInfo,
+} from '@suma-kaugsai/shared-types';
+import type {
+  ActivatePartnerRoleInput,
   ForgotPasswordInput,
   LoginInput,
   RegisterInput,
@@ -9,6 +15,12 @@ import type {
 import { apiRequest } from '@/services/api-client';
 
 export const authApi = {
+  getRegistrationCommercialInfo(): Promise<PublicRegistrationCommercialInfo> {
+    return apiRequest<PublicRegistrationCommercialInfo>('/public/registration-commercial-info', {
+      skipAuth: true,
+    });
+  },
+
   register(input: RegisterInput): Promise<AuthSessionResponse> {
     return apiRequest<AuthSessionResponse>('/auth/register', {
       method: 'POST',
@@ -39,6 +51,13 @@ export const authApi = {
   updateOwnProfile(input: UpdateOwnProfileInput): Promise<AuthUser> {
     return apiRequest<AuthUser>('/auth/me/profile', {
       method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+
+  activatePartnerRole(input: ActivatePartnerRoleInput): Promise<ActivatePartnerRoleResponse> {
+    return apiRequest<ActivatePartnerRoleResponse>('/auth/me/activate-partner', {
+      method: 'POST',
       body: JSON.stringify(input),
     });
   },

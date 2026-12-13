@@ -17,6 +17,9 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Modal } from '@/components/ui/modal';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { TableExportButton, TablePagination } from '@/components/ui/table-pagination';
+import { useAdminWorkspaceStore } from '@/features/admin/store/workspace-store';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
 import { useAuthStore } from '@/features/auth/store/auth-store';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
@@ -31,27 +34,39 @@ import { ApiClientError } from '@/services/api-client';
 function AdminOrdersContent() {
   const queryClient = useQueryClient();
   const hasPermission = useAuthStore((s) => s.hasPermission);
-  const canUpdateStatus = hasPermission(PERMISSIONS.ORDERS_UPDATE_STATUS);
+  const activeStoreId = useAdminWorkspaceStore((s) => s.activeStoreId);
+  const scopedStoreId = activeStoreId !== 'all' ? activeStoreId : undefined;
+  const isGlobalOrdersAdmin = hasPermission(PERMISSIONS.ORDERS_UPDATE_STATUS);
+  const canUpdateStatus =
+    isGlobalOrdersAdmin || hasPermission(PERMISSIONS.ORDERS_UPDATE_STATUS_OWN_STORE);
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null,
   );
 
   const [selectedOrder, setSelectedOrder] = useState<OrderListItem | null>(null);
-  const [nextStatus, setNextStatus] = useState<OrderStatus>('pagado');
+  const [nextStatus, setNextStatus] = useState<OrderStatus>('en_preparacion');
   const [carrier, setCarrier] = useState('');
   const [tracking, setTracking] = useState('');
 
   const ordersQuery = useQuery({
-    queryKey: ['admin', 'orders', { search, statusFilter }],
+    queryKey: [
+      'admin',
+      'orders',
+      { search, statusFilter, scopedStoreId, isGlobalOrdersAdmin, page, pageSize },
+    ],
     queryFn: () =>
       storeApi.listOrders({
-        page: 1,
-        limit: 25,
+        page,
+        limit: pageSize,
         search,
         status: statusFilter || undefined,
+        storeId: scopedStoreId,
+        scope: isGlobalOrdersAdmin ? 'all' : 'store',
       }),
   });
 
@@ -81,8 +96,12 @@ function AdminOrdersContent() {
     },
   });
 
+  function getAllowedTransitions(status: OrderStatus): OrderStatus[] {
+    return VALID_ORDER_TRANSITIONS[status].filter((st) => isGlobalOrdersAdmin || st !== 'pagado');
+  }
+
   function openStatusModal(order: OrderListItem) {
-    const allowed = VALID_ORDER_TRANSITIONS[order.status];
+    const allowed = getAllowedTransitions(order.status);
     setSelectedOrder(order);
     setNextStatus(allowed[0] ?? order.status);
     setCarrier(order.shippingCarrier ?? '');
@@ -93,15 +112,46 @@ function AdminOrdersContent() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-earth">
-          Operación Comercial
-        </p>
-        <h1 className="font-serif text-4xl font-semibold text-brand-forest">Pedidos</h1>
-        <p className="mt-1 text-sm text-brand-ink/70">
-          Gestión de pedidos en 9 estados, alistamiento, guías de envío y reversión automática de
-          stock en cancelaciones.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-earth">
+            Operación Comercial
+          </p>
+          <h1 className="font-serif text-4xl font-semibold text-brand-forest">Pedidos</h1>
+          <p className="mt-1 text-sm text-brand-ink/70">
+            Gestión de pedidos en 9 estados, alistamiento, guías de envío y reversión automática de
+            stock en cancelaciones.
+          </p>
+        </div>
+        <TableExportButton
+          fileName="pedidos_tienda"
+          sheetName="Pedidos"
+          entityScope="store"
+          fetchRows={async () => {
+            const res = await storeApi.listOrders({
+              page: 1,
+              limit: 100,
+              search,
+              status: statusFilter || undefined,
+              storeId: scopedStoreId,
+              scope: isGlobalOrdersAdmin ? 'all' : 'store',
+            });
+            return res.items;
+          }}
+          columns={[
+            { header: 'Código', value: (o) => o.code },
+            { header: 'Grupo Checkout', value: (o) => o.checkoutGroupCode ?? '' },
+            { header: 'Tienda', value: (o) => o.storeName ?? 'Tienda Oficial' },
+            { header: 'Cliente', value: (o) => o.customerName },
+            { header: 'Correo', value: (o) => o.customerEmail },
+            { header: 'Entrega', value: (o) => DELIVERY_METHOD_LABELS[o.deliveryMethod] },
+            { header: 'Transportadora', value: (o) => o.shippingCarrier ?? '' },
+            { header: 'Guía', value: (o) => o.trackingNumber ?? '' },
+            { header: 'Total (COP)', value: (o) => o.total },
+            { header: 'Estado', value: (o) => ORDER_STATUS_LABELS[o.status] },
+            { header: 'Fecha', value: (o) => new Date(o.createdAt).toLocaleString('es-CO') },
+          ]}
+        />
       </div>
 
       {feedback && <Alert variant={feedback.type}>{feedback.message}</Alert>}
@@ -113,24 +163,31 @@ function AdminOrdersContent() {
               <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-brand-ink/45" />
               <Input
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
                 placeholder="Buscar por código PED- o cliente..."
                 className="pl-9"
               />
             </div>
             <div className="md:col-span-5">
-              <select
+              <SearchableSelect
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="flex h-10 w-full rounded-md border border-brand-forest/20 bg-white px-3 text-sm"
-              >
-                <option value="">Todos los estados (9)</option>
-                {ORDER_STATUSES.map((st) => (
-                  <option key={st} value={st}>
-                    {ORDER_STATUS_LABELS[st]}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => {
+                  setStatusFilter(val);
+                  setPage(1);
+                }}
+                placeholder="Todos los estados (9)"
+                searchPlaceholder="Buscar estado..."
+                options={[
+                  { value: '', label: 'Todos los estados (9)' },
+                  ...ORDER_STATUSES.map((st) => ({
+                    value: st,
+                    label: ORDER_STATUS_LABELS[st],
+                  })),
+                ]}
+              />
             </div>
           </div>
         </CardHeader>
@@ -151,6 +208,7 @@ function AdminOrdersContent() {
                 <thead>
                   <tr className="border-b border-brand-forest/15 text-xs uppercase text-brand-ink/60">
                     <th className="py-3 pr-4">Código / Cliente</th>
+                    <th className="py-3 pr-4">Tienda</th>
                     <th className="py-3 pr-4">Entrega</th>
                     <th className="py-3 pr-4">Total</th>
                     <th className="py-3 pr-4">Estado</th>
@@ -159,15 +217,25 @@ function AdminOrdersContent() {
                 </thead>
                 <tbody className="divide-y divide-brand-forest/10">
                   {orders.map((order) => {
-                    const allowedNext = VALID_ORDER_TRANSITIONS[order.status];
+                    const allowedNext = getAllowedTransitions(order.status);
                     return (
                       <tr key={order.id}>
                         <td className="py-3 pr-4">
-                          <p className="font-mono text-xs font-semibold text-brand-earth">
-                            {order.code}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="font-mono text-xs font-semibold text-brand-earth">
+                              {order.code}
+                            </p>
+                            {order.checkoutGroupCode && (
+                              <span className="rounded bg-brand-sand px-1.5 py-0.5 font-mono text-[10px] text-brand-ink/70">
+                                {order.checkoutGroupCode}
+                              </span>
+                            )}
+                          </div>
                           <p className="font-medium text-brand-forest">{order.customerName}</p>
                           <p className="text-xs text-brand-ink/60">{order.customerEmail}</p>
+                        </td>
+                        <td className="py-3 pr-4 text-xs text-brand-forest">
+                          {order.storeName ?? 'Tienda Oficial'}
                         </td>
                         <td className="py-3 pr-4 text-xs text-brand-ink/75">
                           <p>{DELIVERY_METHOD_LABELS[order.deliveryMethod]}</p>
@@ -205,6 +273,18 @@ function AdminOrdersContent() {
               </table>
             </div>
           )}
+          <TablePagination
+            page={ordersQuery.data?.pagination.page ?? page}
+            totalPages={ordersQuery.data?.pagination.totalPages ?? 1}
+            totalItems={ordersQuery.data?.pagination.total ?? orders.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(next) => {
+              setPageSize(next);
+              setPage(1);
+            }}
+            itemLabel="pedidos"
+          />
         </CardContent>
       </Card>
 
@@ -216,6 +296,12 @@ function AdminOrdersContent() {
       >
         {selectedOrder && (
           <div className="space-y-4">
+            {!isGlobalOrdersAdmin && (
+              <Alert variant="info">
+                Los pagos son verificados exclusivamente por Suma Kaugsai. Desde tu tienda puedes
+                gestionar la preparación, despacho y entrega una vez el pago esté confirmado.
+              </Alert>
+            )}
             <div className="space-y-1">
               <Label>Nuevo estado</Label>
               <select
@@ -223,7 +309,7 @@ function AdminOrdersContent() {
                 onChange={(e) => setNextStatus(e.target.value as OrderStatus)}
                 className="flex h-10 w-full rounded-md border border-brand-forest/20 bg-white px-3 text-sm"
               >
-                {VALID_ORDER_TRANSITIONS[selectedOrder.status].map((st) => (
+                {getAllowedTransitions(selectedOrder.status).map((st) => (
                   <option key={st} value={st}>
                     {ORDER_STATUS_LABELS[st]}
                   </option>
@@ -270,7 +356,9 @@ function AdminOrdersContent() {
 
 export default function AdminOrdersPage() {
   return (
-    <AuthGuard requiredPermission={PERMISSIONS.ORDERS_READ}>
+    <AuthGuard
+      requiredAnyPermission={[PERMISSIONS.ORDERS_READ, PERMISSIONS.ORDERS_READ_OWN_STORE]}
+    >
       <AdminOrdersContent />
     </AuthGuard>
   );

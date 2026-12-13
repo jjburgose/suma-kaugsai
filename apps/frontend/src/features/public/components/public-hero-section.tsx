@@ -39,7 +39,7 @@ export function PublicHeroSection() {
               </Link>
             </Button>
             <Button asChild variant="outline" size="lg">
-              <Link href="/tienda">Visitar tienda cultural</Link>
+              <Link href="/tienda">Visitar tienda artesanal</Link>
             </Button>
           </div>
           <p className="text-xs leading-relaxed text-brand-ink/65">

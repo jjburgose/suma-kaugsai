@@ -90,7 +90,7 @@ export function SiteFooter() {
               </li>
               <li>
                 <Link href="/tienda" className="hover:text-white">
-                  Tienda cultural
+                  Tienda artesanal
                 </Link>
               </li>
               <li>

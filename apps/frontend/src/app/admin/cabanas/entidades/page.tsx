@@ -1,9 +1,23 @@
 'use client';
 
-import { PERMISSIONS, type CabinHostAdminItem } from '@suma-kaugsai/shared-types';
+import {
+  PERMISSIONS,
+  type ApprovalStatus,
+  type CabinHostAdminItem,
+} from '@suma-kaugsai/shared-types';
 import { createCabinHostSchema } from '@suma-kaugsai/shared-validation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, Edit3, Loader2, Plus, Search } from 'lucide-react';
+import {
+  Building2,
+  CheckCircle2,
+  Edit3,
+  Loader2,
+  MessageCircle,
+  Plus,
+  Search,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -13,22 +27,49 @@ import { ImageUploadField } from '@/components/ui/image-upload-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Modal } from '@/components/ui/modal';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { SocialLinksFields } from '@/components/ui/social-links-fields';
+import { TableExportButton, TablePagination } from '@/components/ui/table-pagination';
 import { adminApi } from '@/features/admin/services/admin-api';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
 import { useAuthStore } from '@/features/auth/store/auth-store';
 import { cabinsApi } from '@/features/cabins/services/cabins-api';
+import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
+import { EntityGovernanceModal } from '@/features/stores/components/entity-governance-modal';
+import { storesApi } from '@/features/stores/services/stores-api';
+import { useClientPagination } from '@/hooks/use-table-tools';
+import { buildWhatsAppWebUrl, cleanSocialLinksMap } from '@/lib/contact-links';
 import { resolveMediaUrl } from '@/lib/media';
 import { ApiClientError } from '@/services/api-client';
 
-type HostModalSection = 'public' | 'private';
+type HostModalSection = 'public' | 'private' | 'policies';
+
+const APPROVAL_LABELS: Record<ApprovalStatus, string> = {
+  borrador: 'Borrador',
+  pendiente_revision: 'Pendiente revisión',
+  aprobada: 'Aprobada',
+  rechazada: 'Rechazada',
+  suspendida: 'Suspendida',
+};
+
+const APPROVAL_VARIANTS: Record<ApprovalStatus, 'success' | 'ochre' | 'earth' | 'muted'> = {
+  borrador: 'muted',
+  pendiente_revision: 'ochre',
+  aprobada: 'success',
+  rechazada: 'earth',
+  suspendida: 'muted',
+};
 
 function AdminCabinHostsContent() {
   const queryClient = useQueryClient();
   const hasPermission = useAuthStore((s) => s.hasPermission);
-  const canListUsers = hasPermission(PERMISSIONS.USERS_READ);
+  const canManageAll = hasPermission(PERMISSIONS.CABINS_HOSTS_MANAGE);
+  const canCreate =
+    canManageAll || hasPermission(PERMISSIONS.CABINS_HOSTS_CREATE_OWN);
+  const canListUsers = hasPermission(PERMISSIONS.USERS_READ) && canManageAll;
 
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [approvalFilter, setApprovalFilter] = useState<'all' | ApprovalStatus>('all');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null,
   );
@@ -41,19 +82,35 @@ function AdminCabinHostsContent() {
     userId: '',
     name: '',
     shortDesc: '',
+    culturalFocus: '',
     city: '',
     department: '',
     logoUrl: '',
+    coverImageUrl: '',
     exactAddress: '',
     contactEmail: '',
     contactPhone: '',
     contactWhatsapp: '',
+    socialLinks: {} as Record<string, string>,
+    checkInTime: '15:00',
+    checkOutTime: '12:00',
+    policies: '',
     isActive: true,
   });
+
+  const [governanceTarget, setGovernanceTarget] = useState<CabinHostAdminItem | null>(null);
+  const [requestAddonsTarget, setRequestAddonsTarget] = useState<CabinHostAdminItem | null>(null);
+  const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
+  const [addonRequestNotes, setAddonRequestNotes] = useState('');
 
   const hostsQuery = useQuery({
     queryKey: ['admin', 'cabin-hosts'],
     queryFn: () => cabinsApi.listHosts(true),
+  });
+
+  const tariffsQuery = useQuery({
+    queryKey: ['admin', 'marketplace', 'tariffs'],
+    queryFn: () => storesApi.getTariffsOverview(),
   });
 
   const usersQuery = useQuery({
@@ -64,12 +121,23 @@ function AdminCabinHostsContent() {
 
   const hosts = useMemo(() => hostsQuery.data ?? [], [hostsQuery.data]);
   const usersList = usersQuery.data?.items ?? [];
+  const cabinAddonsCatalog = useMemo(
+    () =>
+      (tariffsQuery.data?.addons ?? []).filter(
+        (a) => a.isActive && (a.scope === 'cabana' || a.scope === 'ambos'),
+      ),
+    [tariffsQuery.data],
+  );
+
+  const pendingCount = useMemo(
+    () => hosts.filter((h) => h.approvalStatus === 'pendiente_revision').length,
+    [hosts],
+  );
 
   const filteredHosts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return hosts.filter((h) => {
-      if (statusFilter === 'active' && !h.isActive) return false;
-      if (statusFilter === 'inactive' && h.isActive) return false;
+      if (approvalFilter !== 'all' && h.approvalStatus !== approvalFilter) return false;
       if (!q) return true;
       return (
         h.name.toLowerCase().includes(q) ||
@@ -79,21 +147,29 @@ function AdminCabinHostsContent() {
         h.userEmail.toLowerCase().includes(q)
       );
     });
-  }, [hosts, search, statusFilter]);
+  }, [hosts, search, approvalFilter]);
+
+  const hostsPagination = useClientPagination(filteredHosts, 10);
 
   const saveMutation = useMutation({
     mutationFn: () => {
       const payload = {
-        userId: form.userId,
+        ...(canManageAll && form.userId ? { userId: form.userId } : {}),
         name: form.name.trim(),
         shortDesc: form.shortDesc.trim(),
+        culturalFocus: form.culturalFocus.trim(),
         city: form.city.trim(),
         department: form.department.trim(),
-        logoUrl: form.logoUrl || undefined,
+        logoUrl: form.logoUrl || '',
+        coverImageUrl: form.coverImageUrl || '',
         exactAddress: form.exactAddress.trim(),
         contactEmail: form.contactEmail.trim(),
         contactPhone: form.contactPhone.trim(),
         contactWhatsapp: form.contactWhatsapp.trim(),
+        socialLinks: cleanSocialLinksMap(form.socialLinks),
+        checkInTime: form.checkInTime.trim(),
+        checkOutTime: form.checkOutTime.trim(),
+        policies: form.policies.trim(),
         isActive: form.isActive,
       };
 
@@ -115,7 +191,9 @@ function AdminCabinHostsContent() {
         type: 'success',
         message: editing
           ? 'Entidad anfitriona actualizada correctamente.'
-          : 'Entidad anfitriona creada y vinculada al usuario.',
+          : canManageAll
+            ? 'Entidad anfitriona creada y vinculada al usuario.'
+            : 'Nueva entidad de cabañas creada y enviada a revisión del administrador.',
       });
       void queryClient.invalidateQueries({ queryKey: ['admin', 'cabin-hosts'] });
     },
@@ -124,21 +202,56 @@ function AdminCabinHostsContent() {
     },
   });
 
+  const requestAddonsMutation = useMutation({
+    mutationFn: () => {
+      if (!requestAddonsTarget || selectedAddonIds.length === 0) {
+        throw new Error('Selecciona al menos un servicio adicional para solicitar.');
+      }
+      return cabinsApi.requestHostAddons(requestAddonsTarget.id, {
+        addonIds: selectedAddonIds,
+        notes: addonRequestNotes,
+      });
+    },
+    onSuccess: () => {
+      setRequestAddonsTarget(null);
+      setSelectedAddonIds([]);
+      setAddonRequestNotes('');
+      setFeedback({
+        type: 'success',
+        message:
+          'Solicitud de servicios adicionales enviada al administrador de Suma Kaugsai para aprobación.',
+      });
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'cabin-hosts'] });
+    },
+    onError: (err) => {
+      setFeedback({
+        type: 'error',
+        message: err instanceof ApiClientError ? err.message : (err as Error).message,
+      });
+    },
+  });
+
   function openCreate() {
     setEditing(null);
     setFormError(null);
     setSection('public');
     setForm({
-      userId: usersList[0]?.id ?? '',
+      userId: canManageAll ? (usersList[0]?.id ?? '') : '',
       name: '',
       shortDesc: '',
+      culturalFocus: '',
       city: '',
       department: '',
       logoUrl: '',
+      coverImageUrl: '',
       exactAddress: '',
       contactEmail: '',
       contactPhone: '',
       contactWhatsapp: '',
+      socialLinks: {},
+      checkInTime: '15:00',
+      checkOutTime: '12:00',
+      policies: '',
       isActive: true,
     });
     setModalOpen(true);
@@ -152,13 +265,19 @@ function AdminCabinHostsContent() {
       userId: host.userId,
       name: host.name,
       shortDesc: host.shortDesc ?? '',
+      culturalFocus: host.culturalFocus ?? '',
       city: host.city,
       department: host.department ?? '',
       logoUrl: host.logoUrl ?? '',
+      coverImageUrl: host.coverImageUrl ?? '',
       exactAddress: host.exactAddress ?? '',
       contactEmail: host.contactEmail ?? '',
       contactPhone: host.contactPhone ?? '',
       contactWhatsapp: host.contactWhatsapp ?? '',
+      socialLinks: { ...(host.socialLinks ?? {}) },
+      checkInTime: host.checkInTime ?? '15:00',
+      checkOutTime: host.checkOutTime ?? '12:00',
+      policies: host.policies ?? '',
       isActive: host.isActive,
     });
     setModalOpen(true);
@@ -169,20 +288,50 @@ function AdminCabinHostsContent() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-serif text-3xl font-semibold text-brand-forest">
-            Entidades Anfitrionas
+            {canManageAll ? 'Entidades Anfitrionas de Cabañas' : 'Mis Entidades de Cabañas'}
           </h1>
           <p className="text-sm text-brand-ink/70">
-            Registra empresas o entidades administradoras de cabañas y vincúlalas a un usuario
-            (rol <code className="font-mono">CABIN_ADMIN</code>). Sus contactos permanecen ocultos
-            hasta que se confirme el pago.
+            {canManageAll
+              ? 'Aprueba entidades o personas que alquilan cabañas, configura tarifas independientes, servicios mensuales y permisos.'
+              : 'Administra una o múltiples entidades/complejos de cabañas: marca, logo, horarios, políticas y datos privados post-pago.'}
           </p>
         </div>
 
-        <Button onClick={openCreate}>
-          <Plus className="mr-2 h-4 w-4" />
-          Nueva entidad anfitriona
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <TableExportButton
+            fileName="entidades_cabanas"
+            sheetName="Entidades Cabañas"
+            entityScope="cabin_host"
+            rows={filteredHosts}
+            columns={[
+              { header: 'Entidad', value: (h) => h.name },
+              { header: 'Ciudad', value: (h) => h.city },
+              { header: 'Departamento', value: (h) => h.department ?? '' },
+              { header: 'Responsable', value: (h) => h.userName },
+              { header: 'Correo', value: (h) => h.userEmail },
+              { header: 'Estado aprobación', value: (h) => APPROVAL_LABELS[h.approvalStatus] },
+              { header: 'Comisión (%)', value: (h) => h.effectiveCommissionPercent },
+              { header: 'Cabañas', value: (h) => h.cabinsCount },
+              { header: 'Marca pública', value: (h) => h.showBrandPublicly },
+              { header: 'Contacto público', value: (h) => h.showContactPublicly },
+              { header: 'Activa', value: (h) => h.isActive },
+            ]}
+          />
+          {canCreate && (
+            <Button onClick={openCreate}>
+              <Plus className="mr-2 h-4 w-4" />
+              Nueva entidad anfitriona
+            </Button>
+          )}
+        </div>
       </div>
+
+      {canManageAll && pendingCount > 0 && (
+        <Alert variant="info">
+          Tienes <strong>{pendingCount}</strong> entidad(es) anfitriona(s) pendiente(s) de
+          aprobación y asignación de tarifas.
+        </Alert>
+      )}
 
       {feedback && (
         <Alert variant={feedback.type === 'success' ? 'success' : 'error'}>
@@ -208,17 +357,21 @@ function AdminCabinHostsContent() {
                   className="h-9 pl-8 text-xs"
                 />
               </div>
-              <select
-                value={statusFilter}
-                onChange={(e) =>
-                  setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')
-                }
-                className="h-9 rounded-md border border-brand-forest/20 bg-white px-2.5 text-xs text-brand-forest"
-              >
-                <option value="all">Todas</option>
-                <option value="active">Activas</option>
-                <option value="inactive">Inactivas</option>
-              </select>
+              <div className="w-48">
+                <SearchableSelect
+                  size="sm"
+                  value={approvalFilter}
+                  onChange={(val) => setApprovalFilter(val as 'all' | ApprovalStatus)}
+                  searchPlaceholder="Buscar estado..."
+                  options={[
+                    { value: 'all', label: 'Todos los estados' },
+                    { value: 'pendiente_revision', label: 'Pendientes revisión' },
+                    { value: 'aprobada', label: 'Aprobadas' },
+                    { value: 'rechazada', label: 'Rechazadas' },
+                    { value: 'suspendida', label: 'Suspendidas' },
+                  ]}
+                />
+              </div>
             </div>
           </div>
         </CardHeader>
@@ -231,7 +384,7 @@ function AdminCabinHostsContent() {
           ) : filteredHosts.length === 0 ? (
             <p className="py-8 text-center text-sm text-brand-ink/65">
               {hosts.length === 0
-                ? 'Aún no hay entidades anfitrionas creadas. Crea la primera para vincular cabañas.'
+                ? 'Aún no hay entidades anfitrionas creadas. Crea la primera para vincular tus cabañas.'
                 : 'No se encontraron entidades con ese criterio de búsqueda.'}
             </p>
           ) : (
@@ -239,137 +392,227 @@ function AdminCabinHostsContent() {
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-brand-forest/15 text-xs uppercase text-brand-ink/60">
-                    <th className="py-3 pr-4">Entidad / Descripción</th>
-                    <th className="py-3 pr-4">Usuario vinculado</th>
-                    <th className="py-3 pr-4">Ubicación y Contacto (Privado)</th>
+                    <th className="py-3 pr-4">Entidad / Ubicación</th>
+                    <th className="py-3 pr-4">Responsable</th>
+                    <th className="py-3 pr-4">Tarifa y Mensuales</th>
                     <th className="py-3 pr-4">Cabañas</th>
                     <th className="py-3 pr-4">Estado</th>
                     <th className="py-3 text-right">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-brand-forest/10">
-                  {filteredHosts.map((host) => (
-                    <tr key={host.id}>
-                      <td className="py-3 pr-4">
-                        <div className="flex items-center gap-2.5">
-                          {resolveMediaUrl(host.logoUrl) ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={resolveMediaUrl(host.logoUrl)!}
-                              alt={host.name}
-                              className="h-9 w-9 rounded-full object-cover ring-1 ring-brand-forest/15"
-                            />
-                          ) : (
-                            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-sand text-brand-forest">
-                              <Building2 className="h-4 w-4" />
-                            </span>
-                          )}
-                          <div>
-                            <p className="font-medium text-brand-forest">{host.name}</p>
-                            <p className="line-clamp-1 max-w-xs text-xs text-brand-ink/65">
-                              {host.shortDesc}
-                            </p>
+                  {hostsPagination.paginatedItems.map((host) => {
+                    const activeAddons = (host.addons ?? []).filter((a) => a.status === 'activo');
+                    const requestedAddons = (host.addons ?? []).filter(
+                      (a) => a.status === 'solicitado',
+                    );
+                    const monthlySum = activeAddons.reduce(
+                      (sum, a) => sum + a.effectiveMonthlyPrice,
+                      0,
+                    );
+
+                    return (
+                      <tr key={host.id}>
+                        <td className="py-3 pr-4">
+                          <div className="flex items-center gap-2.5">
+                            {resolveMediaUrl(host.logoUrl) ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={resolveMediaUrl(host.logoUrl)!}
+                                alt={host.name}
+                                className="h-9 w-9 rounded-full object-cover ring-1 ring-brand-forest/15"
+                              />
+                            ) : (
+                              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-sand text-brand-forest">
+                                <Building2 className="h-4 w-4" />
+                              </span>
+                            )}
+                            <div>
+                              <p className="font-medium text-brand-forest">{host.name}</p>
+                              <p className="text-[11px] text-brand-ink/65">
+                                {host.city}
+                                {host.department ? `, ${host.department}` : ''}
+                              </p>
+                            </div>
                           </div>
-                        </div>
-                      </td>
-                      <td className="py-3 pr-4 text-xs">
-                        <p className="font-medium text-brand-forest">{host.userName}</p>
-                        <p className="text-brand-ink/65">{host.userEmail}</p>
-                      </td>
-                      <td className="py-3 pr-4 text-xs text-brand-ink/75">
-                        <p className="font-medium">
-                          {host.city}
-                          {host.department ? `, ${host.department}` : ''}
-                        </p>
-                        <p className="text-[11px] text-brand-ink/60">
-                          {host.contactPhone || 'Sin teléfono'} ·{' '}
-                          {host.contactEmail || 'Sin correo'}
-                        </p>
-                      </td>
-                      <td className="py-3 pr-4 text-xs font-semibold text-brand-forest">
-                        {host.cabinsCount}
-                      </td>
-                      <td className="py-3 pr-4">
-                        <Badge variant={host.isActive ? 'success' : 'muted'}>
-                          {host.isActive ? 'Activa' : 'Inactiva'}
-                        </Badge>
-                      </td>
-                      <td className="py-3 text-right">
-                        <Button variant="ghost" size="sm" onClick={() => openEdit(host)}>
-                          <Edit3 className="h-4 w-4" />
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td className="py-3 pr-4 text-xs">
+                          <p className="font-medium text-brand-forest">{host.userName}</p>
+                          <p className="text-brand-ink/65">{host.userEmail}</p>
+                          {canManageAll && (host.contactWhatsapp || host.contactPhone) && (
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                              <span className="text-[11px] text-brand-ink/65">
+                                {host.contactWhatsapp || host.contactPhone}
+                              </span>
+                              {(() => {
+                                const wa = buildWhatsAppWebUrl(
+                                  host.contactWhatsapp || host.contactPhone,
+                                  `Hola ${host.userName}, te escribimos desde Suma Kaugsai sobre tu entidad de cabañas "${host.name}".`,
+                                );
+                                return wa ? (
+                                  <a
+                                    href={wa}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 rounded bg-emerald-700/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 hover:bg-emerald-700 hover:text-white"
+                                    title="Abrir WhatsApp Web"
+                                  >
+                                    <MessageCircle className="h-3 w-3" />
+                                    WhatsApp Web
+                                  </a>
+                                ) : null;
+                              })()}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 pr-4 text-xs">
+                          <p className="font-semibold text-brand-forest">
+                            {host.effectiveCommissionPercent}% reserva{' '}
+                            <span className="font-normal text-brand-ink/60">
+                              ({host.useGlobalCommission ? 'Global' : 'Personalizada'})
+                            </span>
+                          </p>
+                          {monthlySum > 0 ? (
+                            <p className="text-[11px] text-brand-earth">
+                              +{formatCurrencyCOP(monthlySum)}/mes ({activeAddons.length} serv.)
+                            </p>
+                          ) : (
+                            <p className="text-[11px] text-brand-ink/55">Sin mensualidad</p>
+                          )}
+                          {requestedAddons.length > 0 && (
+                            <Badge variant="ochre" className="mt-1 text-[10px]">
+                              {requestedAddons.length} solicitado(s)
+                            </Badge>
+                          )}
+                        </td>
+                        <td className="py-3 pr-4 text-xs font-semibold text-brand-forest">
+                          {host.cabinsCount}
+                        </td>
+                        <td className="py-3 pr-4">
+                          <Badge variant={APPROVAL_VARIANTS[host.approvalStatus]}>
+                            {APPROVAL_LABELS[host.approvalStatus]}
+                          </Badge>
+                        </td>
+                        <td className="py-3 text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            {(canManageAll || host.capabilities?.canManageBranding) && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                title="Editar entidad"
+                                onClick={() => openEdit(host)}
+                              >
+                                <Edit3 className="h-4 w-4" />
+                              </Button>
+                            )}
+                            {!canManageAll && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setRequestAddonsTarget(host);
+                                  setSelectedAddonIds([]);
+                                  setAddonRequestNotes('');
+                                }}
+                              >
+                                <Sparkles className="mr-1 h-3.5 w-3.5 text-brand-ochre" />
+                                Servicios
+                              </Button>
+                            )}
+                            {canManageAll && (
+                              <Button
+                                variant={
+                                  host.approvalStatus === 'pendiente_revision'
+                                    ? 'default'
+                                    : 'outline'
+                                }
+                                size="sm"
+                                onClick={() => setGovernanceTarget(host)}
+                              >
+                                <ShieldCheck className="mr-1 h-3.5 w-3.5" />
+                                {host.approvalStatus === 'pendiente_revision'
+                                  ? 'Revisar / Aprobar'
+                                  : 'Tarifas y Permisos'}
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           )}
+          <TablePagination
+            page={hostsPagination.page}
+            totalPages={hostsPagination.totalPages}
+            totalItems={hostsPagination.total}
+            pageSize={hostsPagination.pageSize}
+            onPageChange={hostsPagination.setPage}
+            onPageSizeChange={hostsPagination.setPageSize}
+            itemLabel="entidades"
+          />
         </CardContent>
       </Card>
 
-      {/* Modal Entidad Anfitriona (2 secciones compactas) */}
+      {/* Modal Crear / Editar Entidad Anfitriona */}
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title={editing ? 'Editar entidad anfitriona' : 'Nueva entidad anfitriona'}
-        description="Asocia una empresa o administrador de cabañas a un usuario existente."
+        description="Configura la identidad visual, contacto privado post-pago y reglas de alojamiento."
         maxWidthClassName="max-w-2xl"
       >
         <div className="space-y-4">
-          <div className="flex gap-1.5 border-b border-brand-forest/15 pb-3">
-            <button
-              type="button"
-              onClick={() => setSection('public')}
-              className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
-                section === 'public'
-                  ? 'bg-brand-forest text-white'
-                  : 'bg-brand-sand/60 text-brand-forest'
-              }`}
-            >
-              1. Perfil Público y Usuario
-            </button>
-            <button
-              type="button"
-              onClick={() => setSection('private')}
-              className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
-                section === 'private'
-                  ? 'bg-brand-forest text-white'
-                  : 'bg-brand-sand/60 text-brand-forest'
-              }`}
-            >
-              2. Contacto Privado (post-pago)
-            </button>
+          <div className="flex flex-wrap gap-1.5 border-b border-brand-forest/15 pb-3">
+            {(
+              [
+                ['public', '1. Identidad y Marca'],
+                ['private', '2. Contacto Privado (post-pago)'],
+                ['policies', '3. Horarios y Políticas'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setSection(key)}
+                className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
+                  section === key
+                    ? 'bg-brand-forest text-white'
+                    : 'bg-brand-sand/60 text-brand-forest'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
 
           {formError && <Alert variant="error">{formError}</Alert>}
 
-          {section === 'public' ? (
+          {section === 'public' && (
             <div className="space-y-3">
-              <div className="space-y-1">
-                <Label>Usuario administrador vinculado *</Label>
-                <select
-                  value={form.userId}
-                  onChange={(e) => setForm((f) => ({ ...f, userId: e.target.value }))}
-                  className="h-10 w-full rounded-md border border-brand-forest/20 bg-white px-3 text-sm"
-                >
-                  <option value="">Selecciona un usuario...</option>
-                  {usersList.map((u) => {
-                    const displayName = u.profile
-                      ? `${u.profile.firstName} ${u.profile.lastName}`.trim()
-                      : u.email;
-                    return (
-                      <option key={u.id} value={u.id}>
-                        {displayName} — {u.email} ({u.roles.map((r) => r.code).join(', ')})
-                      </option>
-                    );
-                  })}
-                </select>
-                <p className="text-[11px] text-brand-ink/60">
-                  Recuerda asignar el rol <code className="font-mono">CABIN_ADMIN</code> a este
-                  usuario en <em>Usuarios</em> para que gestione sus cabañas.
-                </p>
-              </div>
+              {canManageAll && (
+                <div className="space-y-1">
+                  <Label>Usuario administrador vinculado *</Label>
+                  <SearchableSelect
+                    value={form.userId}
+                    onChange={(val) => setForm((f) => ({ ...f, userId: val }))}
+                    placeholder="Selecciona un usuario..."
+                    searchPlaceholder="Buscar por nombre o correo..."
+                    options={usersList.map((u) => {
+                      const displayName = u.profile
+                        ? `${u.profile.firstName} ${u.profile.lastName}`.trim()
+                        : u.email;
+                      return {
+                        value: u.id,
+                        label: displayName,
+                        description: u.email,
+                      };
+                    })}
+                  />
+                </div>
+              )}
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
@@ -391,28 +634,48 @@ function AdminCabinHostsContent() {
               </div>
 
               <div className="space-y-1">
-                <Label>Breve descripción pública de la entidad</Label>
+                <Label>Enfoque natural / cultural del alojamiento</Label>
                 <textarea
                   rows={2}
-                  value={form.shortDesc}
-                  onChange={(e) => setForm((f) => ({ ...f, shortDesc: e.target.value }))}
-                  placeholder="Presentación breve visible en el catálogo (sin teléfonos ni correo)"
+                  value={form.culturalFocus}
+                  onChange={(e) => setForm((f) => ({ ...f, culturalFocus: e.target.value }))}
+                  placeholder="Describe la propuesta natural, ecoturística o cultural de tus cabañas..."
                   className="w-full rounded-md border border-brand-forest/20 bg-white px-3 py-2 text-sm"
                 />
               </div>
 
-              <ImageUploadField
-                label="Logo o imagen de la entidad (opcional)"
-                category="cabins"
-                value={form.logoUrl}
-                onChange={(url) => setForm((f) => ({ ...f, logoUrl: url }))}
-              />
+              <div className="space-y-1">
+                <Label>Breve descripción pública</Label>
+                <Input
+                  value={form.shortDesc}
+                  onChange={(e) => setForm((f) => ({ ...f, shortDesc: e.target.value }))}
+                  placeholder="Presentación breve sin teléfonos ni correo"
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <ImageUploadField
+                  label="Logo de la entidad"
+                  category="cabins"
+                  shape="circle"
+                  value={form.logoUrl}
+                  onChange={(url) => setForm((f) => ({ ...f, logoUrl: url }))}
+                />
+                <ImageUploadField
+                  label="Imagen de portada / paisaje"
+                  category="cabins"
+                  value={form.coverImageUrl}
+                  onChange={(url) => setForm((f) => ({ ...f, coverImageUrl: url }))}
+                />
+              </div>
             </div>
-          ) : (
+          )}
+
+          {section === 'private' && (
             <div className="space-y-3">
               <Alert variant="info">
                 Estos datos se mantienen ocultos en las búsquedas públicas y solo se entregan al
-                huésped cuando su pago es verificado.
+                huésped cuando su pago es verificado (salvo servicio adicional activo).
               </Alert>
               <div className="space-y-1">
                 <Label>Dirección exacta principal</Label>
@@ -429,7 +692,6 @@ function AdminCabinHostsContent() {
                     type="email"
                     value={form.contactEmail}
                     onChange={(e) => setForm((f) => ({ ...f, contactEmail: e.target.value }))}
-                    placeholder="reservas@entidad.com"
                   />
                 </div>
                 <div className="space-y-1">
@@ -437,7 +699,6 @@ function AdminCabinHostsContent() {
                   <Input
                     value={form.contactPhone}
                     onChange={(e) => setForm((f) => ({ ...f, contactPhone: e.target.value }))}
-                    placeholder="+57 300 000 0000"
                   />
                 </div>
               </div>
@@ -447,7 +708,6 @@ function AdminCabinHostsContent() {
                   <Input
                     value={form.contactWhatsapp}
                     onChange={(e) => setForm((f) => ({ ...f, contactWhatsapp: e.target.value }))}
-                    placeholder="+57 300 000 0000"
                   />
                 </div>
                 <div className="space-y-1">
@@ -459,15 +719,43 @@ function AdminCabinHostsContent() {
                   />
                 </div>
               </div>
-              <label className="flex items-center gap-2 text-xs font-medium text-brand-forest">
-                <input
-                  type="checkbox"
-                  checked={form.isActive}
-                  onChange={(e) => setForm((f) => ({ ...f, isActive: e.target.checked }))}
-                  className="accent-brand-forest"
+              <SocialLinksFields
+                value={form.socialLinks}
+                onChange={(socialLinks) => setForm((f) => ({ ...f, socialLinks }))}
+              />
+            </div>
+          )}
+
+          {section === 'policies' && (
+            <div className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label>Hora estándar Check-in</Label>
+                  <Input
+                    value={form.checkInTime}
+                    onChange={(e) => setForm((f) => ({ ...f, checkInTime: e.target.value }))}
+                    placeholder="15:00"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label>Hora estándar Check-out</Label>
+                  <Input
+                    value={form.checkOutTime}
+                    onChange={(e) => setForm((f) => ({ ...f, checkOutTime: e.target.value }))}
+                    placeholder="12:00"
+                  />
+                </div>
+              </div>
+              <div className="space-y-1">
+                <Label>Reglas de estadía y política de cancelación</Label>
+                <textarea
+                  rows={3}
+                  value={form.policies}
+                  onChange={(e) => setForm((f) => ({ ...f, policies: e.target.value }))}
+                  placeholder="Normas de convivencia, mascotas, horarios de silencio y cancelaciones..."
+                  className="w-full rounded-md border border-brand-forest/20 bg-white px-3 py-2 text-sm"
                 />
-                Entidad activa
-              </label>
+              </div>
             </div>
           )}
 
@@ -482,13 +770,116 @@ function AdminCabinHostsContent() {
           </div>
         </div>
       </Modal>
+
+      {/* Modal Solicitar Servicios Adicionales (CABIN_ADMIN) */}
+      <Modal
+        open={Boolean(requestAddonsTarget)}
+        onClose={() => setRequestAddonsTarget(null)}
+        title={`Servicios adicionales mensuales — ${requestAddonsTarget?.name ?? ''}`}
+        description="Selecciona los servicios mensuales que deseas solicitar para esta entidad."
+        maxWidthClassName="max-w-xl"
+      >
+        <div className="space-y-4">
+          <div className="space-y-2">
+            {cabinAddonsCatalog.map((addon) => {
+              const alreadySub = requestAddonsTarget?.addons?.find((a) => a.addonId === addon.id);
+              const isSelected = selectedAddonIds.includes(addon.id);
+              return (
+                <button
+                  key={addon.id}
+                  type="button"
+                  disabled={alreadySub?.status === 'activo' || alreadySub?.status === 'solicitado'}
+                  onClick={() =>
+                    setSelectedAddonIds((prev) =>
+                      prev.includes(addon.id)
+                        ? prev.filter((id) => id !== addon.id)
+                        : [...prev, addon.id],
+                    )
+                  }
+                  className={`flex w-full items-start gap-2.5 rounded-xl border p-3 text-left text-xs transition-colors ${
+                    alreadySub?.status === 'activo'
+                      ? 'border-brand-moss/30 bg-brand-moss/5 opacity-80'
+                      : isSelected
+                        ? 'border-brand-forest bg-brand-forest/5 ring-1 ring-brand-forest/30'
+                        : 'border-brand-forest/15 bg-white hover:border-brand-forest/35'
+                  }`}
+                >
+                  <CheckCircle2
+                    className={`mt-0.5 h-4 w-4 shrink-0 ${
+                      alreadySub?.status === 'activo' || isSelected
+                        ? 'text-brand-forest'
+                        : 'text-brand-ink/25'
+                    }`}
+                  />
+                  <div className="flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-brand-forest">{addon.name}</span>
+                      <span className="font-semibold text-brand-earth">
+                        {formatCurrencyCOP(addon.monthlyPrice, addon.currency)}/mes
+                      </span>
+                    </div>
+                    {addon.description && (
+                      <p className="mt-0.5 text-[11px] text-brand-ink/65">{addon.description}</p>
+                    )}
+                    {alreadySub && (
+                      <Badge variant="ochre" className="mt-1 text-[10px]">
+                        Estado actual: {alreadySub.status}
+                      </Badge>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="space-y-1">
+            <Label>Nota opcional para el administrador</Label>
+            <Input
+              value={addonRequestNotes}
+              onChange={(e) => setAddonRequestNotes(e.target.value)}
+              placeholder="Ej: Quiero activar vitrina de marca y posicionamiento destacado"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-brand-forest/15 pt-3">
+            <Button variant="outline" onClick={() => setRequestAddonsTarget(null)}>
+              Cerrar
+            </Button>
+            <Button
+              disabled={selectedAddonIds.length === 0 || requestAddonsMutation.isPending}
+              onClick={() => requestAddonsMutation.mutate()}
+            >
+              {requestAddonsMutation.isPending && (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              )}
+              Enviar solicitud
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Modal Gobernanza / Aprobación (Admin Suma Kaugsai) */}
+      <EntityGovernanceModal
+        open={Boolean(governanceTarget)}
+        onClose={() => setGovernanceTarget(null)}
+        entityType="cabin_host"
+        cabinHost={governanceTarget}
+        onSaved={(message) => setFeedback({ type: 'success', message })}
+      />
     </div>
   );
 }
 
 export default function AdminCabinHostsPage() {
   return (
-    <AuthGuard requiredPermission={PERMISSIONS.CABINS_HOSTS_MANAGE}>
+    <AuthGuard
+      requiredAnyPermission={[
+        PERMISSIONS.CABINS_HOSTS_MANAGE,
+        PERMISSIONS.CABINS_HOSTS_CREATE_OWN,
+        PERMISSIONS.CABINS_HOSTS_UPDATE_OWN,
+        PERMISSIONS.CABINS_READ_OWN,
+      ]}
+    >
       <AdminCabinHostsContent />
     </AuthGuard>
   );

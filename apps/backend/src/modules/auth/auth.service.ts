@@ -9,15 +9,31 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService, type JwtSignOptions } from '@nestjs/jwt';
-import { ConsentType, NotificationChannel, NotificationStatus } from '@prisma/client';
 import {
+  AddonScope,
+  AddonSubscriptionStatus,
+  ApprovalStatus,
+  ConsentType,
+  NotificationChannel,
+  NotificationStatus,
+  PartnerEntityType,
+  Prisma,
+} from '@prisma/client';
+import {
+  ActivatePartnerRoleResponse,
   AuthSessionResponse,
   AuthUser,
+  DEFAULT_CABIN_HOST_CAPABILITIES,
+  DEFAULT_STORE_CAPABILITIES,
+  PartnerEntityCreationSummary,
   PermissionCode,
   ROLE_CODES,
 } from '@suma-kaugsai/shared-types';
 import type {
+  ActivatePartnerRoleInput,
   ForgotPasswordInput,
+  InitialCabinHostRegistrationInput,
+  InitialStoreRegistrationInput,
   LoginInput,
   RegisterInput,
   ResetPasswordInput,
@@ -37,6 +53,17 @@ const TERMS_DOCUMENT_HASH = crypto
   .createHash('sha256')
   .update('SUMA_KAUGSAI_TERMINOS_Y_PRIVACIDAD_LEY_1581_V1.0.0')
   .digest('hex');
+
+function slugifyEntityName(value: string, fallback: string): string {
+  const clean = value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 140);
+  return clean || fallback;
+}
 
 export interface RequestMeta {
   ipAddress?: string;
@@ -71,19 +98,32 @@ export class AuthService {
       });
     }
 
-    const participantRole = await this.prisma.role.findUnique({
-      where: { code: ROLE_CODES.PARTICIPANT },
+    const accountTypes = new Set(input.accountTypes ?? ['participant']);
+    const wantsStore = accountTypes.has('store_owner');
+    const wantsCabin = accountTypes.has('cabin_host');
+
+    const neededRoleCodes: string[] = [ROLE_CODES.PARTICIPANT];
+    if (wantsStore) neededRoleCodes.push(ROLE_CODES.STORE_ADMIN);
+    if (wantsCabin) neededRoleCodes.push(ROLE_CODES.CABIN_ADMIN);
+
+    const resolvedRoles = await this.prisma.role.findMany({
+      where: { code: { in: neededRoleCodes } },
+      select: { id: true, code: true },
     });
-    if (!participantRole) {
-      throw new InternalServerErrorException({
-        code: 'SYSTEM_ROLE_MISSING',
-        message: 'El rol base PARTICIPANT no está configurado en el sistema.',
-      });
+    const roleIdByCode = new Map(resolvedRoles.map((r) => [r.code, r.id]));
+
+    for (const code of neededRoleCodes) {
+      if (!roleIdByCode.has(code)) {
+        throw new InternalServerErrorException({
+          code: 'SYSTEM_ROLE_MISSING',
+          message: `El rol base ${code} no está configurado en el sistema. Ejecuta el seed inicial.`,
+        });
+      }
     }
 
     const passwordHash = await this.passwordService.hash(input.password);
 
-    const createdUserId = await this.prisma.$transaction(async (tx) => {
+    const txResult = await this.prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
         data: {
           email,
@@ -100,9 +140,9 @@ export class AuthService {
             },
           },
           userRoles: {
-            create: {
-              roleId: participantRole.id,
-            },
+            create: neededRoleCodes.map((code) => ({
+              roleId: roleIdByCode.get(code)!,
+            })),
           },
         },
         select: { id: true },
@@ -134,10 +174,31 @@ export class AuthService {
         });
       }
 
-      return user.id;
+      let createdStore: PartnerEntityCreationSummary | null = null;
+      let createdCabinHost: PartnerEntityCreationSummary | null = null;
+
+      if (wantsStore && input.initialStore) {
+        createdStore = await this.createInitialStoreInTx(tx, user.id, input.initialStore, email, input.phone);
+      }
+
+      if (wantsCabin && input.initialCabinHost) {
+        createdCabinHost = await this.createInitialCabinHostInTx(
+          tx,
+          user.id,
+          input.initialCabinHost,
+          email,
+          input.phone,
+        );
+      }
+
+      return {
+        userId: user.id,
+        createdStore,
+        createdCabinHost,
+      };
     });
 
-    const authUser = await this.loadAuthUserOrThrow(createdUserId);
+    const authUser = await this.loadAuthUserOrThrow(txResult.userId);
     const session = await this.issueSession(authUser, meta);
 
     await this.auditService.record({
@@ -147,13 +208,294 @@ export class AuthService {
       entityName: 'User',
       entityId: authUser.id,
       outcome: 'success',
-      after: { email: authUser.email, roles: authUser.roles.map((r) => r.code) },
+      after: {
+        email: authUser.email,
+        accountTypes: Array.from(accountTypes),
+        roles: authUser.roles.map((r) => r.code),
+        createdStoreId: txResult.createdStore?.id ?? null,
+        createdCabinHostId: txResult.createdCabinHost?.id ?? null,
+      },
       ipAddress: meta.ipAddress,
       userAgent: meta.userAgent,
       requestId: meta.requestId,
     });
 
     return session;
+  }
+
+  async activatePartnerRole(
+    userId: string,
+    input: ActivatePartnerRoleInput,
+    meta: RequestMeta,
+  ): Promise<ActivatePartnerRoleResponse> {
+    const userRecord = await this.prisma.user.findFirst({
+      where: { id: userId, deletedAt: null },
+      select: {
+        id: true,
+        email: true,
+        profile: { select: { phone: true } },
+      },
+    });
+    if (!userRecord) {
+      throw new UnauthorizedException({
+        code: 'UNAUTHORIZED',
+        message: 'Usuario no encontrado.',
+      });
+    }
+
+    const types = new Set(input.accountTypes);
+    const wantsStore = types.has('store_owner');
+    const wantsCabin = types.has('cabin_host');
+
+    const neededRoleCodes: string[] = [];
+    if (wantsStore) neededRoleCodes.push(ROLE_CODES.STORE_ADMIN);
+    if (wantsCabin) neededRoleCodes.push(ROLE_CODES.CABIN_ADMIN);
+
+    const resolvedRoles = await this.prisma.role.findMany({
+      where: { code: { in: neededRoleCodes } },
+      select: { id: true, code: true },
+    });
+    const roleIdByCode = new Map(resolvedRoles.map((r) => [r.code, r.id]));
+
+    for (const code of neededRoleCodes) {
+      if (!roleIdByCode.has(code)) {
+        throw new InternalServerErrorException({
+          code: 'SYSTEM_ROLE_MISSING',
+          message: `El rol base ${code} no está configurado en el sistema.`,
+        });
+      }
+    }
+
+    const txResult = await this.prisma.$transaction(async (tx) => {
+      for (const code of neededRoleCodes) {
+        const roleId = roleIdByCode.get(code)!;
+        await tx.userRole.upsert({
+          where: { userId_roleId: { userId, roleId } },
+          update: {},
+          create: { userId, roleId },
+        });
+      }
+
+      let createdStore: PartnerEntityCreationSummary | null = null;
+      let createdCabinHost: PartnerEntityCreationSummary | null = null;
+
+      if (wantsStore && input.initialStore) {
+        createdStore = await this.createInitialStoreInTx(
+          tx,
+          userId,
+          input.initialStore,
+          userRecord.email,
+          userRecord.profile?.phone ?? undefined,
+        );
+      }
+
+      if (wantsCabin && input.initialCabinHost) {
+        createdCabinHost = await this.createInitialCabinHostInTx(
+          tx,
+          userId,
+          input.initialCabinHost,
+          userRecord.email,
+          userRecord.profile?.phone ?? undefined,
+        );
+      }
+
+      return { createdStore, createdCabinHost };
+    });
+
+    const authUser = await this.loadAuthUserOrThrow(userId);
+
+    await this.auditService.record({
+      userId,
+      module: 'auth',
+      action: 'ACTIVATE_PARTNER_ROLE',
+      entityName: 'User',
+      entityId: userId,
+      outcome: 'success',
+      after: {
+        activatedTypes: Array.from(types),
+        createdStoreId: txResult.createdStore?.id ?? null,
+        createdCabinHostId: txResult.createdCabinHost?.id ?? null,
+      },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+
+    return {
+      user: authUser,
+      createdStore: txResult.createdStore,
+      createdCabinHost: txResult.createdCabinHost,
+    };
+  }
+
+  private async createInitialStoreInTx(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    input: InitialStoreRegistrationInput,
+    contactEmail: string,
+    contactPhone?: string,
+  ): Promise<PartnerEntityCreationSummary> {
+    const baseSlug = slugifyEntityName(input.name, 'tienda-cultural');
+    let slug = baseSlug;
+    let counter = 1;
+    while (await tx.store.findUnique({ where: { slug }, select: { id: true } })) {
+      slug = `${baseSlug}-${counter++}`;
+    }
+
+    const cleanedSocial = input.socialLinks
+      ? Object.fromEntries(
+          Object.entries(input.socialLinks)
+            .map(([k, v]) => [k, v.trim()])
+            .filter(([, v]) => v.length > 0),
+        )
+      : undefined;
+    const resolvedPhone = input.contactPhone?.trim() || contactPhone?.trim() || null;
+    const resolvedWhatsapp = input.contactWhatsapp?.trim() || resolvedPhone;
+
+    const store = await tx.store.create({
+      data: {
+        userId,
+        slug,
+        name: input.name.trim(),
+        shortDesc: input.shortDesc?.trim() || null,
+        culturalFocus: input.culturalFocus.trim(),
+        city: input.city.trim(),
+        department: input.department?.trim() || null,
+        contactEmail,
+        contactPhone: resolvedPhone,
+        contactWhatsapp: resolvedWhatsapp,
+        socialLinks:
+          cleanedSocial && Object.keys(cleanedSocial).length > 0
+            ? (cleanedSocial as unknown as Prisma.InputJsonValue)
+            : undefined,
+        approvalStatus: ApprovalStatus.pendiente_revision,
+        useGlobalCommission: true,
+        showBrandPublicly: false,
+        showContactPublicly: false,
+        showAddressPublicly: false,
+        showSocialLinksPublicly: false,
+        capabilities: DEFAULT_STORE_CAPABILITIES as unknown as Prisma.InputJsonValue,
+        isActive: true,
+      },
+      select: { id: true, slug: true, name: true, approvalStatus: true },
+    });
+
+    const addonIds = Array.from(new Set(input.requestedAddonIds ?? []));
+    if (addonIds.length > 0) {
+      const validAddons = await tx.marketplaceAddon.findMany({
+        where: {
+          id: { in: addonIds },
+          isActive: true,
+          deletedAt: null,
+          scope: { in: [AddonScope.tienda, AddonScope.ambos] },
+        },
+        select: { id: true },
+      });
+
+      if (validAddons.length > 0) {
+        await tx.entityAddonSubscription.createMany({
+          data: validAddons.map((addon) => ({
+            addonId: addon.id,
+            entityType: PartnerEntityType.tienda,
+            storeId: store.id,
+            status: AddonSubscriptionStatus.solicitado,
+            useGlobalPrice: true,
+          })),
+        });
+      }
+    }
+
+    return {
+      id: store.id,
+      slug: store.slug,
+      name: store.name,
+      approvalStatus: store.approvalStatus,
+    };
+  }
+
+  private async createInitialCabinHostInTx(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    input: InitialCabinHostRegistrationInput,
+    contactEmail: string,
+    contactPhone?: string,
+  ): Promise<PartnerEntityCreationSummary> {
+    const baseSlug = slugifyEntityName(input.name, 'entidad-cabanas');
+    let slug = baseSlug;
+    let counter = 1;
+    while (await tx.cabinHost.findUnique({ where: { slug }, select: { id: true } })) {
+      slug = `${baseSlug}-${counter++}`;
+    }
+
+    const cleanedSocial = input.socialLinks
+      ? Object.fromEntries(
+          Object.entries(input.socialLinks)
+            .map(([k, v]) => [k, v.trim()])
+            .filter(([, v]) => v.length > 0),
+        )
+      : undefined;
+    const resolvedPhone = input.contactPhone?.trim() || contactPhone?.trim() || null;
+    const resolvedWhatsapp = input.contactWhatsapp?.trim() || resolvedPhone;
+
+    const host = await tx.cabinHost.create({
+      data: {
+        userId,
+        slug,
+        name: input.name.trim(),
+        shortDesc: input.shortDesc?.trim() || null,
+        culturalFocus: input.culturalFocus?.trim() || null,
+        city: input.city.trim(),
+        department: input.department?.trim() || null,
+        contactEmail,
+        contactPhone: resolvedPhone,
+        contactWhatsapp: resolvedWhatsapp,
+        socialLinks:
+          cleanedSocial && Object.keys(cleanedSocial).length > 0
+            ? (cleanedSocial as unknown as Prisma.InputJsonValue)
+            : undefined,
+        approvalStatus: ApprovalStatus.pendiente_revision,
+        useGlobalCommission: true,
+        showBrandPublicly: false,
+        showContactPublicly: false,
+        showAddressPublicly: false,
+        showSocialLinksPublicly: false,
+        capabilities: DEFAULT_CABIN_HOST_CAPABILITIES as unknown as Prisma.InputJsonValue,
+        isActive: true,
+      },
+      select: { id: true, slug: true, name: true, approvalStatus: true },
+    });
+
+    const addonIds = Array.from(new Set(input.requestedAddonIds ?? []));
+    if (addonIds.length > 0) {
+      const validAddons = await tx.marketplaceAddon.findMany({
+        where: {
+          id: { in: addonIds },
+          isActive: true,
+          deletedAt: null,
+          scope: { in: [AddonScope.cabana, AddonScope.ambos] },
+        },
+        select: { id: true },
+      });
+
+      if (validAddons.length > 0) {
+        await tx.entityAddonSubscription.createMany({
+          data: validAddons.map((addon) => ({
+            addonId: addon.id,
+            entityType: PartnerEntityType.cabana_host,
+            cabinHostId: host.id,
+            status: AddonSubscriptionStatus.solicitado,
+            useGlobalPrice: true,
+          })),
+        });
+      }
+    }
+
+    return {
+      id: host.id,
+      slug: host.slug,
+      name: host.name,
+      approvalStatus: host.approvalStatus,
+    };
   }
 
   async login(input: LoginInput, meta: RequestMeta): Promise<AuthSessionWithRefresh> {
@@ -589,6 +931,17 @@ export class AuthService {
     input: UpdateOwnProfileInput,
     meta: RequestMeta,
   ): Promise<AuthUser> {
+    const cleanedProfileSocial =
+      input.socialLinks !== undefined
+        ? input.socialLinks
+          ? Object.fromEntries(
+              Object.entries(input.socialLinks)
+                .map(([k, v]) => [k, v.trim()])
+                .filter(([, v]) => v.length > 0),
+            )
+          : null
+        : undefined;
+
     await this.prisma.profile.upsert({
       where: { userId },
       update: {
@@ -598,6 +951,14 @@ export class AuthService {
         documentType: input.documentType || null,
         documentNumber: input.documentNumber || null,
         ...(input.avatarUrl !== undefined ? { avatarUrl: input.avatarUrl || null } : {}),
+        ...(cleanedProfileSocial !== undefined
+          ? {
+              socialLinks:
+                cleanedProfileSocial && Object.keys(cleanedProfileSocial).length > 0
+                  ? (cleanedProfileSocial as unknown as Prisma.InputJsonValue)
+                  : Prisma.JsonNull,
+            }
+          : {}),
         preferredChannel: input.preferredChannel,
         ...(input.marketingConsent !== undefined
           ? { marketingConsent: input.marketingConsent }
@@ -611,6 +972,10 @@ export class AuthService {
         documentType: input.documentType || null,
         documentNumber: input.documentNumber || null,
         avatarUrl: input.avatarUrl || null,
+        socialLinks:
+          cleanedProfileSocial && Object.keys(cleanedProfileSocial).length > 0
+            ? (cleanedProfileSocial as unknown as Prisma.InputJsonValue)
+            : undefined,
         preferredChannel: input.preferredChannel,
         marketingConsent: Boolean(input.marketingConsent),
       },
@@ -690,6 +1055,12 @@ export class AuthService {
             preferredChannel: user.profile.preferredChannel,
             marketingConsent: user.profile.marketingConsent,
             avatarUrl: user.profile.avatarUrl,
+            socialLinks:
+              user.profile.socialLinks &&
+              typeof user.profile.socialLinks === 'object' &&
+              !Array.isArray(user.profile.socialLinks)
+                ? (user.profile.socialLinks as Record<string, string>)
+                : null,
           }
         : null,
       roles,

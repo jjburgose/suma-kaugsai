@@ -1,0 +1,548 @@
+'use client';
+
+import type { HomepageVisibilityConfig } from '@suma-kaugsai/shared-types';
+import { useQuery } from '@tanstack/react-query';
+import {
+  ArrowRight,
+  Award,
+  BedDouble,
+  Calendar,
+  Flame,
+  HeartHandshake,
+  MapPin,
+  Package,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  Store,
+  TrendingUp,
+  Users,
+} from 'lucide-react';
+import Link from 'next/link';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ceremoniesApi } from '@/features/ceremonies/services/ceremonies-api';
+import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
+import { PublicCommunitySections } from '@/features/public/components/public-community-sections';
+import { PublicHeroSection } from '@/features/public/components/public-hero-section';
+import { reviewsApi } from '@/features/reviews/services/reviews-api';
+import { resolveMediaUrl } from '@/lib/media';
+
+const FALLBACK_CONFIG: HomepageVisibilityConfig = {
+  visibilityMode: 'all',
+  showHero: true,
+  showPillars: true,
+  showCeremonies: true,
+  ceremoniesLimit: 6,
+  showTopProducts: true,
+  topProductsLimit: 8,
+  productsSortMode: 'most_sold',
+  storeVisibilityMode: 'all',
+  showTopCabins: true,
+  topCabinsLimit: 6,
+  cabinsSortMode: 'most_booked',
+  showFeaturedStores: true,
+  showCommunitySections: true,
+  showPartnerCta: true,
+};
+
+function isSectionVisible(
+  config: HomepageVisibilityConfig,
+  flag: keyof Pick<
+    HomepageVisibilityConfig,
+    | 'showHero'
+    | 'showPillars'
+    | 'showCeremonies'
+    | 'showTopProducts'
+    | 'showTopCabins'
+    | 'showFeaturedStores'
+    | 'showCommunitySections'
+    | 'showPartnerCta'
+  >,
+): boolean {
+  if (config.visibilityMode === 'all') return true;
+  return Boolean(config[flag]);
+}
+
+export function PublicHomeContent() {
+  const ceremoniesQuery = useQuery({
+    queryKey: ['public', 'home', 'ceremonies'],
+    queryFn: () => ceremoniesApi.listPublicCeremonies(),
+    staleTime: 60_000,
+  });
+  const showcaseQuery = useQuery({
+    queryKey: ['public', 'home-showcase'],
+    queryFn: () => reviewsApi.getPublicHomeShowcase(),
+    staleTime: 60_000,
+  });
+
+  const config = showcaseQuery.data?.config ?? FALLBACK_CONFIG;
+  const topProducts = showcaseQuery.data?.topProducts ?? [];
+  const topCabins = showcaseQuery.data?.topCabins ?? [];
+  const featuredStores = showcaseQuery.data?.featuredStores ?? [];
+  const ceremonies = (ceremoniesQuery.data ?? []).slice(0, config.ceremoniesLimit);
+
+  const showHero = isSectionVisible(config, 'showHero');
+  const showPillars = isSectionVisible(config, 'showPillars');
+  const showTopProducts =
+    isSectionVisible(config, 'showTopProducts') && config.storeVisibilityMode !== 'hidden';
+  const showTopCabins = isSectionVisible(config, 'showTopCabins');
+  const showCeremonies = isSectionVisible(config, 'showCeremonies');
+  const showFeaturedStores =
+    isSectionVisible(config, 'showFeaturedStores') &&
+    config.storeVisibilityMode !== 'hidden' &&
+    featuredStores.length > 0;
+  const showCommunity = isSectionVisible(config, 'showCommunitySections');
+  const showPartnerCta = isSectionVisible(config, 'showPartnerCta');
+
+  const productsHeading =
+    config.productsSortMode === 'most_sold'
+      ? 'Productos Más Vendidos'
+      : config.productsSortMode === 'featured'
+        ? 'Productos Culturales Destacados'
+        : 'Novedades de la Tienda Artesanal';
+
+  const cabinsHeading =
+    config.cabinsSortMode === 'most_booked'
+      ? 'Cabañas Más Alquiladas'
+      : config.cabinsSortMode === 'top_rated'
+        ? 'Cabañas Mejor Calificadas'
+        : 'Alojamientos y Cabañas Recientes';
+
+  return (
+    <>
+      {showHero && <PublicHeroSection />}
+
+      {/* Pilares */}
+      {showPillars && (
+        <section id="pilares" className="border-y border-brand-forest/10 bg-brand-sand/35 py-14">
+          <div className="mx-auto max-w-6xl px-6">
+            <div className="max-w-2xl space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-earth">
+                Propósito y Acompañamiento
+              </p>
+              <h2 className="font-serif text-4xl font-semibold text-brand-forest">
+                Pilares de nuestra comunidad
+              </h2>
+            </div>
+
+            <div className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+              <Card>
+                <CardHeader>
+                  <Calendar className="mb-2 h-6 w-6 text-brand-moss" />
+                  <CardTitle className="text-xl">Ceremonias y Calendario</CardTitle>
+                </CardHeader>
+                <CardContent className="text-sm leading-relaxed text-brand-ink/75">
+                  Reservas organizadas por cupo real, lista de espera transparente y preparación
+                  previa guiada para cada encuentro.
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <HeartHandshake className="mb-2 h-6 w-6 text-brand-earth" />
+                  <CardTitle className="text-xl">Taitas y Sabedores</CardTitle>
+                </CardHeader>
+                <CardContent className="text-sm leading-relaxed text-brand-ink/75">
+                  Espacio respetuoso del linaje y trayectoria de cada Taita, con agenda privada y
+                  acompañamiento personalizado.
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <ShieldCheck className="mb-2 h-6 w-6 text-brand-forest" />
+                  <CardTitle className="text-xl">Cuidado Confidencial</CardTitle>
+                </CardHeader>
+                <CardContent className="text-sm leading-relaxed text-brand-ink/75">
+                  Consentimiento informado bajo Ley 1581 y módulo de tamizaje estrictamente segregado
+                  del resto de la operación.
+                </CardContent>
+              </Card>
+
+              <Card id="tienda">
+                <CardHeader>
+                  <Store className="mb-2 h-6 w-6 text-brand-ochre" />
+                  <CardTitle className="text-xl">Tienda Artesanal y Cabañas</CardTitle>
+                </CardHeader>
+                <CardContent className="text-sm leading-relaxed text-brand-ink/75">
+                  Artesanías de tiendas artesanales aprobadas y alojamientos rurales con pagos
+                  verificados y calificaciones reales.
+                </CardContent>
+              </Card>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 1. Productos Más Vendidos */}
+      {showTopProducts && topProducts.length > 0 && (
+        <section className="mx-auto max-w-6xl px-6 py-14">
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-brand-earth">
+                <TrendingUp className="h-3.5 w-3.5" />
+                Tienda Artesanal Multi-Aliado
+              </p>
+              <h2 className="font-serif text-3xl font-semibold text-brand-forest">
+                {productsHeading}
+              </h2>
+            </div>
+            <Link
+              href="/tienda"
+              className="inline-flex items-center gap-1 text-sm font-medium text-brand-forest hover:underline"
+            >
+              Explorar toda la tienda <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {topProducts.map((p, index) => {
+              const primaryImg = p.images.find((i) => i.isPrimary) ?? p.images[0];
+              const imgUrl = resolveMediaUrl(primaryImg?.url);
+              const hasPromo = p.promoPrice !== null && p.promoPrice < p.price;
+
+              return (
+                <Link key={p.id} href={`/tienda/${p.slug}`} className="group block">
+                  <Card className="flex h-full flex-col overflow-hidden transition-all group-hover:-translate-y-0.5 group-hover:shadow-md">
+                    <div className="relative h-44 w-full overflow-hidden bg-brand-sand/50">
+                      {imgUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={imgUrl}
+                          alt={p.name}
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
+                      ) : (
+                        <div className="flex h-full items-center justify-center text-brand-forest/35">
+                          <Package className="h-10 w-10" />
+                        </div>
+                      )}
+                      {config.productsSortMode === 'most_sold' && index < 3 && (
+                        <span className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-brand-forest/90 px-2.5 py-0.5 text-[11px] font-semibold text-brand-cream shadow">
+                          <Award className="h-3 w-3 text-brand-gold" />#{index + 1} Top
+                        </span>
+                      )}
+                      {p.unitsSold > 0 && (
+                        <span className="absolute bottom-2 right-2 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-brand-forest shadow-sm">
+                          {p.unitsSold} vendidos
+                        </span>
+                      )}
+                    </div>
+
+                    <CardContent className="flex flex-1 flex-col p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-[11px] font-medium uppercase tracking-wider text-brand-earth">
+                          {p.categoryName}
+                        </span>
+                        {(p.ratingCount ?? 0) > 0 && (
+                          <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-semibold text-brand-forest">
+                            <Star className="h-3.5 w-3.5 fill-yellow-400 text-yellow-500" />
+                            {(p.ratingAvg ?? 0).toFixed(1)}
+                            <span className="text-[11px] font-normal text-brand-ink/55">
+                              ({p.ratingCount})
+                            </span>
+                          </span>
+                        )}
+                      </div>
+
+                      <h3 className="mt-1 line-clamp-2 font-serif text-lg font-semibold text-brand-forest group-hover:text-brand-moss">
+                        {p.name}
+                      </h3>
+
+                      {p.storeName && (
+                        <p className="mt-0.5 truncate text-xs text-brand-ink/60">
+                          Por {p.storeName}
+                        </p>
+                      )}
+
+                      <div className="mt-auto flex items-baseline gap-2 pt-3">
+                        <span className="font-serif text-lg font-semibold text-brand-forest">
+                          {formatCurrencyCOP(p.effectivePrice)}
+                        </span>
+                        {hasPromo && (
+                          <span className="text-xs text-brand-ink/45 line-through">
+                            {formatCurrencyCOP(p.price)}
+                          </span>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* 2. Cabañas Más Alquiladas */}
+      {showTopCabins && topCabins.length > 0 && (
+        <section className="border-t border-brand-forest/10 bg-brand-sand/25 py-14">
+          <div className="mx-auto max-w-6xl px-6">
+            <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-brand-earth">
+                  <BedDouble className="h-3.5 w-3.5" />
+                  Descanso en la Naturaleza
+                </p>
+                <h2 className="font-serif text-3xl font-semibold text-brand-forest">
+                  {cabinsHeading}
+                </h2>
+              </div>
+              <Link
+                href="/cabanas"
+                className="inline-flex items-center gap-1 text-sm font-medium text-brand-forest hover:underline"
+              >
+                Ver todas las cabañas <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+
+            <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+              {topCabins.map((c, index) => {
+                const imgUrl = resolveMediaUrl(c.coverImageUrl);
+                return (
+                  <Link key={c.id} href={`/cabanas/${c.slug}`} className="group block">
+                    <Card className="flex h-full flex-col overflow-hidden transition-all group-hover:-translate-y-0.5 group-hover:shadow-md">
+                      <div className="relative h-48 w-full overflow-hidden bg-brand-forest/10">
+                        {imgUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={imgUrl}
+                            alt={c.name}
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          />
+                        ) : (
+                          <div className="flex h-full items-center justify-center text-brand-forest/35">
+                            <BedDouble className="h-12 w-12" />
+                          </div>
+                        )}
+                        {config.cabinsSortMode === 'most_booked' && index < 3 && (
+                          <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-brand-forest/90 px-2.5 py-0.5 text-[11px] font-semibold text-brand-cream shadow">
+                            <Award className="h-3 w-3 text-brand-gold" />#{index + 1} Más alquilada
+                          </span>
+                        )}
+                        {c.bookingsCount > 0 && (
+                          <span className="absolute bottom-2.5 right-2.5 rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-semibold text-brand-forest shadow-sm">
+                            {c.bookingsCount} reserva{c.bookingsCount === 1 ? '' : 's'}
+                          </span>
+                        )}
+                      </div>
+
+                      <CardContent className="flex flex-1 flex-col p-5">
+                        <div className="flex items-center justify-between gap-2 text-xs text-brand-ink/70">
+                          <span className="inline-flex items-center gap-1 truncate">
+                            <MapPin className="h-3.5 w-3.5 text-brand-earth" />
+                            {c.city}
+                            {c.department ? `, ${c.department}` : ''}
+                          </span>
+                          {c.ratingCount > 0 && (
+                            <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-brand-forest">
+                              <Star className="h-3.5 w-3.5 fill-yellow-400 text-yellow-500" />
+                              {c.ratingAvg.toFixed(1)} ({c.ratingCount})
+                            </span>
+                          )}
+                        </div>
+
+                        <h3 className="mt-1.5 font-serif text-xl font-semibold text-brand-forest group-hover:text-brand-moss">
+                          {c.name}
+                        </h3>
+
+                        {c.shortDesc && (
+                          <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-brand-ink/70">
+                            {c.shortDesc}
+                          </p>
+                        )}
+
+                        <div className="mt-auto flex items-center justify-between border-t border-brand-forest/10 pt-3.5">
+                          <span className="inline-flex items-center gap-1 text-xs text-brand-ink/70">
+                            <Users className="h-3.5 w-3.5 text-brand-forest" />
+                            Hasta {c.maxGuests} huéspedes
+                          </span>
+                          <span className="font-serif text-base font-semibold text-brand-forest">
+                            {formatCurrencyCOP(c.pricePerNight, c.currency)}
+                            <span className="font-sans text-xs font-normal text-brand-ink/60">
+                              {' '}
+                              / noche
+                            </span>
+                          </span>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 3. Próximas Ceremonias */}
+      {showCeremonies && ceremonies.length > 0 && (
+        <section className="mx-auto max-w-6xl px-6 py-14">
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-earth">
+                Calendario Vivo
+              </p>
+              <h2 className="font-serif text-3xl font-semibold text-brand-forest">
+                Próximas Ceremonias
+              </h2>
+            </div>
+            <Link
+              href="/ceremonias"
+              className="inline-flex items-center gap-1 text-sm font-medium text-brand-forest hover:underline"
+            >
+              Ver todas <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+          <div className="grid gap-5 md:grid-cols-3">
+            {ceremonies.map((c) => (
+              <Link key={c.id} href={`/ceremonias/${c.slug}`} className="group block">
+                <Card className="flex h-full flex-col transition-shadow group-hover:shadow-md">
+                  <CardContent className="flex flex-1 flex-col p-5">
+                    <div className="flex items-center justify-between">
+                      <Badge variant="ochre">
+                        <Flame className="mr-1 h-3 w-3" />
+                        {c.taitas[0]?.publicName ?? 'Encuentro Ceremonial'}
+                      </Badge>
+                      <span className="text-xs text-brand-ink/60">
+                        {c.availableSpots} cupos disp.
+                      </span>
+                    </div>
+                    <h3 className="mt-3 font-serif text-xl font-semibold text-brand-forest group-hover:text-brand-moss">
+                      {c.title}
+                    </h3>
+                    <div className="mt-3 space-y-1 text-xs text-brand-ink/70">
+                      <p className="flex items-center gap-1.5">
+                        <Calendar className="h-3.5 w-3.5 text-brand-earth" />
+                        {new Date(c.startAt).toLocaleDateString('es-CO', {
+                          weekday: 'short',
+                          day: '2-digit',
+                          month: 'long',
+                        })}
+                      </p>
+                      <p className="flex items-center gap-1.5">
+                        <MapPin className="h-3.5 w-3.5 text-brand-earth" />
+                        {c.location}
+                      </p>
+                    </div>
+                    <div className="mt-auto flex items-center justify-between border-t border-brand-forest/10 pt-3">
+                      <span className="font-serif text-lg font-semibold text-brand-forest">
+                        {formatCurrencyCOP(c.price, c.currency)}
+                      </span>
+                      <span className="text-xs font-medium text-brand-earth">Ver detalles →</span>
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* 4. Tiendas Artesanales Destacadas (solo con marca pública autorizada) */}
+      {showFeaturedStores && (
+        <section className="border-t border-brand-forest/10 bg-white py-14">
+          <div className="mx-auto max-w-6xl px-6">
+            <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-earth">
+                  Comunidad Artesanal
+                </p>
+                <h2 className="font-serif text-3xl font-semibold text-brand-forest">
+                  Tiendas Artesanales Destacadas
+                </h2>
+              </div>
+              <Link
+                href="/tienda"
+                className="inline-flex items-center gap-1 text-sm font-medium text-brand-forest hover:underline"
+              >
+                Explorar catálogo <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {featuredStores.map((st) => {
+                const logo = resolveMediaUrl(st.logoUrl);
+                return (
+                  <Card key={st.id} className="transition-shadow hover:shadow-md">
+                    <CardContent className="flex items-center gap-4 p-5">
+                      {logo ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={logo}
+                          alt={st.name}
+                          className="h-14 w-14 shrink-0 rounded-full object-cover ring-2 ring-brand-forest/15"
+                        />
+                      ) : (
+                        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-brand-sand text-brand-forest">
+                          <Store className="h-6 w-6" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <h3 className="truncate font-serif text-lg font-semibold text-brand-forest">
+                            {st.name}
+                          </h3>
+                          {st.isOfficial && (
+                            <Badge variant="ochre" className="shrink-0 text-[10px]">
+                              Oficial
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="text-xs text-brand-ink/65">
+                          {st.city}
+                          {st.department ? `, ${st.department}` : ''} · {st.productsCount} producto
+                          {st.productsCount === 1 ? '' : 's'}
+                        </p>
+                        {st.shortDesc && (
+                          <p className="mt-1 line-clamp-2 text-xs text-brand-ink/75">
+                            {st.shortDesc}
+                          </p>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 5. Comunidad: Testimonios, FAQs y Contacto */}
+      {showCommunity && <PublicCommunitySections />}
+
+      {/* 6. Convocatoria Aliados (Tiendas Artesanales & Anfitriones de Cabañas) */}
+      {showPartnerCta && (
+        <section className="border-t border-brand-forest/10 bg-brand-forest py-14 text-brand-cream">
+          <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-6 md:flex-row md:items-center">
+            <div className="max-w-2xl space-y-2">
+              <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-brand-gold">
+                <Sparkles className="h-3.5 w-3.5" />
+                Red de Aliados Suma Kaugsai
+              </p>
+              <h2 className="font-serif text-3xl font-semibold">
+                ¿Tienes una tienda artesanal o cabañas de descanso?
+              </h2>
+              <p className="text-sm leading-relaxed text-brand-cream/85">
+                Postula tu emprendimiento cultural o tus cabañas en nuestra plataforma. Sin costos
+                fijos obligatorios: solo comisión por venta confirmada, con servicios opcionales
+                mensuales de visibilidad y marca cuando los desees activar.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <Button
+                asChild
+                className="bg-brand-gold text-brand-ink hover:bg-brand-ochre hover:text-brand-ink"
+              >
+                <Link href="/auth/register">Registrarme como Aliado</Link>
+              </Button>
+            </div>
+          </div>
+        </section>
+      )}
+    </>
+  );
+}
