@@ -19,6 +19,10 @@ apps/backend/.env
 apps/frontend/.env
 apps/frontend/.env.local
 apps/frontend/.env.production
+apps/mobile/.env
+apps/mobile/.expo/
+apps/mobile/android/
+apps/mobile/ios/
 *.pem
 *.key
 

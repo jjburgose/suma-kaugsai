@@ -55,6 +55,7 @@ export class AuthController {
       accessToken: result.accessToken,
       expiresIn: result.expiresIn,
       user: result.user,
+      ...(this.isMobileClient(req) ? { refreshToken: result.refreshToken } : {}),
     };
   }
 
@@ -74,6 +75,7 @@ export class AuthController {
       accessToken: result.accessToken,
       expiresIn: result.expiresIn,
       user: result.user,
+      ...(this.isMobileClient(req) ? { refreshToken: result.refreshToken } : {}),
     };
   }
 
@@ -82,10 +84,13 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Rota Refresh Token HttpOnly y emite nuevo Access Token' })
   async refresh(
+    @Body() body: { refreshToken?: string } | undefined,
     @Req() req: RequestWithAuth,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const rawRefresh = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
+    const rawRefresh =
+      (req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined) ||
+      (typeof body?.refreshToken === 'string' ? body.refreshToken : undefined);
     try {
       const result = await this.authService.refresh(rawRefresh, this.extractMeta(req));
       this.setRefreshCookie(res, result.refreshToken);
@@ -93,6 +98,7 @@ export class AuthController {
         accessToken: result.accessToken,
         expiresIn: result.expiresIn,
         user: result.user,
+        ...(this.isMobileClient(req) ? { refreshToken: result.refreshToken } : {}),
       };
     } catch (error) {
       this.clearRefreshCookie(res);
@@ -105,11 +111,14 @@ export class AuthController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Revoca el Refresh Token actual y limpia la cookie de sesión' })
   async logout(
+    @Body() body: { refreshToken?: string } | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Req() req: RequestWithAuth,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const rawRefresh = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
+    const rawRefresh =
+      (req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined) ||
+      (typeof body?.refreshToken === 'string' ? body.refreshToken : undefined);
     const result = await this.authService.logout(user.id, rawRefresh, this.extractMeta(req));
     this.clearRefreshCookie(res);
     return result;
@@ -156,6 +165,11 @@ export class AuthController {
     @Req() req: RequestWithAuth,
   ) {
     return this.authService.updateOwnProfile(user.id, body, this.extractMeta(req));
+  }
+
+  private isMobileClient(req: RequestWithAuth): boolean {
+    const header = req.headers['x-client-platform'];
+    return typeof header === 'string' && header.toLowerCase() === 'mobile';
   }
 
   private extractMeta(req: RequestWithAuth) {
