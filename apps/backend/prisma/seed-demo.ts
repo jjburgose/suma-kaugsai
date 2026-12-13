@@ -47,7 +47,7 @@ async function main() {
   }) {
     const user = await prisma.user.upsert({
       where: { email: params.email },
-      update: { isActive: true, emailVerified: true },
+      update: { isActive: true, emailVerified: true, passwordHash },
       create: {
         email: params.email,
         passwordHash,
@@ -75,7 +75,40 @@ async function main() {
     return user;
   }
 
-  // Asegurar un usuario administrador responsable para aprobaciones y kardex
+  // Asegurar usuarios demo dedicados para TODOS los roles del sistema (socialización y pruebas)
+  await ensureUser({
+    email: 'superadmin.demo@sumakaugsai.org',
+    firstName: 'Dirección',
+    lastName: 'Suma Kaugsai (Demo)',
+    phone: '+57 310 555 0001',
+    roleCodes: [ROLE_CODES.SUPER_ADMIN],
+  });
+
+  const adminDemoUser = await ensureUser({
+    email: 'admin.demo@sumakaugsai.org',
+    firstName: 'Coordinación',
+    lastName: 'Suma Kaugsai',
+    phone: '+57 310 555 0000',
+    roleCodes: [ROLE_CODES.ADMIN],
+  });
+
+  await ensureUser({
+    email: 'colaborador.demo@sumakaugsai.org',
+    firstName: 'Camila',
+    lastName: 'Colaboradora',
+    phone: '+57 310 555 0002',
+    roleCodes: [ROLE_CODES.COLLABORATOR],
+  });
+
+  await ensureUser({
+    email: 'participante.demo@sumakaugsai.org',
+    firstName: 'Sofía',
+    lastName: 'Participante',
+    phone: '+57 310 555 0003',
+    roleCodes: [ROLE_CODES.PARTICIPANT],
+  });
+
+  // Usuario administrador responsable para aprobaciones y kardex
   const adminUser =
     (await prisma.user.findFirst({
       where: {
@@ -85,14 +118,7 @@ async function main() {
         },
       },
       orderBy: { createdAt: 'asc' },
-    })) ??
-    (await ensureUser({
-      email: 'admin.demo@sumakaugsai.org',
-      firstName: 'Coordinación',
-      lastName: 'Suma Kaugsai',
-      phone: '+57 310 555 0000',
-      roleCodes: [ROLE_CODES.ADMIN],
-    }));
+    })) ?? adminDemoUser;
 
   // =========================================================================
   // 1. 6 MALOCAS
