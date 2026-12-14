@@ -18,6 +18,9 @@ const SENSITIVE_KEYS = new Set([
   'medications',
   'conditions',
   'healthscreening',
+  'intention',
+  'encryptedintention',
+  'encryptednote',
 ]);
 
 export interface AuditRecordInput {

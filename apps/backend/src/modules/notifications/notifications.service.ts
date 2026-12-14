@@ -89,6 +89,33 @@ export function resolveNotificationActionUrl(
   if (evt.includes('CABIN_HOST')) {
     return '/admin/cabanas/entidades';
   }
+
+  // Eventos culturales
+  if (evt.includes('CULTURAL_ORGANIZER')) {
+    return '/admin/eventos-culturales/organizadores';
+  }
+  if (evt.includes('CULTURAL_EVENT_APPROVAL') || evt.includes('CULTURAL_EVENT_NEW_REGISTRATION')) {
+    return '/admin/eventos-culturales';
+  }
+  if (evt.includes('CULTURAL_EVENT')) {
+    return '/mi-cuenta?seccion=eventos';
+  }
+
+  // Limpias espirituales
+  if (evt.includes('CLEANSING_TAITA_ASSIGNED')) {
+    return '/admin/panel-taita';
+  }
+  if (evt.includes('CLEANSING_ADMIN')) {
+    return '/admin/limpias-espirituales';
+  }
+  if (evt.includes('CLEANSING')) {
+    return '/mi-cuenta?seccion=limpias';
+  }
+
+  // Memorias
+  if (evt.includes('MEMORY')) {
+    return '/memorias';
+  }
   if (evt.includes('ADMIN_CABIN')) {
     return '/admin/cabanas';
   }

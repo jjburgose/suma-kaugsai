@@ -6,7 +6,17 @@ import {
   CabinAvailabilityStatus,
   CeremonyServiceCategory,
   CeremonyStatus,
+  CleansingCategory,
+  CleansingModality,
+  CleansingPricingMode,
+  CulturalEventModality,
+  CulturalEventRegistrationMode,
+  CulturalEventRegistrationStatus,
+  CulturalEventStatus,
   InventoryMovementType,
+  MemoryMediaKind,
+  MemorySourceType,
+  MemoryStatus,
   PartnerEntityType,
   PrismaClient,
   ProductStatus,
@@ -14,6 +24,7 @@ import {
 } from '@prisma/client';
 import {
   DEFAULT_CABIN_HOST_CAPABILITIES,
+  DEFAULT_CULTURAL_ORGANIZER_CAPABILITIES,
   DEFAULT_STORE_CAPABILITIES,
   ROLE_CODES,
 } from '@suma-kaugsai/shared-types';
@@ -47,7 +58,7 @@ async function main() {
   }) {
     const user = await prisma.user.upsert({
       where: { email: params.email },
-      update: { isActive: true, emailVerified: true, passwordHash },
+      update: { isActive: true, emailVerified: true },
       create: {
         email: params.email,
         passwordHash,
@@ -75,40 +86,7 @@ async function main() {
     return user;
   }
 
-  // Asegurar usuarios demo dedicados para TODOS los roles del sistema (socialización y pruebas)
-  await ensureUser({
-    email: 'superadmin.demo@sumakaugsai.org',
-    firstName: 'Dirección',
-    lastName: 'Suma Kaugsai (Demo)',
-    phone: '+57 310 555 0001',
-    roleCodes: [ROLE_CODES.SUPER_ADMIN],
-  });
-
-  const adminDemoUser = await ensureUser({
-    email: 'admin.demo@sumakaugsai.org',
-    firstName: 'Coordinación',
-    lastName: 'Suma Kaugsai',
-    phone: '+57 310 555 0000',
-    roleCodes: [ROLE_CODES.ADMIN],
-  });
-
-  await ensureUser({
-    email: 'colaborador.demo@sumakaugsai.org',
-    firstName: 'Camila',
-    lastName: 'Colaboradora',
-    phone: '+57 310 555 0002',
-    roleCodes: [ROLE_CODES.COLLABORATOR],
-  });
-
-  await ensureUser({
-    email: 'participante.demo@sumakaugsai.org',
-    firstName: 'Sofía',
-    lastName: 'Participante',
-    phone: '+57 310 555 0003',
-    roleCodes: [ROLE_CODES.PARTICIPANT],
-  });
-
-  // Usuario administrador responsable para aprobaciones y kardex
+  // Asegurar un usuario administrador responsable para aprobaciones y kardex
   const adminUser =
     (await prisma.user.findFirst({
       where: {
@@ -118,7 +96,14 @@ async function main() {
         },
       },
       orderBy: { createdAt: 'asc' },
-    })) ?? adminDemoUser;
+    })) ??
+    (await ensureUser({
+      email: 'admin.demo@sumakaugsai.org',
+      firstName: 'Coordinación',
+      lastName: 'Suma Kaugsai',
+      phone: '+57 310 555 0000',
+      roleCodes: [ROLE_CODES.ADMIN],
+    }));
 
   // =========================================================================
   // 1. 6 MALOCAS
@@ -415,6 +400,8 @@ async function main() {
     },
   ];
 
+  const ceremonies: Array<{ id: string; slug: string; title: string; startAt: Date }> = [];
+
   for (const c of ceremoniesData) {
     const startAt = addDays(c.daysFromNow, 19);
     const endAt = new Date(startAt.getTime() + c.durationHours * 60 * 60 * 1000);
@@ -473,6 +460,12 @@ async function main() {
       where: { ceremonyId_taitaId: { ceremonyId: ceremony.id, taitaId: taita.id } },
       update: { isLead: true },
       create: { ceremonyId: ceremony.id, taitaId: taita.id, isLead: true },
+    });
+    ceremonies.push({
+      id: ceremony.id,
+      slug: ceremony.slug,
+      title: ceremony.title,
+      startAt: ceremony.startAt,
     });
 
     const existingCeremonyServices = await prisma.ceremonyService.count({
@@ -1796,15 +1789,629 @@ async function main() {
     }
   }
 
+  // =========================================================================
+  // 8. 6 EVENTOS CULTURALES (CATEGORÍAS CURADAS + ORGANIZADORES + INSCRITOS DEMO)
+  // =========================================================================
+  const culturalCategories = await prisma.culturalEventCategory.findMany({
+    where: { deletedAt: null },
+    orderBy: { sortOrder: 'asc' },
+  });
+  const catByCode = new Map(culturalCategories.map((cat) => [cat.code, cat]));
+
+  if (culturalCategories.length > 0) {
+    const orgUser1 = await ensureUser({
+      email: 'organizador.sonidos@sumakaugsai.org',
+      firstName: 'Mateo',
+      lastName: 'Chindoy',
+      phone: '+57 314 555 2010',
+      roleCodes: [ROLE_CODES.PARTICIPANT, ROLE_CODES.EVENT_ORGANIZER],
+    });
+    const orgUser2 = await ensureUser({
+      email: 'organizador.raices@sumakaugsai.org',
+      firstName: 'Yuliana',
+      lastName: 'Jacanamijoy',
+      phone: '+57 315 555 2020',
+      roleCodes: [ROLE_CODES.PARTICIPANT, ROLE_CODES.EVENT_ORGANIZER],
+    });
+
+    const officialOrg = await prisma.culturalOrganizer.upsert({
+      where: { slug: 'maloca-suma-kaugsai-agenda-cultural' },
+      update: { isOfficial: true, approvalStatus: ApprovalStatus.aprobada, isActive: true },
+      create: {
+        userId: adminUser.id,
+        slug: 'maloca-suma-kaugsai-agenda-cultural',
+        name: 'Maloca Suma Kaugsai',
+        shortDesc: 'Agenda cultural oficial de la Maloca Suma Kaugsai ("Vivir Bonito").',
+        culturalFocus: 'Música medicina, círculos de palabra, mingas y saberes del Putumayo.',
+        city: 'Sibundoy',
+        department: 'Putumayo',
+        contactEmail: 'contacto@sumakaugsai.org',
+        contactWhatsapp: '+57 310 555 0000',
+        isOfficial: true,
+        approvalStatus: ApprovalStatus.aprobada,
+        approvedById: adminUser.id,
+        approvedAt: new Date(),
+        showBrandPublicly: true,
+        showContactPublicly: true,
+        showSocialLinksPublicly: true,
+        capabilities: {
+          canUseGuestRegistration: true,
+          canCollectOnlinePayments: true,
+          canFeatureOnHome: true,
+          canExportExcel: true,
+        },
+        isActive: true,
+      },
+    });
+
+    const soundsOrg = await prisma.culturalOrganizer.upsert({
+      where: { slug: 'colectivo-sonidos-del-putumayo' },
+      update: { approvalStatus: ApprovalStatus.aprobada, isActive: true },
+      create: {
+        userId: orgUser1.id,
+        slug: 'colectivo-sonidos-del-putumayo',
+        name: 'Colectivo Sonidos del Putumayo',
+        shortDesc: 'Ensamble de flautas andinas, tambores ceremoniales y cantos del territorio.',
+        culturalFocus:
+          'Preservación y difusión de la música tradicional andino-amazónica en formato acústico.',
+        city: 'Sibundoy',
+        department: 'Putumayo',
+        contactEmail: orgUser1.email,
+        contactWhatsapp: '+57 314 555 2010',
+        isOfficial: false,
+        approvalStatus: ApprovalStatus.aprobada,
+        approvedById: adminUser.id,
+        approvedAt: new Date(),
+        showBrandPublicly: true,
+        showContactPublicly: true,
+        showSocialLinksPublicly: false,
+        capabilities: {
+          ...DEFAULT_CULTURAL_ORGANIZER_CAPABILITIES,
+          canCollectOnlinePayments: true,
+          canFeatureOnHome: true,
+        },
+        isActive: true,
+      },
+    });
+
+    const weavingOrg = await prisma.culturalOrganizer.upsert({
+      where: { slug: 'taller-raices-y-tejido-kamentsa' },
+      update: { approvalStatus: ApprovalStatus.aprobada, isActive: true },
+      create: {
+        userId: orgUser2.id,
+        slug: 'taller-raices-y-tejido-kamentsa',
+        name: 'Taller Raíces y Tejido Kamëntsá',
+        shortDesc: 'Talleres comunitarios de chaquira, telar tradicional y memoria simbólica.',
+        culturalFocus:
+          'Enseñanza respetuosa del tejido en chaquira y fajas tradicionales con artesanas mayores.',
+        city: 'Colón',
+        department: 'Putumayo',
+        contactEmail: orgUser2.email,
+        contactWhatsapp: '+57 315 555 2020',
+        isOfficial: false,
+        approvalStatus: ApprovalStatus.aprobada,
+        approvedById: adminUser.id,
+        approvedAt: new Date(),
+        showBrandPublicly: true,
+        showContactPublicly: false,
+        showSocialLinksPublicly: false,
+        capabilities: {
+          ...DEFAULT_CULTURAL_ORGANIZER_CAPABILITIES,
+          canCollectOnlinePayments: true,
+        },
+        isActive: true,
+      },
+    });
+
+    const fallbackCat = culturalCategories[0];
+    const culturalEventsData = [
+      {
+        slug: 'encuentro-musica-tradicional-flautas-valle',
+        organizerId: soundsOrg.id,
+        categoryId: (catByCode.get('CAT_MUSICA_TRADICIONAL') ?? fallbackCat).id,
+        malocaId: malocas[0]?.id ?? null,
+        title: 'Encuentro de Música Tradicional y Flautas del Valle',
+        summary: 'Concierto acústico al atardecer con rondadores, quenas, tambores y cantos de agua.',
+        description:
+          'Una tarde de música viva reunida alrededor de la palabra dulce y los sonidos del Alto Putumayo. Participan músicos tradicionales locales compartiendo la historia de cada instrumento y repertorios comunitarios.',
+        modality: CulturalEventModality.presencial,
+        city: 'Sibundoy',
+        department: 'Putumayo',
+        locationName: 'Maloca Principal Suma Kaugsai',
+        addressDetails: 'Vereda San Pedro, Km 2 vía a Colón',
+        daysFromNow: 6,
+        durationHours: 3,
+        isFree: true,
+        price: 0,
+        maxCapacity: 60,
+        registrationMode: CulturalEventRegistrationMode.abierta_sin_registro,
+        requirements: 'Traer ruana o abrigo para el atardecer y disposición de escucha respetuosa.',
+        isFeatured: true,
+      },
+      {
+        slug: 'taller-tejido-chaquira-simbolos-territorio',
+        organizerId: weavingOrg.id,
+        categoryId: (catByCode.get('CAT_TALLERES_CULTURALES') ?? fallbackCat).id,
+        malocaId: malocas[2]?.id ?? null,
+        title: 'Taller Práctico de Tejido en Chaquira y Símbolos del Territorio',
+        summary: 'Aprende las puntadas básicas y el significado ancestral de las figuras tejidas.',
+        description:
+          'Taller guiado por maestras artesanas del Valle de Sibundoy. Incluye materiales básicos de práctica, explicación del origen simbólico de cada diseño y espacio de té de plantas aromáticas.',
+        modality: CulturalEventModality.presencial,
+        city: 'Colón',
+        department: 'Putumayo',
+        locationName: 'Casa Cultural Raíces de Colón',
+        addressDetails: 'Sector Las Cochas, salón comunitario',
+        daysFromNow: 10,
+        durationHours: 4,
+        isFree: false,
+        price: 55000,
+        maxCapacity: 20,
+        registrationMode: CulturalEventRegistrationMode.abierta_sin_registro,
+        requirements: 'No se requiere experiencia previa. Incluye kit inicial de práctica.',
+        isFeatured: true,
+      },
+      {
+        slug: 'muestra-danza-comunitaria-buen-vivir',
+        organizerId: officialOrg.id,
+        categoryId: (catByCode.get('CAT_DANZA_EXPRESIONES') ?? fallbackCat).id,
+        malocaId: malocas[0]?.id ?? null,
+        title: 'Muestra de Danza Tradicional y Expresiones del Buen Vivir',
+        summary: 'Jornada familiar de danza circular, vestuario tradicional y narración oral.',
+        description:
+          'Celebración abierta a familias y visitantes para compartir las danzas comunitarias de agradecimiento por la cosecha, relatos orales de los abuelos y música en vivo.',
+        modality: CulturalEventModality.presencial,
+        city: 'Sibundoy',
+        department: 'Putumayo',
+        locationName: 'Plazoleta Natural Suma Kaugsai',
+        addressDetails: 'Ingreso principal por sendero de jardines',
+        daysFromNow: 15,
+        durationHours: 4,
+        isFree: true,
+        price: 0,
+        maxCapacity: 80,
+        registrationMode: CulturalEventRegistrationMode.abierta_sin_registro,
+        requirements: 'Evento familiar. Se recomienda calzado cómodo y bloqueador solar.',
+        isFeatured: false,
+      },
+      {
+        slug: 'circulo-palabra-cuidado-agua-semillas',
+        organizerId: officialOrg.id,
+        categoryId: (catByCode.get('CAT_CIRCULOS_PALABRA') ?? fallbackCat).id,
+        malocaId: malocas[1]?.id ?? null,
+        title: 'Círculo de Palabra: Cuidado del Agua y Semillas Nativas',
+        summary: 'Diálogo intergeneracional en modalidad híbrida con sabedores y guardianes de semillas.',
+        description:
+          'Espacio de escucha y diálogo abierto sobre soberanía alimentaria, chagras medicinales y preservación de fuentes hídricas en la Amazonía y los Andes.',
+        modality: CulturalEventModality.hibrido,
+        city: 'Mocoa',
+        department: 'Putumayo',
+        locationName: 'Maloca Brisa del Río Mocoa + Transmisión en vivo',
+        addressDetails: 'Vereda Pueblo Viejo y enlace virtual al confirmar inscripción',
+        daysFromNow: 19,
+        durationHours: 2,
+        isFree: true,
+        price: 0,
+        maxCapacity: 50,
+        registrationMode: CulturalEventRegistrationMode.abierta_sin_registro,
+        requirements: 'Si asistes presencialmente puedes traer semillas nativas para intercambio.',
+        isFeatured: true,
+      },
+      {
+        slug: 'minga-siembra-plantas-medicinales-chagra',
+        organizerId: officialOrg.id,
+        categoryId: (catByCode.get('CAT_MINGAS_ENCUENTROS') ?? fallbackCat).id,
+        malocaId: malocas[3]?.id ?? null,
+        title: 'Minga Comunitaria de Siembra y Cuidado de la Chagra',
+        summary: 'Jornada colectiva de siembra de plantas aromáticas, almuerzo comunitario y gratitud.',
+        description:
+          'Únete a nuestra minga de trabajo alegre en la huerta medicinal. Aprenderás técnicas tradicionales de cuidado del suelo, abonos orgánicos y reconocimiento de plantas dulces.',
+        modality: CulturalEventModality.presencial,
+        city: 'Santiago',
+        department: 'Putumayo',
+        locationName: 'Chagra Comunitaria de Santiago',
+        addressDetails: 'Vereda Balsayaco Km 1.5',
+        daysFromNow: 24,
+        durationHours: 5,
+        isFree: true,
+        price: 0,
+        maxCapacity: 35,
+        registrationMode: CulturalEventRegistrationMode.solo_registrados,
+        requirements: 'Traer botas de caucho, sombrero y termo de agua reutilizable.',
+        isFeatured: false,
+      },
+      {
+        slug: 'ciclo-cine-documental-feria-artesanal',
+        organizerId: soundsOrg.id,
+        categoryId: (catByCode.get('CAT_FERIAS_CINE') ?? fallbackCat).id,
+        malocaId: malocas[4]?.id ?? null,
+        title: 'Ciclo de Cine Documental Territorial y Feria Cultural',
+        summary: 'Proyección de cortos documentales sobre música y territorio con feria artesanal.',
+        description:
+          'Encuentro cultural que reúne cine documental independiente realizado en comunidades del sur de Colombia, conversatorio con realizadores y muestra de artesanías locales.',
+        modality: CulturalEventModality.presencial,
+        city: 'San Francisco',
+        department: 'Putumayo',
+        locationName: 'Auditorio Verde San Francisco',
+        addressDetails: 'Parque principal, casa cultural piso 1',
+        daysFromNow: 28,
+        durationHours: 4,
+        isFree: false,
+        price: 25000,
+        maxCapacity: 45,
+        registrationMode: CulturalEventRegistrationMode.informativo,
+        requirements: 'Aporte voluntario/boletería en taquilla el día del evento.',
+        isFeatured: false,
+      },
+    ];
+
+    const createdEvents: Array<{ id: string; slug: string; title: string; startAt: Date }> = [];
+    for (const ev of culturalEventsData) {
+      const startAt = addDays(ev.daysFromNow, 15);
+      const endAt = new Date(startAt.getTime() + ev.durationHours * 60 * 60 * 1000);
+      const saved = await prisma.culturalEvent.upsert({
+        where: { slug: ev.slug },
+        update: {
+          title: ev.title,
+          summary: ev.summary,
+          description: ev.description,
+          modality: ev.modality,
+          city: ev.city,
+          department: ev.department,
+          locationName: ev.locationName,
+          addressDetails: ev.addressDetails,
+          startAt,
+          endAt,
+          isFree: ev.isFree,
+          price: ev.price,
+          maxCapacity: ev.maxCapacity,
+          registrationMode: ev.registrationMode,
+          requirements: ev.requirements,
+          approvalStatus: ApprovalStatus.aprobada,
+          approvedById: adminUser.id,
+          approvedAt: new Date(),
+          status: CulturalEventStatus.publicado,
+          isFeatured: ev.isFeatured,
+        },
+        create: {
+          organizerId: ev.organizerId,
+          categoryId: ev.categoryId,
+          malocaId: ev.malocaId,
+          slug: ev.slug,
+          title: ev.title,
+          summary: ev.summary,
+          description: ev.description,
+          modality: ev.modality,
+          city: ev.city,
+          department: ev.department,
+          locationName: ev.locationName,
+          addressDetails: ev.addressDetails,
+          startAt,
+          endAt,
+          isFree: ev.isFree,
+          price: ev.price,
+          currency: 'COP',
+          maxCapacity: ev.maxCapacity,
+          registrationMode: ev.registrationMode,
+          requirements: ev.requirements,
+          approvalStatus: ApprovalStatus.aprobada,
+          approvedById: adminUser.id,
+          approvedAt: new Date(),
+          status: CulturalEventStatus.publicado,
+          isFeatured: ev.isFeatured,
+        },
+      });
+      createdEvents.push({
+        id: saved.id,
+        slug: saved.slug,
+        title: saved.title,
+        startAt: saved.startAt,
+      });
+    }
+
+    // Inscripción demo sin registro para visualizar asistentes en el panel
+    if (createdEvents[0]) {
+      await prisma.culturalEventRegistration.upsert({
+        where: { code: 'EVT-DEMO-0001' },
+        update: {},
+        create: {
+          code: 'EVT-DEMO-0001',
+          eventId: createdEvents[0].id,
+          guestFullName: 'Andrea Morales (Invitada Demo)',
+          guestEmail: 'andrea.invitada@ejemplo.com',
+          guestPhone: '+57 312 555 8899',
+          attendeesCount: 2,
+          unitPrice: 0,
+          totalAmount: 0,
+          currency: 'COP',
+          notes: 'Asistimos con instrumento de viento.',
+          consentAccepted: true,
+          status: CulturalEventRegistrationStatus.confirmada,
+        },
+      });
+    }
+
+    // =========================================================================
+    // 9. LIMPIEZAS ESPIRITUALES (HABILITAR 6 TAITAS + 6 TIPOS DE LIMPIA)
+    // =========================================================================
+    const taitaCleansingSummaries = [
+      'Limpias individuales, descarga con plantas dulces y palabra de armonización en la Maloca Principal.',
+      'Armonización familiar, sahumerios tradicionales y orientación espiritual en piedemonte amazónico.',
+      'Limpias de equilibrio emocional, baños de plantas aromáticas y cuidado de proyectos de vida.',
+      'Armonización de hogares, locales de trabajo y acompañamiento espiritual presencial o virtual.',
+      'Limpias espirituales con ortiga dulce, ruda, albahaca y rezos tradicionales del valle.',
+      'Acompañamiento personalizado para cierre de ciclos, claridad espiritual y tranquilidad familiar.',
+    ];
+
+    for (let i = 0; i < taitas.length; i++) {
+      const t = taitas[i];
+      await prisma.taita.update({
+        where: { id: t.id },
+        data: {
+          offersSpiritualCleansings: true,
+          cleansingSummary: taitaCleansingSummaries[i % taitaCleansingSummaries.length],
+          cleansingModalities:
+            i % 2 === 0
+              ? ['presencial_maloca', 'virtual']
+              : ['presencial_maloca', 'domicilio', 'virtual'],
+          cleansingPreparation:
+            'Mantener alimentación liviana el día de la sesión, vestir ropa cómoda y llegar con intención clara.',
+        },
+      });
+    }
+
+    const extraCleansingServices = [
+      {
+        code: 'LMP_BANO_PLANTAS',
+        slug: 'bano-florecimiento-plantas-dulces',
+        name: 'Baño de Florecimiento y Plantas Dulces',
+        category: CleansingCategory.individual,
+        description:
+          'Armonización con cocimiento de plantas aromáticas del valle y la selva para renovar energía, abrir caminos y fortalecer el ánimo.',
+        preparationNotes: 'Traer muda de ropa limpia y toalla personal.',
+        durationMinutes: 60,
+        modality: CleansingModality.presencial_maloca,
+        pricingMode: CleansingPricingMode.tarifa_fija,
+        price: 120000,
+        sortOrder: 5,
+      },
+      {
+        code: 'LMP_PROYECTOS_EMPRENDIMIENTO',
+        slug: 'armonizacion-proyectos-emprendimientos',
+        name: 'Armonización de Proyectos y Emprendimientos',
+        category: CleansingCategory.espacio_hogar,
+        description:
+          'Limpia y palabra de bendición para nuevos emprendimientos, talleres artesanales o espacios de trabajo que buscan orden y prosperidad.',
+        preparationNotes: 'Coordinar con el Taita el día y la ubicación del espacio.',
+        durationMinutes: 90,
+        modality: CleansingModality.domicilio,
+        pricingMode: CleansingPricingMode.por_definir,
+        price: 0,
+        sortOrder: 6,
+      },
+    ];
+
+    for (const srv of extraCleansingServices) {
+      await prisma.spiritualCleansingService.upsert({
+        where: { code: srv.code },
+        update: {
+          name: srv.name,
+          description: srv.description,
+          preparationNotes: srv.preparationNotes,
+          durationMinutes: srv.durationMinutes,
+          modality: srv.modality,
+          pricingMode: srv.pricingMode,
+          price: srv.price,
+          sortOrder: srv.sortOrder,
+          isActive: true,
+          isPublic: true,
+        },
+        create: {
+          ...srv,
+          currency: 'COP',
+          isActive: true,
+          isPublic: true,
+        },
+      });
+    }
+
+    // =========================================================================
+    // 10. 6 MEMORIAS DE SUMA KAUGSAI (3 DE CEREMONIAS + 3 DE EVENTOS CULTURALES)
+    // =========================================================================
+    const memoriesDemo = [
+      {
+        slug: 'memoria-ceremonia-amanecer-sibundoy',
+        sourceType: MemorySourceType.ceremonia,
+        ceremonyId: ceremonies[0]?.id ?? null,
+        culturalEventId: null,
+        title: 'Cantos del Amanecer en la Maloca Principal',
+        summary: 'Crónica, galería fotográfica y cantos grabados de nuestra noche de armonización.',
+        storyContent:
+          'Bajo la neblina fresca del Valle de Sibundoy nos reunimos alrededor del fogón central para compartir la palabra limpia y los cantos medicina. Al rayar el alba, las flautas y el agradecimiento colectivo sellaron una jornada de profundo silencio y hermandad.',
+        eventDate: new Date('2026-11-15T00:00:00.000Z'),
+        isFeatured: true,
+        media: [
+          {
+            kind: MemoryMediaKind.uploaded_image,
+            title: 'Identidad Suma Kaugsai',
+            caption: 'Encuentro en la Maloca Principal Suma Kaugsai',
+            sourceUrl: '/images/logo-icon.jpg',
+            embedUrl: '/images/logo-icon.jpg',
+          },
+          {
+            kind: MemoryMediaKind.youtube_video,
+            title: 'Sonidos de la naturaleza amazónica',
+            caption: 'Registro audiovisual de referencia en YouTube',
+            sourceUrl: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+            embedUrl: 'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ',
+          },
+        ],
+      },
+      {
+        slug: 'memoria-ceremonia-brisa-rio-mocoa',
+        sourceType: MemorySourceType.ceremonia,
+        ceremonyId: ceremonies[1]?.id ?? null,
+        culturalEventId: null,
+        title: 'Encuentro junto al Río Mocoa: Agua y Gratitud',
+        summary: 'Memorias del retiro de fin de semana en el piedemonte amazónico.',
+        storyContent:
+          'El murmullo constante del río acompañó cada momento de recogimiento y palabra compartida. Compartimos estas memorias audiovisuales como testimonio del cuidado mutuo y la belleza del territorio amazónico.',
+        eventDate: new Date('2026-11-22T00:00:00.000Z'),
+        isFeatured: true,
+        media: [
+          {
+            kind: MemoryMediaKind.soundcloud_audio,
+            title: 'Ambiente de canto y agua (SoundCloud)',
+            caption: 'Audio incrustado de muestra en SoundCloud',
+            sourceUrl: 'https://soundcloud.com/forss/flickermood',
+            embedUrl:
+              'https://w.soundcloud.com/player/?url=https%3A%2F%2Fsoundcloud.com%2Fforss%2Fflickermood&color=%232d4a36&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=true',
+          },
+        ],
+      },
+      {
+        slug: 'memoria-ceremonia-palabras-mayores',
+        sourceType: MemorySourceType.ceremonia,
+        ceremonyId: ceremonies[2]?.id ?? null,
+        culturalEventId: null,
+        title: 'Palabra de los Mayores y Cierre de Ciclo',
+        summary: 'Reflexiones y fotografías compartidas del encuentro de palabra en Colón.',
+        storyContent:
+          'Escuchar con calma a los mayores recuerda el sentido profundo del Vivir Bonito: caminar en equilibrio con la familia, la naturaleza y la propia conciencia. Guardamos aquí las memorias autorizadas de aquella noche.',
+        eventDate: new Date('2026-11-29T00:00:00.000Z'),
+        isFeatured: false,
+        media: [
+          {
+            kind: MemoryMediaKind.flickr_embed,
+            title: 'Álbum fotográfico de muestra en Flickr',
+            caption: 'Ejemplo de galería incrustada desde Flickr',
+            sourceUrl: 'https://www.flickr.com/photos/flickr/albums/72157639865885245',
+            embedUrl: 'https://www.flickr.com/photos/flickr/albums/72157639865885245/player',
+          },
+        ],
+      },
+      {
+        slug: 'memoria-evento-flautas-valle',
+        sourceType: MemorySourceType.evento_cultural,
+        ceremonyId: null,
+        culturalEventId: createdEvents[0]?.id ?? null,
+        title: 'Resonancias del Primer Encuentro de Música Tradicional',
+        summary: 'Videos, audios y fotografía de la jornada de flautas andinas y tambores.',
+        storyContent:
+          'Más de cincuenta asistentes disfrutaron de una tarde llena de melodías ancestrales, historias de instrumentos tradicionales y cantos en comunidad. La música tendió puentes entre generaciones.',
+        eventDate: new Date('2026-12-01T00:00:00.000Z'),
+        isFeatured: true,
+        media: [
+          {
+            kind: MemoryMediaKind.youtube_video,
+            title: 'Presentación musical de muestra',
+            caption: 'Video incrustado desde YouTube',
+            sourceUrl: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+            embedUrl: 'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ',
+          },
+          {
+            kind: MemoryMediaKind.soundcloud_audio,
+            title: 'Grabación acústica del encuentro',
+            caption: 'Audio incrustado desde SoundCloud',
+            sourceUrl: 'https://soundcloud.com/forss/flickermood',
+            embedUrl:
+              'https://w.soundcloud.com/player/?url=https%3A%2F%2Fsoundcloud.com%2Fforss%2Fflickermood&color=%232d4a36&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=true',
+          },
+        ],
+      },
+      {
+        slug: 'memoria-evento-taller-chaquira',
+        sourceType: MemorySourceType.evento_cultural,
+        ceremonyId: null,
+        culturalEventId: createdEvents[1]?.id ?? null,
+        title: 'Manos que Tejen Historia: Memoria del Taller de Chaquira',
+        summary: 'Imágenes y aprendizajes compartidos junto a las maestras artesanas.',
+        storyContent:
+          'Cada puntada en chaquira guarda memoria del territorio, las montañas y los ríos. En este taller compartimos paciencia, conversación cálida y el valor del trabajo hecho a mano.',
+        eventDate: new Date('2026-12-04T00:00:00.000Z'),
+        isFeatured: false,
+        media: [
+          {
+            kind: MemoryMediaKind.uploaded_image,
+            title: 'Símbolo Suma Kaugsai',
+            caption: 'Registro fotográfico del taller artesanal',
+            sourceUrl: '/images/logo-icon.jpg',
+            embedUrl: '/images/logo-icon.jpg',
+          },
+        ],
+      },
+      {
+        slug: 'memoria-evento-circulo-agua-semillas',
+        sourceType: MemorySourceType.evento_cultural,
+        ceremonyId: null,
+        culturalEventId: createdEvents[3]?.id ?? null,
+        title: 'Semillas que Caminan: Crónica del Círculo de Palabra',
+        summary: 'Relato y registro multimedia del intercambio de semillas y cuidado del agua.',
+        storyContent:
+          'Guardianes de chagra, jóvenes y familias se reunieron para intercambiar semillas nativas y conversar sobre la protección de nuestras quebradas. Una memoria viva para seguir sembrando futuro.',
+        eventDate: new Date('2026-12-08T00:00:00.000Z'),
+        isFeatured: false,
+        media: [
+          {
+            kind: MemoryMediaKind.flickr_embed,
+            title: 'Galería comunitaria en Flickr',
+            caption: 'Álbum fotográfico incrustado',
+            sourceUrl: 'https://www.flickr.com/photos/flickr/albums/72157639865885245',
+            embedUrl: 'https://www.flickr.com/photos/flickr/albums/72157639865885245/player',
+          },
+        ],
+      },
+    ];
+
+    for (const mem of memoriesDemo) {
+      if (mem.sourceType === MemorySourceType.ceremonia && !mem.ceremonyId) continue;
+      if (mem.sourceType === MemorySourceType.evento_cultural && !mem.culturalEventId) continue;
+
+      const existingMem = await prisma.memory.findUnique({ where: { slug: mem.slug } });
+      if (!existingMem) {
+        await prisma.memory.create({
+          data: {
+            slug: mem.slug,
+            sourceType: mem.sourceType,
+            ceremonyId: mem.ceremonyId,
+            culturalEventId: mem.culturalEventId,
+            title: mem.title,
+            summary: mem.summary,
+            storyContent: mem.storyContent,
+            eventDate: mem.eventDate,
+            coverImageUrl: '/images/logo-icon.jpg',
+            status: MemoryStatus.publicada,
+            isFeatured: mem.isFeatured,
+            authorUserId: adminUser.id,
+            publishedAt: new Date(),
+            mediaItems: {
+              create: mem.media.map((item, idx) => ({
+                kind: item.kind,
+                title: item.title,
+                caption: item.caption,
+                sourceUrl: item.sourceUrl,
+                embedUrl: item.embedUrl,
+                sortOrder: idx,
+              })),
+            },
+          },
+        });
+      }
+    }
+  }
+
   console.log('===================================================================');
   console.log('Seed de datos de prueba completado exitosamente:');
   console.log(`- Malocas: 6`);
-  console.log(`- Taitas públicos: 6`);
+  console.log(`- Taitas públicos (habilitados para Limpias Espirituales): 6`);
   console.log(`- Ceremonias publicadas: 6`);
   console.log(`- Entidades de cabañas: 6 (5 aprobadas + 1 pendiente)`);
   console.log(`- Cabañas disponibles: 6`);
   console.log(`- Tiendas artesanales: 6 (Oficial + 4 aprobadas + 1 pendiente)`);
   console.log(`- Productos en Tienda Artesanal: ${createdProductsCount} (6 por cada una de las 5 categorías)`);
+  console.log(`- Eventos Culturales publicados: 6 (3 organizadores + 1 inscripción demo)`);
+  console.log(`- Tipos de Limpias Espirituales: 6 (4 base + 2 demo)`);
+  console.log(`- Memorias publicadas: 6 (3 de Ceremonias + 3 de Eventos Culturales con fotos, Flickr, YouTube y SoundCloud)`);
   console.log(`- Testimonios y FAQs públicos: 6 y 6`);
   console.log(`- Contraseña cuentas demo: ${DEMO_PASSWORD}`);
   console.log('===================================================================');

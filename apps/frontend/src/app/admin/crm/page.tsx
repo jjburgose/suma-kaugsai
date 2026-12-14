@@ -99,7 +99,7 @@ function AdminCrmContent() {
           Relación con la Comunidad
         </p>
         <h1 className="font-serif text-4xl font-semibold text-brand-forest">
-          CRM Comercial de Participantes
+          CRM Comercial de Clientes
         </h1>
         <p className="mt-1 text-sm text-brand-ink/70">
           Seguimiento comercial, segmentación y notas administrativas estrictamente aisladas de
@@ -167,8 +167,8 @@ function AdminCrmContent() {
           <CardTitle className="text-xl">Directorio ({participants.length})</CardTitle>
           <div className="flex flex-wrap items-center gap-2">
             <TableExportButton
-              fileName="crm_participantes"
-              sheetName="CRM Participantes"
+              fileName="crm_clientes"
+              sheetName="CRM Clientes"
               fetchRows={async () => {
                 const res = await adminAdvancedApi.listCrmParticipants({
                   page: 1,
@@ -180,7 +180,7 @@ function AdminCrmContent() {
                 return res.items;
               }}
               columns={[
-                { header: 'Participante', value: (p) => p.fullName },
+                { header: 'Cliente', value: (p) => p.fullName },
                 { header: 'Correo', value: (p) => p.email },
                 { header: 'Segmento', value: (p) => SEGMENT_LABELS[p.segment] },
                 { header: 'Reservas', value: (p) => p.reservationsCount },
@@ -242,7 +242,7 @@ function AdminCrmContent() {
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-brand-forest/15 text-xs uppercase text-brand-ink/60">
-                    <th className="py-3 pr-4">Participante</th>
+                    <th className="py-3 pr-4">Cliente</th>
                     <th className="py-3 pr-4">Segmento</th>
                     <th className="py-3 pr-4">Reservas / Pedidos</th>
                     <th className="py-3 pr-4">Aporte acumulado</th>
@@ -295,7 +295,7 @@ function AdminCrmContent() {
               setPageSize(next);
               setPage(1);
             }}
-            itemLabel="participantes"
+            itemLabel="clientes"
           />
         </CardContent>
       </Card>

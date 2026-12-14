@@ -77,7 +77,7 @@ export const DEFAULT_CEREMONY_GUIDANCE_CATALOG: CeremonyGuidanceCatalog = {
     },
     {
       id: 'cond-respeto',
-      text: 'Mantener respeto, silencio y cuidado por el espacio sagrado y los demás participantes.',
+      text: 'Mantener respeto, silencio y cuidado por el espacio sagrado y los demás asistentes.',
       isDefault: true,
     },
     {

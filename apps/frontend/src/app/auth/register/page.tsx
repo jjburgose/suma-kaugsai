@@ -218,7 +218,7 @@ export default function RegisterPage() {
 
         {step === 1 ? (
           <div className="space-y-4">
-            {/* Opción 1: Participante / Comprador */}
+            {/* Opción 1: Cliente */}
             <button
               type="button"
               onClick={selectOnlyParticipant}
@@ -234,7 +234,7 @@ export default function RegisterPage() {
               <div className="flex-1">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-serif text-lg font-semibold text-brand-forest">
-                    Participante y Comprador
+                    Cliente Suma Kaugsai
                   </span>
                   <div className="flex items-center gap-1.5">
                     <Badge variant="success">Activación inmediata</Badge>
@@ -331,7 +331,7 @@ export default function RegisterPage() {
               <div className="flex items-start gap-2 rounded-lg bg-brand-sand/50 p-3 text-xs text-brand-ink/80">
                 <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-brand-ochre" />
                 <span>
-                  Tu cuenta incluirá también permisos de <strong>Participante</strong> para que
+                  Tu cuenta incluirá también permisos de <strong>Cliente</strong> para que
                   puedas comprar o asistir a ceremonias. Podrás registrar más locales o entidades de
                   cabañas después desde tu panel.
                 </span>
@@ -341,7 +341,7 @@ export default function RegisterPage() {
             <Button type="button" className="w-full" onClick={() => setStep(2)}>
               Continuar con{' '}
               {isOnlyParticipant
-                ? 'cuenta de Participante'
+                ? 'cuenta de Cliente'
                 : wantsStore && wantsCabin
                   ? 'Tienda Artesanal + Cabañas'
                   : wantsStore
@@ -356,7 +356,7 @@ export default function RegisterPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-brand-sand/45 px-3.5 py-2.5 text-xs">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="font-medium text-brand-ink/70">Perfil elegido:</span>
-                <Badge variant="default">Participante</Badge>
+                <Badge variant="default">Cliente</Badge>
                 {wantsStore && <Badge variant="ochre">Tienda Artesanal</Badge>}
                 {wantsCabin && <Badge variant="ochre">Anfitrión de Cabañas</Badge>}
               </div>

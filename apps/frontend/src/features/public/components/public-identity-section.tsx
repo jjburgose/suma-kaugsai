@@ -20,7 +20,7 @@ export function PublicIdentitySection({ showFullLogo = false }: PublicIdentitySe
     'Somos una comunidad y Maloca dedicada a preservar y compartir los saberes tradicionales del Putumayo y la Amazonía en un entorno respetuoso, sereno y organizado.';
   const mission =
     overview?.mission ??
-    'Acompañar procesos de bienestar espiritual y preservación cultural con palabra limpia, cuidado responsable de cada participante y profundo respeto por los saberes ancestrales.';
+    'Acompañar procesos de bienestar espiritual y preservación cultural con palabra limpia, cuidado responsable de cada cliente y profundo respeto por los saberes ancestrales.';
   const vision =
     overview?.vision ??
     'Consolidarnos como un referente de confianza, ética y transparencia en el encuentro cultural, el acompañamiento comunitario y la difusión del arte tradicional amazónico.';

@@ -24,6 +24,8 @@ export const ALLOWED_MEDIA_CATEGORIES = [
   'branding',
   'malocas',
   'cabins',
+  'events',
+  'memories',
 ] as const;
 
 export type MediaCategory = (typeof ALLOWED_MEDIA_CATEGORIES)[number];
@@ -188,6 +190,17 @@ export class MediaService {
         PERMISSIONS.CABINS_UPDATE_OWN,
         PERMISSIONS.CABINS_MANAGE_ALL,
         PERMISSIONS.CABINS_HOSTS_MANAGE,
+      ],
+      events: [
+        PERMISSIONS.CULTURAL_EVENTS_MANAGE_ALL,
+        PERMISSIONS.CULTURAL_EVENTS_CREATE_OWN,
+        PERMISSIONS.CULTURAL_EVENTS_UPDATE_OWN,
+        PERMISSIONS.CULTURAL_EVENTS_ORGANIZER_MANAGE_OWN,
+      ],
+      memories: [
+        PERMISSIONS.MEMORIES_CREATE,
+        PERMISSIONS.MEMORIES_UPDATE,
+        PERMISSIONS.MEMORIES_PUBLISH,
       ],
     };
 

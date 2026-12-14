@@ -3,6 +3,9 @@ import {
   AddonScope,
   ApprovalStatus,
   CeremonyServiceCategory,
+  CleansingCategory,
+  CleansingModality,
+  CleansingPricingMode,
   FinancialCategoryType,
   NotificationChannel,
   ServiceScope,
@@ -125,6 +128,25 @@ const ROLE_DEFINITIONS: Array<{
       PERMISSIONS.ADDONS_MANAGE,
       PERMISSIONS.PARTNER_FINANCE_MANAGE,
       PERMISSIONS.REVIEWS_MODERATE,
+      PERMISSIONS.CULTURAL_EVENTS_READ,
+      PERMISSIONS.CULTURAL_EVENTS_MANAGE_ALL,
+      PERMISSIONS.CULTURAL_EVENTS_APPROVE,
+      PERMISSIONS.CULTURAL_EVENTS_CATEGORIES_MANAGE,
+      PERMISSIONS.CULTURAL_EVENTS_ORGANIZERS_MANAGE,
+      PERMISSIONS.CULTURAL_EVENTS_READ_OWN,
+      PERMISSIONS.CULTURAL_EVENTS_CREATE_OWN,
+      PERMISSIONS.CULTURAL_EVENTS_UPDATE_OWN,
+      PERMISSIONS.CULTURAL_EVENTS_REGISTRATIONS_READ_OWN,
+      PERMISSIONS.CULTURAL_EVENTS_ATTENDANCE_OWN,
+      PERMISSIONS.CULTURAL_EVENTS_ORGANIZER_MANAGE_OWN,
+      PERMISSIONS.CLEANSINGS_SERVICES_MANAGE,
+      PERMISSIONS.CLEANSINGS_READ_ALL,
+      PERMISSIONS.CLEANSINGS_MANAGE_ALL,
+      PERMISSIONS.MEMORIES_READ_ADMIN,
+      PERMISSIONS.MEMORIES_CREATE,
+      PERMISSIONS.MEMORIES_UPDATE,
+      PERMISSIONS.MEMORIES_PUBLISH,
+      PERMISSIONS.MEMORIES_DELETE,
     ],
   },
   {
@@ -172,9 +194,28 @@ const ROLE_DEFINITIONS: Array<{
     ],
   },
   {
+    code: ROLE_CODES.EVENT_ORGANIZER,
+    name: 'Organizador Cultural',
+    description:
+      'Gestiona su perfil de organizador, crea y administra eventos culturales aprobados, inscripciones y asistencia según capacidades y servicios contratados.',
+    permissions: [
+      PERMISSIONS.DASHBOARD_ADMIN_READ,
+      PERMISSIONS.CULTURAL_EVENTS_READ_OWN,
+      PERMISSIONS.CULTURAL_EVENTS_CREATE_OWN,
+      PERMISSIONS.CULTURAL_EVENTS_UPDATE_OWN,
+      PERMISSIONS.CULTURAL_EVENTS_REGISTRATIONS_READ_OWN,
+      PERMISSIONS.CULTURAL_EVENTS_ATTENDANCE_OWN,
+      PERMISSIONS.CULTURAL_EVENTS_ORGANIZER_MANAGE_OWN,
+      PERMISSIONS.BILLING_READ_OWN,
+      PERMISSIONS.BILLING_MANAGE_OWN,
+      PERMISSIONS.PARTNER_FINANCE_READ_OWN,
+      PERMISSIONS.NOTIFICATIONS_READ_OWN,
+    ],
+  },
+  {
     code: ROLE_CODES.TAITA,
     name: 'Taita',
-    description: 'Guía ceremonial con acceso privado a su agenda, participantes asignados y seguridad acotada.',
+    description: 'Guía ceremonial con acceso privado a su agenda, clientes asignados, limpias espirituales, memorias y seguridad acotada.',
     permissions: [
       PERMISSIONS.TAITAS_PANEL_ACCESS,
       PERMISSIONS.CEREMONIES_READ_ASSIGNED,
@@ -185,13 +226,19 @@ const ROLE_DEFINITIONS: Array<{
       PERMISSIONS.TAITA_NOTES_CREATE_ASSIGNED,
       PERMISSIONS.TAITA_NOTES_READ_ASSIGNED,
       PERMISSIONS.TAITA_NOTES_UPDATE_OWN,
+      PERMISSIONS.CLEANSINGS_READ_ASSIGNED,
+      PERMISSIONS.CLEANSINGS_MANAGE_ASSIGNED,
+      PERMISSIONS.CLEANSINGS_NOTES_OWN,
+      PERMISSIONS.MEMORIES_READ_ADMIN,
+      PERMISSIONS.MEMORIES_CREATE,
+      PERMISSIONS.MEMORIES_UPDATE,
       PERMISSIONS.NOTIFICATIONS_READ_OWN,
     ],
   },
   {
     code: ROLE_CODES.COLLABORATOR,
     name: 'Colaborador',
-    description: 'Apoyo operativo en logística, inventario y alistamiento de pedidos. Sin acceso a datos de salud.',
+    description: 'Apoyo operativo en logística, inventario, eventos culturales, memorias y alistamiento de pedidos. Sin acceso a datos de salud.',
     permissions: [
       PERMISSIONS.CEREMONIES_READ,
       PERMISSIONS.RESERVATIONS_READ,
@@ -204,14 +251,18 @@ const ROLE_DEFINITIONS: Array<{
       PERMISSIONS.PURCHASES_READ,
       PERMISSIONS.PURCHASES_RECEIVE,
       PERMISSIONS.CRM_READ,
+      PERMISSIONS.CULTURAL_EVENTS_READ,
+      PERMISSIONS.MEMORIES_READ_ADMIN,
+      PERMISSIONS.MEMORIES_CREATE,
+      PERMISSIONS.MEMORIES_UPDATE,
       PERMISSIONS.NOTIFICATIONS_READ_OWN,
       PERMISSIONS.DASHBOARD_ADMIN_READ,
     ],
   },
   {
     code: ROLE_CODES.PARTICIPANT,
-    name: 'Participante',
-    description: 'Usuario registrado para gestionar su cuenta, reservas, tamizaje propio y compras.',
+    name: 'Cliente',
+    description: 'Usuario registrado para gestionar su cuenta, reservas, limpias espirituales, eventos culturales, tamizaje propio y compras.',
     permissions: [
       PERMISSIONS.RESERVATIONS_CREATE,
       PERMISSIONS.RESERVATIONS_READ_OWN,
@@ -222,6 +273,8 @@ const ROLE_DEFINITIONS: Array<{
       PERMISSIONS.PAYMENTS_CREATE_OWN,
       PERMISSIONS.PAYMENTS_UPLOAD_PROOF_OWN,
       PERMISSIONS.CABINS_BOOKINGS_CREATE,
+      PERMISSIONS.CLEANSINGS_CREATE_OWN,
+      PERMISSIONS.CLEANSINGS_READ_OWN,
       PERMISSIONS.NOTIFICATIONS_READ_OWN,
     ],
   },
@@ -450,7 +503,7 @@ async function main() {
     {
       key: 'company.mission',
       value:
-        'Acompañar procesos de bienestar espiritual y preservación cultural con palabra limpia, cuidado responsable de cada participante y profundo respeto por los saberes ancestrales.',
+        'Acompañar procesos de bienestar espiritual y preservación cultural con palabra limpia, cuidado responsable de cada persona y profundo respeto por los saberes ancestrales.',
       groupName: 'institutional',
       description: 'Misión institucional visible en la página principal',
       isPublic: true,
@@ -786,7 +839,49 @@ async function main() {
       key: 'home.show_partner_cta',
       value: true,
       groupName: 'homepage',
-      description: 'Mostrar convocatoria para nuevos vendedores culturales y anfitriones de cabañas',
+      description: 'Mostrar convocatoria para nuevos vendedores culturales, anfitriones y organizadores de eventos',
+      isPublic: true,
+    },
+    {
+      key: 'home.show_nav_spiritual_cleansings',
+      value: true,
+      groupName: 'homepage',
+      description: 'Mostrar módulo Limpias Espirituales en navegación y portada',
+      isPublic: true,
+    },
+    {
+      key: 'home.show_nav_cultural_events',
+      value: true,
+      groupName: 'homepage',
+      description: 'Mostrar módulo Eventos Culturales en navegación y portada',
+      isPublic: true,
+    },
+    {
+      key: 'home.show_nav_memories',
+      value: true,
+      groupName: 'homepage',
+      description: 'Mostrar módulo Memorias en navegación y portada',
+      isPublic: true,
+    },
+    {
+      key: 'home.show_spiritual_cleansings',
+      value: true,
+      groupName: 'homepage',
+      description: 'Mostrar bloque de Limpias Espirituales en la página principal',
+      isPublic: true,
+    },
+    {
+      key: 'home.show_cultural_events',
+      value: true,
+      groupName: 'homepage',
+      description: 'Mostrar bloque de próximos Eventos Culturales en la página principal',
+      isPublic: true,
+    },
+    {
+      key: 'home.show_memories',
+      value: true,
+      groupName: 'homepage',
+      description: 'Mostrar bloque de Memorias recientes en la página principal',
       isPublic: true,
     },
     // Configuración global de paginación del sitio público
@@ -830,6 +925,20 @@ async function main() {
       value: 6,
       groupName: 'pagination',
       description: 'Cantidad de productos por página en la Tienda Artesanal (/tienda y /tiendas)',
+      isPublic: true,
+    },
+    {
+      key: 'pagination.cultural_events_page_size',
+      value: 6,
+      groupName: 'pagination',
+      description: 'Cantidad de eventos culturales por página en /eventos-culturales',
+      isPublic: true,
+    },
+    {
+      key: 'pagination.memories_page_size',
+      value: 6,
+      groupName: 'pagination',
+      description: 'Cantidad de memorias por página en /memorias',
       isPublic: true,
     },
     {
@@ -892,7 +1001,7 @@ async function main() {
           },
           {
             id: 'cond-respeto',
-            text: 'Mantener respeto, silencio y cuidado por el espacio sagrado y los demás participantes.',
+            text: 'Mantener respeto, silencio y cuidado por el espacio sagrado y los demás asistentes.',
             isDefault: true,
           },
           {
@@ -1127,6 +1236,36 @@ async function main() {
       monthlyPrice: 50000,
       sortOrder: 6,
     },
+    {
+      code: 'ADDON_EVENTS_GUEST_REGISTRATION',
+      featureKey: 'EVENTS_GUEST_REGISTRATION',
+      name: 'Inscripciones Abiertas sin Registro (Eventos Culturales)',
+      description:
+        'Permite recibir inscripciones rápidas sin exigir cuenta previa, con control de aforo, códigos de confirmación y exportación a Excel.',
+      scope: AddonScope.evento_cultural,
+      monthlyPrice: 30000,
+      sortOrder: 7,
+    },
+    {
+      code: 'ADDON_EVENTS_ONLINE_TICKETING',
+      featureKey: 'EVENTS_ONLINE_TICKETING',
+      name: 'Recaudo y Boletería en Línea (Eventos Culturales)',
+      description:
+        'Habilita eventos pagos con recaudo centralizado en Suma Kaugsai y liquidación automática en el libro de aliados.',
+      scope: AddonScope.evento_cultural,
+      monthlyPrice: 45000,
+      sortOrder: 8,
+    },
+    {
+      code: 'ADDON_EVENTS_BRAND_FEATURED',
+      featureKey: 'EVENTS_BRAND_AND_FEATURED',
+      name: 'Visibilidad de Colectivo, Contacto y Destacado en Portada',
+      description:
+        'Muestra el nombre del colectivo, WhatsApp, redes sociales y destaca los eventos culturales en la página principal.',
+      scope: AddonScope.evento_cultural,
+      monthlyPrice: 40000,
+      sortOrder: 9,
+    },
   ];
 
   for (const addon of defaultAddons) {
@@ -1214,8 +1353,160 @@ async function main() {
     }
   }
 
+  // 10. Categorías curadas de Eventos Culturales (coherencia cultural)
+  const defaultCulturalCategories = [
+    {
+      code: 'CAT_MUSICA_TRADICIONAL',
+      slug: 'musica-tradicional',
+      name: 'Música Tradicional y Cantos Ancestrales',
+      description:
+        'Conciertos acústicos, cantos medicina, tambores, flautas andinas/amazónicas y ensambles tradicionales.',
+      iconName: 'Music',
+      sortOrder: 1,
+    },
+    {
+      code: 'CAT_TALLERES_CULTURALES',
+      slug: 'talleres-culturales',
+      name: 'Talleres Culturales y Artesanales',
+      description:
+        'Espacios prácticos de tejido, chaquira, cerámica, instrumentos musicales, lengua y oficios ancestrales.',
+      iconName: 'Palette',
+      sortOrder: 2,
+    },
+    {
+      code: 'CAT_DANZA_EXPRESIONES',
+      slug: 'danza-y-artes-tradicionales',
+      name: 'Danza y Expresiones Artísticas Tradicionales',
+      description:
+        'Danzas comunitarias, teatro territorial, narración oral y muestras artísticas con raíz cultural.',
+      iconName: 'Sparkles',
+      sortOrder: 3,
+    },
+    {
+      code: 'CAT_CIRCULOS_PALABRA',
+      slug: 'circulos-de-palabra',
+      name: 'Círculos de Palabra y Transmisión de Saberes',
+      description:
+        'Conversatorios, mambeaderos abiertos, diálogo intergeneracional y pensamiento del Buen Vivir.',
+      iconName: 'MessageCircle',
+      sortOrder: 4,
+    },
+    {
+      code: 'CAT_MINGAS_ENCUENTROS',
+      slug: 'mingas-y-encuentros',
+      name: 'Mingas y Encuentros Comunitarios',
+      description:
+        'Jornadas de siembra, cuidado del territorio, intercambio de semillas y trabajo colectivo.',
+      iconName: 'Users',
+      sortOrder: 5,
+    },
+    {
+      code: 'CAT_FERIAS_CINE',
+      slug: 'ferias-y-cine-cultural',
+      name: 'Ferias Culturales y Cine Documental',
+      description:
+        'Muestras de cine indígena/territorial, ferias de economía solidaria y encuentros artesanales.',
+      iconName: 'Film',
+      sortOrder: 6,
+    },
+  ];
+
+  for (const cat of defaultCulturalCategories) {
+    await prisma.culturalEventCategory.upsert({
+      where: { code: cat.code },
+      update: {
+        name: cat.name,
+        description: cat.description,
+        iconName: cat.iconName,
+        sortOrder: cat.sortOrder,
+        isActive: true,
+      },
+      create: cat,
+    });
+  }
+
+  // 11. Catálogo base de Servicios de Limpiezas Espirituales
+  const defaultCleansingServices = [
+    {
+      code: 'LMP_INDIVIDUAL',
+      slug: 'limpia-espiritual-individual',
+      name: 'Limpia Espiritual y Armonización Individual',
+      category: CleansingCategory.individual,
+      description:
+        'Sesión personal de descarga, armonización energética y palabra de consejo guiada por el Taita seleccionado con plantas tradicionales.',
+      preparationNotes:
+        'Asistir con ropa cómoda, alimentación liviana el mismo día y evitar alcohol 24 horas antes.',
+      durationMinutes: 60,
+      modality: CleansingModality.presencial_maloca,
+      pricingMode: CleansingPricingMode.por_definir,
+      price: 0,
+      sortOrder: 1,
+    },
+    {
+      code: 'LMP_PAREJA_FAMILIA',
+      slug: 'armonizacion-familiar-pareja',
+      name: 'Armonización Familiar o de Pareja',
+      category: CleansingCategory.pareja_familia,
+      description:
+        'Encuentro de armonización para fortalecer el diálogo, la paz y el cuidado mutuo del núcleo familiar con acompañamiento del Taita.',
+      preparationNotes: 'Acordar previamente el número de integrantes que asistirán a la sesión.',
+      durationMinutes: 90,
+      modality: CleansingModality.presencial_maloca,
+      pricingMode: CleansingPricingMode.por_definir,
+      price: 0,
+      sortOrder: 2,
+    },
+    {
+      code: 'LMP_HOGAR_ESPACIO',
+      slug: 'limpia-hogar-o-negocio',
+      name: 'Limpia y Armonización de Hogar o Espacio de Trabajo',
+      category: CleansingCategory.espacio_hogar,
+      description:
+        'Ritual tradicional de sahumerio, plantas aromáticas y armonización para viviendas, proyectos o lugares de trabajo.',
+      preparationNotes: 'Mantener el espacio ordenado y coordinar logística de desplazamiento con el Taita.',
+      durationMinutes: 90,
+      modality: CleansingModality.domicilio,
+      pricingMode: CleansingPricingMode.por_definir,
+      price: 0,
+      sortOrder: 3,
+    },
+    {
+      code: 'LMP_DISTANCIA',
+      slug: 'orientacion-y-armonizacion-a-distancia',
+      name: 'Orientación y Armonización a Distancia',
+      category: CleansingCategory.distancia,
+      description:
+        'Acompañamiento virtual de palabra limpia, orientación espiritual y recomendaciones de cuidado tradicional cuando no es posible viajar a la maloca.',
+      preparationNotes: 'Contar con un espacio tranquilo, buena conexión y una vela o planta aromática si el Taita lo sugiere.',
+      durationMinutes: 45,
+      modality: CleansingModality.virtual,
+      pricingMode: CleansingPricingMode.aporte_voluntario,
+      price: 0,
+      sortOrder: 4,
+    },
+  ];
+
+  for (const srv of defaultCleansingServices) {
+    await prisma.spiritualCleansingService.upsert({
+      where: { code: srv.code },
+      update: {
+        name: srv.name,
+        category: srv.category,
+        description: srv.description,
+        preparationNotes: srv.preparationNotes,
+        durationMinutes: srv.durationMinutes,
+        modality: srv.modality,
+        pricingMode: srv.pricingMode,
+        sortOrder: srv.sortOrder,
+        isActive: true,
+        isPublic: true,
+      },
+      create: srv,
+    });
+  }
+
   console.log(
-    `Seed completado: ${PERMISSION_DEFINITIONS.length} permisos, ${ROLE_DEFINITIONS.length} roles, categorías, servicios adicionales, plantillas y configuración Suma Kaugsai ("Vivir Bonito").`,
+    `Seed completado: ${PERMISSION_DEFINITIONS.length} permisos, ${ROLE_DEFINITIONS.length} roles, categorías culturales, servicios de limpias, servicios adicionales y configuración Suma Kaugsai ("Vivir Bonito").`,
   );
 }
 

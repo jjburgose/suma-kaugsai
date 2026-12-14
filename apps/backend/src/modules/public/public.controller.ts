@@ -87,11 +87,22 @@ export class PublicController {
     const visibilityMode = map['home.visibility_mode'] === 'custom' ? 'custom' : 'all';
     const modulesVisibility: PublicModulesVisibility =
       visibilityMode === 'all'
-        ? { ceremonies: true, cabins: true, taitas: true, store: true }
+        ? {
+            ceremonies: true,
+            spiritualCleansings: true,
+            culturalEvents: true,
+            cabins: true,
+            taitas: true,
+            memories: true,
+            store: true,
+          }
         : {
             ceremonies: readBool('home.show_nav_ceremonies', true),
+            spiritualCleansings: readBool('home.show_nav_spiritual_cleansings', true),
+            culturalEvents: readBool('home.show_nav_cultural_events', true),
             cabins: readBool('home.show_nav_cabins', true),
             taitas: readBool('home.show_nav_taitas', true),
+            memories: readBool('home.show_nav_memories', true),
             store:
               readBool('home.show_nav_store', true) &&
               map['home.store_visibility_mode'] !== 'hidden',
@@ -126,6 +137,11 @@ export class PublicController {
         cabinsPageSize: readPageSize('pagination.cabins_page_size', defaultPageSize),
         taitasPageSize: readPageSize('pagination.taitas_page_size', defaultPageSize),
         storePageSize: readPageSize('pagination.store_page_size', defaultPageSize),
+        culturalEventsPageSize: readPageSize(
+          'pagination.cultural_events_page_size',
+          defaultPageSize,
+        ),
+        memoriesPageSize: readPageSize('pagination.memories_page_size', defaultPageSize),
       },
       modulesVisibility,
       stats: {

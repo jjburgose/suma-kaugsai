@@ -67,6 +67,8 @@ const PAGINATION_SETTING_KEYS = new Set([
   'pagination.cabins_page_size',
   'pagination.taitas_page_size',
   'pagination.store_page_size',
+  'pagination.cultural_events_page_size',
+  'pagination.memories_page_size',
 ]);
 
 const PAGINATION_SECTION_FIELDS: ReadonlyArray<{
@@ -104,6 +106,18 @@ const PAGINATION_SECTION_FIELDS: ReadonlyArray<{
     label: 'Tienda Artesanal',
     route: '/tienda',
     helper: 'Cantidad de productos por página en la Tienda Artesanal y directorio de tiendas.',
+  },
+  {
+    key: 'pagination.cultural_events_page_size',
+    label: 'Eventos Culturales',
+    route: '/eventos-culturales',
+    helper: 'Cantidad de eventos culturales mostrados por página en la agenda pública.',
+  },
+  {
+    key: 'pagination.memories_page_size',
+    label: 'Memorias',
+    route: '/memorias',
+    helper: 'Cantidad de memorias publicadas visibles por página en /memorias.',
   },
 ];
 
@@ -246,6 +260,16 @@ const SETTING_METADATA: Record<
   'pagination.store_page_size': {
     groupName: 'pagination',
     description: 'Cantidad de productos por página en la Tienda Artesanal (/tienda y /tiendas)',
+    isPublic: true,
+  },
+  'pagination.cultural_events_page_size': {
+    groupName: 'pagination',
+    description: 'Cantidad de eventos culturales por página en /eventos-culturales',
+    isPublic: true,
+  },
+  'pagination.memories_page_size': {
+    groupName: 'pagination',
+    description: 'Cantidad de memorias por página en /memorias',
     isPublic: true,
   },
 };

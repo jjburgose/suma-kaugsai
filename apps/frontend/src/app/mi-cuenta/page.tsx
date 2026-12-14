@@ -8,13 +8,18 @@ import {
   ArrowRight,
   BedDouble,
   Bell,
+  BookOpen,
   Calendar,
   ChevronRight,
+  Download,
   FileText,
   Flame,
   LayoutDashboard,
   Loader2,
   LogOut,
+  Mail,
+  Music,
+  Phone,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
@@ -36,6 +41,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ImageUploadField } from '@/components/ui/image-upload-field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { QrCodeInline } from '@/components/ui/qr-code-card';
 import { SocialLinksFields } from '@/components/ui/social-links-fields';
 import { ActivatePartnerCard } from '@/features/auth/components/activate-partner-card';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
@@ -45,9 +51,16 @@ import { MyCabinBookingsPanel } from '@/features/cabins/components/my-cabin-book
 import { cabinsApi } from '@/features/cabins/services/cabins-api';
 import { MyReservationsPanel } from '@/features/ceremonies/components/my-reservations-panel';
 import { ceremoniesApi } from '@/features/ceremonies/services/ceremonies-api';
+import { culturalEventsApi } from '@/features/cultural-events/services/cultural-events-api';
+import {
+  buildEventTicketData,
+  downloadEventTicketPng,
+} from '@/features/cultural-events/utils/event-ticket';
+import { cleansingsApi } from '@/features/spiritual-cleansings/services/cleansings-api';
 import { MyOrdersPanel } from '@/features/store/components/my-orders-panel';
 import { storeApi } from '@/features/store/services/store-api';
 import { cleanSocialLinksMap } from '@/lib/contact-links';
+import { formatHumanDate, formatHumanDateTime } from '@/lib/date-format';
 import { resolveMediaUrl } from '@/lib/media';
 import { cn } from '@/lib/utils';
 import { ApiClientError } from '@/services/api-client';
@@ -55,6 +68,8 @@ import { ApiClientError } from '@/services/api-client';
 type AccountSection =
   | 'resumen'
   | 'reservas'
+  | 'limpias'
+  | 'eventos'
   | 'cabanas'
   | 'pedidos'
   | 'notificaciones'
@@ -104,6 +119,36 @@ const SPECIAL_PANEL_LINKS: SpecialPanelLink[] = [
     ],
   },
   {
+    label: 'Eventos Culturales',
+    href: '/admin/eventos-culturales',
+    icon: Music,
+    anyPermissions: [
+      PERMISSIONS.CULTURAL_EVENTS_READ_OWN,
+      PERMISSIONS.CULTURAL_EVENTS_READ,
+      PERMISSIONS.CULTURAL_EVENTS_MANAGE_ALL,
+    ],
+  },
+  {
+    label: 'Limpias Espirituales',
+    href: '/admin/limpias-espirituales',
+    icon: Sparkles,
+    anyPermissions: [
+      PERMISSIONS.CLEANSINGS_READ_ASSIGNED,
+      PERMISSIONS.CLEANSINGS_READ_ALL,
+      PERMISSIONS.CLEANSINGS_MANAGE_ALL,
+    ],
+  },
+  {
+    label: 'Memorias Suma Kaugsai',
+    href: '/admin/memorias',
+    icon: BookOpen,
+    anyPermissions: [
+      PERMISSIONS.MEMORIES_READ_ADMIN,
+      PERMISSIONS.MEMORIES_CREATE,
+      PERMISSIONS.MEMORIES_PUBLISH,
+    ],
+  },
+  {
     label: 'Moderación de Reseñas',
     href: '/admin/resenas',
     icon: Star,
@@ -124,6 +169,8 @@ const SPECIAL_PANEL_LINKS: SpecialPanelLink[] = [
 const VALID_SECTIONS: AccountSection[] = [
   'resumen',
   'reservas',
+  'limpias',
+  'eventos',
   'cabanas',
   'pedidos',
   'notificaciones',
@@ -183,9 +230,23 @@ function MyAccountContent() {
     enabled: Boolean(user),
   });
 
+  const myEventsQuery = useQuery({
+    queryKey: ['my', 'cultural-events'],
+    queryFn: () => culturalEventsApi.listMyRegistrations(),
+    enabled: Boolean(user),
+  });
+
+  const myCleansingsQuery = useQuery({
+    queryKey: ['my', 'cleansings'],
+    queryFn: () => cleansingsApi.listMyRequests(),
+    enabled: Boolean(user),
+  });
+
   const reservationsCount = reservationsQuery.data?.items?.length ?? 0;
   const cabinsCount = cabinBookingsQuery.data?.length ?? 0;
   const ordersCount = ordersQuery.data?.items?.length ?? 0;
+  const eventsCount = myEventsQuery.data?.length ?? 0;
+  const cleansingsCount = myCleansingsQuery.data?.length ?? 0;
   const notifications = notificationsQuery.data ?? [];
   const unreadNotificationsCount = notifications.filter((n) => n.status !== 'leida').length;
 
@@ -276,6 +337,8 @@ function MyAccountContent() {
   }> = [
     { id: 'resumen', label: 'Resumen general', icon: LayoutDashboard },
     { id: 'reservas', label: 'Reservas y Tamizaje', icon: Calendar, count: reservationsCount },
+    { id: 'limpias', label: 'Limpias Espirituales', icon: Flame, count: cleansingsCount },
+    { id: 'eventos', label: 'Eventos Culturales', icon: Music, count: eventsCount },
     { id: 'cabanas', label: 'Alquiler de Cabañas', icon: BedDouble, count: cabinsCount },
     { id: 'pedidos', label: 'Pedidos de Tienda', icon: ShoppingBag, count: ordersCount },
     {
@@ -536,6 +599,162 @@ function MyAccountContent() {
           )}
 
           {activeSection === 'reservas' && <MyReservationsPanel mode="reservations" />}
+
+          {activeSection === 'limpias' && (
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between">
+                <CardTitle>Mis Limpias Espirituales</CardTitle>
+                <Button asChild size="sm">
+                  <Link href="/limpias-espirituales">Nueva solicitud</Link>
+                </Button>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {(myCleansingsQuery.data?.length ?? 0) === 0 ? (
+                  <p className="text-sm text-brand-ink/70">
+                    Aún no tienes solicitudes de limpiezas espirituales registradas.
+                  </p>
+                ) : (
+                  myCleansingsQuery.data?.map((r) => (
+                    <div
+                      key={r.id}
+                      className="space-y-2.5 rounded-xl border border-brand-forest/15 bg-brand-cream/40 p-4 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-brand-earth">{r.code}</span>
+                        <Badge variant={r.status === 'realizada' ? 'success' : 'ochre'}>
+                          {r.status}
+                        </Badge>
+                      </div>
+                      <p className="font-serif text-lg font-semibold text-brand-forest">
+                        {r.serviceName}
+                      </p>
+                      <p className="text-brand-ink/75">
+                        Fecha preferida: <strong>{formatHumanDate(r.preferredDate)}</strong> (
+                        {r.preferredTimeSlot})
+                        {r.scheduledAt
+                          ? ` · Cita confirmada: ${formatHumanDateTime(r.scheduledAt)}`
+                          : ''}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand-ochre/35 bg-brand-sand/45 px-3 py-2">
+                        <div className="flex items-center gap-2">
+                          <Flame className="h-4 w-4 shrink-0 text-brand-earth" />
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-brand-earth">
+                              Taita asignado
+                            </p>
+                            <p className="font-serif text-sm font-semibold text-brand-forest">
+                              {/^\s*taita\b/i.test(r.taitaName)
+                                ? r.taitaName
+                                : `Taita ${r.taitaName}`}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                          {r.taitaPhone && (
+                            <a
+                              href={`tel:${r.taitaPhone}`}
+                              className="inline-flex items-center gap-1 font-semibold text-brand-forest hover:underline"
+                            >
+                              <Phone className="h-3.5 w-3.5 text-brand-earth" />
+                              {r.taitaPhone}
+                            </a>
+                          )}
+                          {r.taitaEmail && (
+                            <a
+                              href={`mailto:${r.taitaEmail}`}
+                              className="inline-flex items-center gap-1 font-medium text-brand-ink hover:underline"
+                            >
+                              <Mail className="h-3.5 w-3.5 text-brand-earth" />
+                              {r.taitaEmail}
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {activeSection === 'eventos' && (
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between">
+                <CardTitle>Mis Inscripciones a Eventos Culturales</CardTitle>
+                <Button asChild size="sm" variant="outline">
+                  <Link href="/eventos-culturales">Explorar agenda</Link>
+                </Button>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {(myEventsQuery.data?.length ?? 0) === 0 ? (
+                  <p className="text-sm text-brand-ink/70">
+                    Aún no tienes inscripciones a eventos culturales.
+                  </p>
+                ) : (
+                  myEventsQuery.data?.map((reg) => (
+                    <div
+                      key={reg.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-forest/15 bg-brand-cream/40 p-4 text-xs"
+                    >
+                      <div>
+                        <span className="font-mono font-bold text-brand-earth">{reg.code}</span>
+                        <p className="mt-0.5 font-serif text-base font-semibold text-brand-forest">
+                          {reg.eventTitle}
+                        </p>
+                        <p className="text-brand-ink/70">
+                          {formatHumanDateTime(reg.eventStartAt)} · {reg.attendeesCount} cupo(s)
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3">
+                        {(reg.status === 'confirmada' || reg.status === 'asistio') && (
+                          <QrCodeInline
+                            value={`SUMA:EVT:${reg.code}`}
+                            label="QR ingreso"
+                            displayCode={reg.code}
+                            size={84}
+                          />
+                        )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge
+                            variant={
+                              reg.status === 'confirmada' || reg.status === 'asistio'
+                                ? 'success'
+                                : reg.status === 'cancelada'
+                                  ? 'danger'
+                                  : 'ochre'
+                            }
+                          >
+                            {reg.status}
+                          </Badge>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="gap-1.5"
+                            onClick={async () => {
+                              try {
+                                const fullEvent = await culturalEventsApi.getPublicEventBySlug(
+                                  reg.eventSlug,
+                                );
+                                await downloadEventTicketPng(buildEventTicketData(reg, fullEvent));
+                              } catch {
+                                await downloadEventTicketPng(buildEventTicketData(reg, null));
+                              }
+                            }}
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            Ticket
+                          </Button>
+                          <Button asChild size="sm" variant="outline">
+                            <Link href={`/eventos-culturales/${reg.eventSlug}`}>Ver evento</Link>
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          )}
 
           {activeSection === 'cabanas' && <MyCabinBookingsPanel />}
 

@@ -65,14 +65,20 @@ export interface ListAdminReviewsQuery {
 export const DEFAULT_HOMEPAGE_CONFIG: HomepageVisibilityConfig = {
   visibilityMode: 'all',
   showNavCeremonies: true,
+  showNavSpiritualCleansings: true,
+  showNavCulturalEvents: true,
   showNavCabins: true,
   showNavTaitas: true,
+  showNavMemories: true,
   showNavStore: true,
   showHero: true,
   showPillars: true,
   showCeremonies: true,
   ceremoniesLimit: 6,
+  showSpiritualCleansings: true,
+  showCulturalEvents: true,
   showTaitas: true,
+  showMemories: true,
   showTopProducts: true,
   topProductsLimit: 8,
   productsSortMode: 'most_sold',
@@ -205,8 +211,23 @@ export class ReviewsService {
         'home.show_nav_ceremonies',
         DEFAULT_HOMEPAGE_CONFIG.showNavCeremonies,
       ),
+      showNavSpiritualCleansings: readBool(
+        map,
+        'home.show_nav_spiritual_cleansings',
+        DEFAULT_HOMEPAGE_CONFIG.showNavSpiritualCleansings,
+      ),
+      showNavCulturalEvents: readBool(
+        map,
+        'home.show_nav_cultural_events',
+        DEFAULT_HOMEPAGE_CONFIG.showNavCulturalEvents,
+      ),
       showNavCabins: readBool(map, 'home.show_nav_cabins', DEFAULT_HOMEPAGE_CONFIG.showNavCabins),
       showNavTaitas: readBool(map, 'home.show_nav_taitas', DEFAULT_HOMEPAGE_CONFIG.showNavTaitas),
+      showNavMemories: readBool(
+        map,
+        'home.show_nav_memories',
+        DEFAULT_HOMEPAGE_CONFIG.showNavMemories,
+      ),
       showNavStore: readBool(map, 'home.show_nav_store', DEFAULT_HOMEPAGE_CONFIG.showNavStore),
       showHero: readBool(map, 'home.show_hero', DEFAULT_HOMEPAGE_CONFIG.showHero),
       showPillars: readBool(map, 'home.show_pillars', DEFAULT_HOMEPAGE_CONFIG.showPillars),
@@ -216,7 +237,18 @@ export class ReviewsService {
         'home.ceremonies_limit',
         DEFAULT_HOMEPAGE_CONFIG.ceremoniesLimit,
       ),
+      showSpiritualCleansings: readBool(
+        map,
+        'home.show_spiritual_cleansings',
+        DEFAULT_HOMEPAGE_CONFIG.showSpiritualCleansings,
+      ),
+      showCulturalEvents: readBool(
+        map,
+        'home.show_cultural_events',
+        DEFAULT_HOMEPAGE_CONFIG.showCulturalEvents,
+      ),
       showTaitas: readBool(map, 'home.show_taitas', DEFAULT_HOMEPAGE_CONFIG.showTaitas),
+      showMemories: readBool(map, 'home.show_memories', DEFAULT_HOMEPAGE_CONFIG.showMemories),
       showTopProducts: readBool(
         map,
         'home.show_top_products',
@@ -282,6 +314,16 @@ export class ReviewsService {
         description: 'Mostrar módulo Ceremonias en la navegación y página principal',
       },
       {
+        key: 'home.show_nav_spiritual_cleansings',
+        value: input.showNavSpiritualCleansings,
+        description: 'Mostrar módulo Limpias Espirituales en la navegación y página principal',
+      },
+      {
+        key: 'home.show_nav_cultural_events',
+        value: input.showNavCulturalEvents,
+        description: 'Mostrar módulo Eventos Culturales en la navegación y página principal',
+      },
+      {
         key: 'home.show_nav_cabins',
         value: input.showNavCabins,
         description: 'Mostrar módulo Cabañas en la navegación y página principal',
@@ -290,6 +332,11 @@ export class ReviewsService {
         key: 'home.show_nav_taitas',
         value: input.showNavTaitas,
         description: 'Mostrar módulo Taitas en la navegación y página principal',
+      },
+      {
+        key: 'home.show_nav_memories',
+        value: input.showNavMemories,
+        description: 'Mostrar módulo Memorias en la navegación y página principal',
       },
       {
         key: 'home.show_nav_store',
@@ -317,9 +364,24 @@ export class ReviewsService {
         description: 'Número máximo de ceremonias en portada',
       },
       {
+        key: 'home.show_spiritual_cleansings',
+        value: input.showSpiritualCleansings,
+        description: 'Mostrar bloque de Limpias Espirituales en la página de inicio',
+      },
+      {
+        key: 'home.show_cultural_events',
+        value: input.showCulturalEvents,
+        description: 'Mostrar próximos Eventos Culturales en la página de inicio',
+      },
+      {
         key: 'home.show_taitas',
         value: input.showTaitas,
         description: 'Mostrar bloque de Taitas en la página de inicio',
+      },
+      {
+        key: 'home.show_memories',
+        value: input.showMemories,
+        description: 'Mostrar bloque de Memorias recientes en la página de inicio',
       },
       {
         key: 'home.show_top_products',

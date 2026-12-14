@@ -38,6 +38,9 @@ import { CabinsModule } from './modules/cabins/cabins.module';
 import { StoresModule } from './modules/stores/stores.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { ReviewsModule } from './modules/reviews/reviews.module';
+import { CulturalEventsModule } from './modules/cultural-events/cultural-events.module';
+import { SpiritualCleansingsModule } from './modules/spiritual-cleansings/spiritual-cleansings.module';
+import { MemoriesModule } from './modules/memories/memories.module';
 
 @Module({
   imports: [
@@ -112,6 +115,9 @@ import { ReviewsModule } from './modules/reviews/reviews.module';
     StoresModule,
     BillingModule,
     ReviewsModule,
+    CulturalEventsModule,
+    SpiritualCleansingsModule,
+    MemoriesModule,
   ],
   providers: [
     HealthCryptoService,

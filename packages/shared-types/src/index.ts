@@ -5,6 +5,7 @@ export const ROLE_CODES = {
   COLLABORATOR: 'COLLABORATOR',
   STORE_ADMIN: 'STORE_ADMIN',
   CABIN_ADMIN: 'CABIN_ADMIN',
+  EVENT_ORGANIZER: 'EVENT_ORGANIZER',
   PARTICIPANT: 'PARTICIPANT',
 } as const;
 
@@ -155,6 +156,36 @@ export const PERMISSIONS = {
   PARTNER_FINANCE_READ_OWN: 'partner_finance:read_own',
   PARTNER_FINANCE_MANAGE: 'partner_finance:manage',
   REVIEWS_MODERATE: 'reviews:moderate',
+
+  // Cultural Events (Multi-Organizer + Curated Categories)
+  CULTURAL_EVENTS_READ: 'cultural_events:read',
+  CULTURAL_EVENTS_MANAGE_ALL: 'cultural_events:manage_all',
+  CULTURAL_EVENTS_APPROVE: 'cultural_events:approve',
+  CULTURAL_EVENTS_CATEGORIES_MANAGE: 'cultural_events:categories_manage',
+  CULTURAL_EVENTS_ORGANIZERS_MANAGE: 'cultural_events:organizers_manage',
+  CULTURAL_EVENTS_READ_OWN: 'cultural_events:read_own',
+  CULTURAL_EVENTS_CREATE_OWN: 'cultural_events:create_own',
+  CULTURAL_EVENTS_UPDATE_OWN: 'cultural_events:update_own',
+  CULTURAL_EVENTS_REGISTRATIONS_READ_OWN: 'cultural_events:registrations_read_own',
+  CULTURAL_EVENTS_ATTENDANCE_OWN: 'cultural_events:attendance_own',
+  CULTURAL_EVENTS_ORGANIZER_MANAGE_OWN: 'cultural_events:organizer_manage_own',
+
+  // Spiritual Cleansings (With Selected Taita)
+  CLEANSINGS_SERVICES_MANAGE: 'cleansings:services_manage',
+  CLEANSINGS_READ_ALL: 'cleansings:read_all',
+  CLEANSINGS_MANAGE_ALL: 'cleansings:manage_all',
+  CLEANSINGS_READ_ASSIGNED: 'cleansings:read_assigned',
+  CLEANSINGS_MANAGE_ASSIGNED: 'cleansings:manage_assigned',
+  CLEANSINGS_NOTES_OWN: 'cleansings:notes_own',
+  CLEANSINGS_CREATE_OWN: 'cleansings:create_own',
+  CLEANSINGS_READ_OWN: 'cleansings:read_own',
+
+  // Memories (Suma Kaugsai Ceremonies & Cultural Events Archive)
+  MEMORIES_READ_ADMIN: 'memories:read_admin',
+  MEMORIES_CREATE: 'memories:create',
+  MEMORIES_UPDATE: 'memories:update',
+  MEMORIES_PUBLISH: 'memories:publish',
+  MEMORIES_DELETE: 'memories:delete',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -378,12 +409,17 @@ export interface PublicPaginationConfig {
   cabinsPageSize: number;
   taitasPageSize: number;
   storePageSize: number;
+  culturalEventsPageSize: number;
+  memoriesPageSize: number;
 }
 
 export interface PublicModulesVisibility {
   ceremonies: boolean;
+  spiritualCleansings: boolean;
+  culturalEvents: boolean;
   cabins: boolean;
   taitas: boolean;
+  memories: boolean;
   store: boolean;
 }
 
@@ -943,7 +979,16 @@ export interface MultiOrderCheckoutResponse {
 export interface MediaUploadResponse {
   url: string;
   filename: string;
-  category: 'avatars' | 'products' | 'taitas' | 'ceremonies' | 'branding' | 'malocas' | 'cabins';
+  category:
+    | 'avatars'
+    | 'products'
+    | 'taitas'
+    | 'ceremonies'
+    | 'branding'
+    | 'malocas'
+    | 'cabins'
+    | 'events'
+    | 'memories';
   mimeType: string;
   sizeBytes: number;
 }
@@ -1523,7 +1568,12 @@ export interface CabinBookingItem {
 // FASE 1 — MARKETPLACE MULTI-TIENDA, TARIFAS, FACTURACIÓN Y RESEÑAS
 // ============================================================================
 
-export const REGISTRATION_ACCOUNT_TYPES = ['participant', 'store_owner', 'cabin_host'] as const;
+export const REGISTRATION_ACCOUNT_TYPES = [
+  'participant',
+  'store_owner',
+  'cabin_host',
+  'event_organizer',
+] as const;
 export type RegistrationAccountType = (typeof REGISTRATION_ACCOUNT_TYPES)[number];
 
 export const APPROVAL_STATUSES = [
@@ -1535,7 +1585,7 @@ export const APPROVAL_STATUSES = [
 ] as const;
 export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
 
-export const ADDON_SCOPES = ['tienda', 'cabana', 'ambos'] as const;
+export const ADDON_SCOPES = ['tienda', 'cabana', 'ambos', 'evento_cultural', 'todos'] as const;
 export type AddonScope = (typeof ADDON_SCOPES)[number];
 
 export const REVIEW_MODERATION_MODES = [
@@ -1768,7 +1818,7 @@ export const DOCUMENT_VERIFICATION_STATUSES = [
 ] as const;
 export type DocumentVerificationStatus = (typeof DOCUMENT_VERIFICATION_STATUSES)[number];
 
-export const PARTNER_ENTITY_TYPES = ['tienda', 'cabana_host'] as const;
+export const PARTNER_ENTITY_TYPES = ['tienda', 'cabana_host', 'organizador_eventos'] as const;
 export type PartnerEntityType = (typeof PARTNER_ENTITY_TYPES)[number];
 
 export const SETTLEMENT_STATUSES = [
@@ -1936,14 +1986,20 @@ export type GlobalReviewModerationMode = (typeof GLOBAL_REVIEW_MODERATION_MODES)
 export interface HomepageVisibilityConfig {
   visibilityMode: HomeVisibilityMode;
   showNavCeremonies: boolean;
+  showNavSpiritualCleansings: boolean;
+  showNavCulturalEvents: boolean;
   showNavCabins: boolean;
   showNavTaitas: boolean;
+  showNavMemories: boolean;
   showNavStore: boolean;
   showHero: boolean;
   showPillars: boolean;
   showCeremonies: boolean;
   ceremoniesLimit: number;
+  showSpiritualCleansings: boolean;
+  showCulturalEvents: boolean;
   showTaitas: boolean;
+  showMemories: boolean;
   showTopProducts: boolean;
   topProductsLimit: number;
   productsSortMode: HomeProductsSortMode;
@@ -2106,4 +2162,364 @@ export interface PublicCabinHostDetail {
   publicAddress: string | null;
   publicSocialLinks: Record<string, string> | null;
   cabins: CabinPublicItem[];
+}
+
+// ============================================================================
+// FASE 2 — EVENTOS CULTURALES (MULTI-ORGANIZADOR, SERVICIOS E INSCRIPCIONES)
+// ============================================================================
+
+export const CULTURAL_EVENT_MODALITIES = ['presencial', 'virtual', 'hibrido'] as const;
+export type CulturalEventModality = (typeof CULTURAL_EVENT_MODALITIES)[number];
+
+export const CULTURAL_EVENT_STATUSES = [
+  'borrador',
+  'publicado',
+  'cerrado',
+  'completado',
+  'cancelado',
+] as const;
+export type CulturalEventStatus = (typeof CULTURAL_EVENT_STATUSES)[number];
+
+export const CULTURAL_EVENT_REGISTRATION_MODES = [
+  'informativo',
+  'abierta_sin_registro',
+  'solo_registrados',
+] as const;
+export type CulturalEventRegistrationMode = (typeof CULTURAL_EVENT_REGISTRATION_MODES)[number];
+
+export const CULTURAL_EVENT_REGISTRATION_STATUSES = [
+  'pendiente_pago',
+  'confirmada',
+  'lista_espera',
+  'asistio',
+  'cancelada',
+] as const;
+export type CulturalEventRegistrationStatus = (typeof CULTURAL_EVENT_REGISTRATION_STATUSES)[number];
+
+export interface CulturalOrganizerCapabilities {
+  canUseGuestRegistration: boolean;
+  canCollectOnlinePayments: boolean;
+  canFeatureOnHome: boolean;
+  canExportExcel: boolean;
+}
+
+export const DEFAULT_CULTURAL_ORGANIZER_CAPABILITIES: CulturalOrganizerCapabilities = {
+  canUseGuestRegistration: true,
+  canCollectOnlinePayments: false,
+  canFeatureOnHome: false,
+  canExportExcel: true,
+};
+
+export interface CulturalEventCategoryItem {
+  id: string;
+  code: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  iconName: string | null;
+  sortOrder: number;
+  isActive: boolean;
+  eventsCount?: number;
+}
+
+export interface CulturalOrganizerItem {
+  id: string;
+  userId: string;
+  ownerEmail?: string | null;
+  ownerName?: string | null;
+  billingProfileId: string | null;
+  slug: string;
+  name: string;
+  shortDesc: string | null;
+  description: string | null;
+  culturalFocus: string | null;
+  logoUrl: string | null;
+  coverImageUrl: string | null;
+  city: string;
+  department: string | null;
+  contactEmail: string | null;
+  contactPhone: string | null;
+  contactWhatsapp: string | null;
+  socialLinks: Record<string, string> | null;
+  isOfficial: boolean;
+  approvalStatus: ApprovalStatus;
+  approvalNotes: string | null;
+  useGlobalCommission: boolean;
+  commissionPercent: number | null;
+  fixedFeeAmount: number | null;
+  publicationFeeOverride: number | null;
+  tariffNotes: string | null;
+  showBrandPublicly: boolean;
+  showContactPublicly: boolean;
+  showSocialLinksPublicly: boolean;
+  capabilities: CulturalOrganizerCapabilities;
+  isActive: boolean;
+  eventsCount?: number;
+  createdAt: string;
+}
+
+export interface CulturalEventPublicItem {
+  id: string;
+  slug: string;
+  title: string;
+  summary: string | null;
+  description: string;
+  coverImageUrl: string | null;
+  galleryUrls: string[];
+  modality: CulturalEventModality;
+  city: string;
+  department: string | null;
+  locationName: string;
+  addressDetails: string | null;
+  streamUrl: string | null;
+  startAt: string;
+  endAt: string;
+  isFree: boolean;
+  price: number;
+  currency: string;
+  maxCapacity: number | null;
+  occupiedSpots: number;
+  availableSpots: number | null;
+  registrationMode: CulturalEventRegistrationMode;
+  requirements: string | null;
+  status: CulturalEventStatus;
+  isFeatured: boolean;
+  category: {
+    id: string;
+    code: string;
+    slug: string;
+    name: string;
+  };
+  maloca: {
+    id: string;
+    slug: string;
+    name: string;
+    location: string;
+  } | null;
+  organizer: {
+    id: string;
+    name: string;
+    isOfficial: boolean;
+    showBrandPublicly: boolean;
+    contactWhatsapp: string | null;
+    contactEmail: string | null;
+    socialLinks: Record<string, string> | null;
+  };
+  memoriesCount?: number;
+}
+
+export interface CulturalEventAdminItem extends CulturalEventPublicItem {
+  organizerId: string;
+  organizerName: string;
+  approvalStatus: ApprovalStatus;
+  approvalNotes: string | null;
+  registrationsCount: number;
+  confirmedSpots: number;
+  attendedSpots: number;
+  pendingPaymentSpots: number;
+  cancelledSpots: number;
+  createdAt: string;
+}
+
+export interface CulturalEventCheckInResponse {
+  registration: CulturalEventRegistrationItem;
+  alreadyCheckedIn: boolean;
+  message: string;
+}
+
+export interface CulturalEventRegistrationItem {
+  id: string;
+  code: string;
+  eventId: string;
+  eventTitle: string;
+  eventSlug: string;
+  eventStartAt: string;
+  userId: string | null;
+  guestFullName: string;
+  guestEmail: string;
+  guestPhone: string | null;
+  attendeesCount: number;
+  unitPrice: number;
+  totalAmount: number;
+  currency: string;
+  notes: string | null;
+  status: CulturalEventRegistrationStatus;
+  checkedInAt: string | null;
+  createdAt: string;
+}
+
+export interface PublicCulturalEventRegistrationResponse {
+  registration: CulturalEventRegistrationItem;
+  requiresPayment: boolean;
+  message: string;
+}
+
+// ============================================================================
+// FASE 3 — LIMPIEZAS ESPIRITUALES (CON TAITA SELECCIONADO Y CIFRADO)
+// ============================================================================
+
+export const CLEANSING_CATEGORIES = [
+  'individual',
+  'pareja_familia',
+  'espacio_hogar',
+  'distancia',
+  'otro',
+] as const;
+export type CleansingCategory = (typeof CLEANSING_CATEGORIES)[number];
+
+export const CLEANSING_MODALITIES = ['presencial_maloca', 'domicilio', 'virtual'] as const;
+export type CleansingModality = (typeof CLEANSING_MODALITIES)[number];
+
+export const CLEANSING_PRICING_MODES = [
+  'tarifa_fija',
+  'aporte_voluntario',
+  'por_definir',
+] as const;
+export type CleansingPricingMode = (typeof CLEANSING_PRICING_MODES)[number];
+
+export const CLEANSING_TIME_SLOTS = ['manana', 'tarde', 'noche', 'flexible'] as const;
+export type CleansingTimeSlot = (typeof CLEANSING_TIME_SLOTS)[number];
+
+export const CLEANSING_REQUEST_STATUSES = [
+  'solicitada',
+  'en_valoracion',
+  'agendada',
+  'pendiente_pago',
+  'confirmada',
+  'reprogramada',
+  'realizada',
+  'cancelada',
+] as const;
+export type CleansingRequestStatus = (typeof CLEANSING_REQUEST_STATUSES)[number];
+
+export interface SpiritualCleansingServiceItem {
+  id: string;
+  code: string;
+  slug: string;
+  name: string;
+  category: CleansingCategory;
+  description: string;
+  preparationNotes: string | null;
+  durationMinutes: number;
+  modality: CleansingModality;
+  pricingMode: CleansingPricingMode;
+  price: number;
+  currency: string;
+  taitaId: string | null;
+  taitaName: string | null;
+  isActive: boolean;
+  isPublic: boolean;
+  sortOrder: number;
+}
+
+export interface CleansingTaitaPublicItem {
+  id: string;
+  slug: string;
+  publicName: string;
+  photoUrl: string | null;
+  authorizedBio: string | null;
+  lineage: string | null;
+  cleansingSummary: string | null;
+  cleansingModalities: CleansingModality[];
+  cleansingPreparation: string | null;
+}
+
+export interface CleansingTaitaNoteItem {
+  id: string;
+  requestId: string;
+  taitaId: string;
+  taitaName: string;
+  note: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CleansingRequestItem {
+  id: string;
+  code: string;
+  userId: string;
+  clientName: string;
+  clientEmail: string;
+  clientPhone: string | null;
+  taitaId: string;
+  taitaName: string;
+  taitaEmail: string | null;
+  taitaPhone: string | null;
+  serviceId: string;
+  serviceName: string;
+  serviceCategory: CleansingCategory;
+  malocaId: string | null;
+  malocaName: string | null;
+  modality: CleansingModality;
+  preferredDate: string;
+  preferredTimeSlot: CleansingTimeSlot;
+  scheduledAt: string | null;
+  quotedAmount: number;
+  currency: string;
+  status: CleansingRequestStatus;
+  intention?: string | null;
+  adminNotes: string | null;
+  cancellationReason: string | null;
+  completedAt: string | null;
+  cancelledAt: string | null;
+  notesCount?: number;
+  createdAt: string;
+}
+
+// ============================================================================
+// FASE 4 — MEMORIAS DE SUMA KAUGSAI (CEREMONIAS Y EVENTOS CULTURALES)
+// ============================================================================
+
+export const MEMORY_SOURCE_TYPES = ['ceremonia', 'evento_cultural'] as const;
+export type MemorySourceType = (typeof MEMORY_SOURCE_TYPES)[number];
+
+export const MEMORY_STATUSES = ['borrador', 'publicada', 'archivada'] as const;
+export type MemoryStatus = (typeof MEMORY_STATUSES)[number];
+
+export const MEMORY_MEDIA_KINDS = [
+  'uploaded_image',
+  'flickr_embed',
+  'youtube_video',
+  'soundcloud_audio',
+] as const;
+export type MemoryMediaKind = (typeof MEMORY_MEDIA_KINDS)[number];
+
+export interface MemoryMediaItemDto {
+  id: string;
+  kind: MemoryMediaKind;
+  title: string | null;
+  caption: string | null;
+  sourceUrl: string;
+  embedUrl: string;
+  thumbnailUrl: string | null;
+  sortOrder: number;
+}
+
+export interface MemoryItem {
+  id: string;
+  slug: string;
+  sourceType: MemorySourceType;
+  ceremonyId: string | null;
+  culturalEventId: string | null;
+  sourceTitle: string;
+  sourceSlug: string | null;
+  sourceLocation: string | null;
+  title: string;
+  summary: string | null;
+  storyContent: string;
+  eventDate: string | null;
+  coverImageUrl: string | null;
+  status: MemoryStatus;
+  isFeatured: boolean;
+  authorUserId: string;
+  authorName: string;
+  publishedAt: string | null;
+  mediaItems: MemoryMediaItemDto[];
+  mediaCounts: {
+    photos: number;
+    flickr: number;
+    videos: number;
+    audios: number;
+  };
+  createdAt: string;
 }

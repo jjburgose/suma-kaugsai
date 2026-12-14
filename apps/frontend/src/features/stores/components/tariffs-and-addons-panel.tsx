@@ -28,6 +28,8 @@ const SCOPE_LABELS: Record<AddonScope, string> = {
   tienda: 'Solo Tiendas',
   cabana: 'Solo Cabañas',
   ambos: 'Tiendas y Cabañas',
+  evento_cultural: 'Eventos Culturales',
+  todos: 'Todos los Aliados',
 };
 
 const SUGGESTED_FEATURE_KEYS = [

@@ -9,10 +9,12 @@ import {
   ArrowRight,
   Award,
   BedDouble,
+  BookOpen,
   Calendar,
   Flame,
   HeartHandshake,
   MapPin,
+  Music,
   Package,
   Search,
   ShieldCheck,
@@ -33,23 +35,32 @@ import { PublicPagination, usePublicPageState } from '@/components/ui/public-pag
 import { ceremoniesApi } from '@/features/ceremonies/services/ceremonies-api';
 import { resolveCeremonyImageUrl } from '@/features/ceremonies/utils/ceremony-media';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
+import { culturalEventsApi } from '@/features/cultural-events/services/cultural-events-api';
+import { memoriesApi } from '@/features/memories/services/memories-api';
 import { PublicCommunitySections } from '@/features/public/components/public-community-sections';
 import { PublicHeroSection } from '@/features/public/components/public-hero-section';
 import { usePublicOverview } from '@/features/public/hooks/use-public-overview';
 import { reviewsApi } from '@/features/reviews/services/reviews-api';
+import { formatHumanDate } from '@/lib/date-format';
 import { resolveMediaUrl } from '@/lib/media';
 
 const FALLBACK_CONFIG: HomepageVisibilityConfig = {
   visibilityMode: 'all',
   showNavCeremonies: true,
+  showNavSpiritualCleansings: true,
+  showNavCulturalEvents: true,
   showNavCabins: true,
   showNavTaitas: true,
+  showNavMemories: true,
   showNavStore: true,
   showHero: true,
   showPillars: true,
   showCeremonies: true,
   ceremoniesLimit: 6,
+  showSpiritualCleansings: true,
+  showCulturalEvents: true,
   showTaitas: true,
+  showMemories: true,
   showTopProducts: true,
   topProductsLimit: 8,
   productsSortMode: 'most_sold',
@@ -67,13 +78,19 @@ function isSectionVisible(
   flag: keyof Pick<
     HomepageVisibilityConfig,
     | 'showNavCeremonies'
+    | 'showNavSpiritualCleansings'
+    | 'showNavCulturalEvents'
     | 'showNavCabins'
     | 'showNavTaitas'
+    | 'showNavMemories'
     | 'showNavStore'
     | 'showHero'
     | 'showPillars'
     | 'showCeremonies'
+    | 'showSpiritualCleansings'
+    | 'showCulturalEvents'
     | 'showTaitas'
+    | 'showMemories'
     | 'showTopProducts'
     | 'showTopCabins'
     | 'showFeaturedStores'
@@ -114,8 +131,11 @@ export function PublicHomeContent() {
   const config = showcaseQuery.data?.config ?? FALLBACK_CONFIG;
 
   const showNavCeremonies = isSectionVisible(config, 'showNavCeremonies');
+  const showNavSpiritualCleansings = isSectionVisible(config, 'showNavSpiritualCleansings');
+  const showNavCulturalEvents = isSectionVisible(config, 'showNavCulturalEvents');
   const showNavCabins = isSectionVisible(config, 'showNavCabins');
   const showNavTaitas = isSectionVisible(config, 'showNavTaitas');
+  const showNavMemories = isSectionVisible(config, 'showNavMemories');
   const showNavStore = isSectionVisible(config, 'showNavStore');
 
   const showHero = isSectionVisible(config, 'showHero');
@@ -126,7 +146,25 @@ export function PublicHomeContent() {
     config.storeVisibilityMode !== 'hidden';
   const showTopCabins = showNavCabins && isSectionVisible(config, 'showTopCabins');
   const showCeremonies = showNavCeremonies && isSectionVisible(config, 'showCeremonies');
+  const showSpiritualCleansings =
+    showNavSpiritualCleansings && isSectionVisible(config, 'showSpiritualCleansings');
+  const showCulturalEvents =
+    showNavCulturalEvents && isSectionVisible(config, 'showCulturalEvents');
   const showTaitas = showNavTaitas && isSectionVisible(config, 'showTaitas');
+  const showMemories = showNavMemories && isSectionVisible(config, 'showMemories');
+
+  const culturalEventsQuery = useQuery({
+    queryKey: ['public', 'home', 'cultural-events'],
+    queryFn: () => culturalEventsApi.listPublicEvents(),
+    enabled: showCulturalEvents,
+    staleTime: 60_000,
+  });
+  const memoriesQuery = useQuery({
+    queryKey: ['public', 'home', 'memories'],
+    queryFn: () => memoriesApi.listPublic(),
+    enabled: showMemories,
+    staleTime: 60_000,
+  });
 
   const ceremoniesQuery = useQuery({
     queryKey: ['public', 'home', 'ceremonies'],
@@ -899,6 +937,161 @@ export function PublicHomeContent() {
         </section>
       )}
 
+      {/* 4b. Próximos Eventos Culturales */}
+      {showCulturalEvents && (culturalEventsQuery.data?.length ?? 0) > 0 && (
+        <section className="border-t border-brand-forest/10 bg-brand-cream/70 py-14">
+          <div className="mx-auto max-w-6xl px-6">
+            <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-earth">
+                  Agenda Cultural Viva
+                </p>
+                <h2 className="font-serif text-3xl font-semibold text-brand-forest">
+                  Próximos Eventos Culturales
+                </h2>
+              </div>
+              <Link
+                href="/eventos-culturales"
+                className="inline-flex items-center gap-1 text-sm font-medium text-brand-forest hover:underline"
+              >
+                Ver toda la agenda <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+            <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+              {(culturalEventsQuery.data ?? []).slice(0, homePageSize).map((ev) => {
+                const img = resolveMediaUrl(ev.coverImageUrl);
+                return (
+                  <Link
+                    key={ev.id}
+                    href={`/eventos-culturales/${ev.slug}`}
+                    className="group block"
+                  >
+                    <Card className="flex h-full flex-col overflow-hidden transition-all group-hover:-translate-y-0.5 group-hover:shadow-md">
+                      <div className="relative h-44 bg-brand-sand/50">
+                        {img ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={img} alt={ev.title} className="h-full w-full object-cover" />
+                        ) : (
+                          <div className="flex h-full items-center justify-center text-brand-forest/35">
+                            <Music className="h-10 w-10" />
+                          </div>
+                        )}
+                        <div className="absolute left-3 top-3 flex gap-1.5">
+                          <Badge variant="ochre">{ev.category.name}</Badge>
+                          <Badge variant={ev.isFree ? 'success' : 'default'}>
+                            {ev.isFree ? 'Gratuito' : formatCurrencyCOP(ev.price)}
+                          </Badge>
+                        </div>
+                      </div>
+                      <CardContent className="flex-1 space-y-2 p-5">
+                        <p className="text-xs text-brand-earth">
+                          {formatHumanDate(ev.startAt)} · {ev.city}
+                        </p>
+                        <h3 className="line-clamp-2 font-serif text-xl font-semibold text-brand-forest group-hover:text-brand-moss">
+                          {ev.title}
+                        </h3>
+                        <p className="line-clamp-2 text-xs text-brand-ink/75">
+                          {ev.summary || ev.description}
+                        </p>
+                      </CardContent>
+                    </Card>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 4c. Limpias Espirituales y Armonización */}
+      {showSpiritualCleansings && (
+        <section className="border-t border-brand-forest/10 bg-white py-12">
+          <div className="mx-auto max-w-6xl px-6">
+            <div className="flex flex-col items-start justify-between gap-6 rounded-2xl border border-brand-forest/15 bg-brand-sand/30 p-7 md:flex-row md:items-center">
+              <div className="max-w-2xl space-y-2">
+                <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-brand-earth">
+                  <Flame className="h-3.5 w-3.5" />
+                  Acompañamiento Personalizado
+                </p>
+                <h2 className="font-serif text-3xl font-semibold text-brand-forest">
+                  Limpias Espirituales con el Taita de tu elección
+                </h2>
+                <p className="text-sm text-brand-ink/80">
+                  Solicita tu sesión de limpia espiritual, armonización familiar o de hogar
+                  eligiendo directamente al Taita que te acompañará, con resguardo confidencial
+                  cifrado.
+                </p>
+              </div>
+              <Button asChild size="lg">
+                <Link href="/limpias-espirituales" className="gap-2">
+                  Solicitar limpia espiritual
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+              </Button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 4d. Memorias Recientes de Suma Kaugsai (solo encuentros con memorias publicadas) */}
+      {showMemories && (memoriesQuery.data?.length ?? 0) > 0 && (
+        <section className="border-t border-brand-forest/10 bg-brand-cream/70 py-14">
+          <div className="mx-auto max-w-6xl px-6">
+            <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-earth">
+                  Archivo Vivo
+                </p>
+                <h2 className="font-serif text-3xl font-semibold text-brand-forest">
+                  Memorias de Suma Kaugsai
+                </h2>
+              </div>
+              <Link
+                href="/memorias"
+                className="inline-flex items-center gap-1 text-sm font-medium text-brand-forest hover:underline"
+              >
+                Explorar todas las memorias <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+            <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+              {(memoriesQuery.data ?? []).slice(0, homePageSize).map((m) => {
+                const cover = resolveMediaUrl(m.coverImageUrl);
+                return (
+                  <Link key={m.id} href={`/memorias/${m.slug}`} className="group block">
+                    <Card className="flex h-full flex-col overflow-hidden transition-all group-hover:-translate-y-0.5 group-hover:shadow-md">
+                      <div className="relative h-44 bg-brand-sand/50">
+                        {cover ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={cover} alt={m.title} className="h-full w-full object-cover" />
+                        ) : (
+                          <div className="flex h-full items-center justify-center text-brand-forest/35">
+                            <BookOpen className="h-10 w-10" />
+                          </div>
+                        )}
+                        <div className="absolute left-3 top-3">
+                          <Badge variant={m.sourceType === 'ceremonia' ? 'earth' : 'ochre'}>
+                            {m.sourceType === 'ceremonia' ? 'Ceremonia' : 'Evento Cultural'}
+                          </Badge>
+                        </div>
+                      </div>
+                      <CardContent className="flex-1 space-y-2 p-5">
+                        <p className="truncate text-xs text-brand-earth">{m.sourceTitle}</p>
+                        <h3 className="line-clamp-2 font-serif text-xl font-semibold text-brand-forest group-hover:text-brand-moss">
+                          {m.title}
+                        </h3>
+                        <p className="line-clamp-2 text-xs text-brand-ink/75">
+                          {m.summary || m.storyContent}
+                        </p>
+                      </CardContent>
+                    </Card>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* 5. Comunidad: Testimonios, FAQs y Contacto */}
       {showCommunity && <PublicCommunitySections />}
 
@@ -912,7 +1105,7 @@ export function PublicHomeContent() {
                 Red de Aliados Suma Kaugsai
               </p>
               <h2 className="font-serif text-3xl font-semibold">
-                ¿Tienes una tienda artesanal o cabañas de descanso?
+                ¿Tienes una tienda artesanal, cabañas o eventos culturales?
               </h2>
               <p className="text-sm leading-relaxed text-brand-cream/85">
                 Postula tu emprendimiento cultural o tus cabañas en nuestra plataforma. Sin costos

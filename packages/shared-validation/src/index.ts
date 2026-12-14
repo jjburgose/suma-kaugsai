@@ -9,7 +9,12 @@ export const passwordPolicySchema = z
   .regex(/[0-9]/, 'Debe contener al menos un número')
   .regex(/[^A-Za-z0-9]/, 'Debe contener al menos un carácter especial');
 
-export const registrationAccountTypeEnum = z.enum(['participant', 'store_owner', 'cabin_host']);
+export const registrationAccountTypeEnum = z.enum([
+  'participant',
+  'store_owner',
+  'cabin_host',
+  'event_organizer',
+]);
 
 export const socialLinksSchema = z
   .record(
@@ -63,6 +68,23 @@ export const initialCabinHostRegistrationSchema = z.object({
   requestedAddonIds: z.array(z.string().uuid()).max(12).optional().default([]),
 });
 
+export const initialCulturalOrganizerRegistrationSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Nombre de tu colectivo u organización cultural requerido')
+    .max(180),
+  city: z.string().trim().min(2, 'Ciudad requerida').max(120),
+  department: z.string().trim().max(120).optional().or(z.literal('')),
+  culturalFocus: z
+    .string()
+    .trim()
+    .min(10, 'Describe brevemente el enfoque cultural de tus eventos (mín. 10 caracteres)')
+    .max(2000),
+  shortDesc: z.string().trim().max(500).optional().or(z.literal('')),
+  requestedAddonIds: z.array(z.string().uuid()).max(12).optional().default([]),
+});
+
 export const registerSchema = z
   .object({
     email: z.string().trim().toLowerCase().email('Correo electrónico inválido'),
@@ -77,6 +99,7 @@ export const registerSchema = z
       .default(['participant']),
     initialStore: initialStoreRegistrationSchema.optional(),
     initialCabinHost: initialCabinHostRegistrationSchema.optional(),
+    initialCulturalOrganizer: initialCulturalOrganizerRegistrationSchema.optional(),
     acceptedTerms: z.literal(true, {
       errorMap: () => ({ message: 'Debe aceptar los términos y la política de privacidad' }),
     }),
@@ -87,6 +110,7 @@ export const registerSchema = z
     const types = new Set(data.accountTypes ?? ['participant']);
     const wantsStore = types.has('store_owner');
     const wantsCabin = types.has('cabin_host');
+    const wantsEvents = types.has('event_organizer');
 
     if (wantsStore && !data.initialStore) {
       ctx.addIssue({
@@ -102,12 +126,19 @@ export const registerSchema = z
         message: 'Completa los datos básicos de tu primera entidad de cabañas',
       });
     }
-    if ((wantsStore || wantsCabin) && !data.acceptedCommercialTerms) {
+    if (wantsEvents && !data.initialCulturalOrganizer) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['initialCulturalOrganizer', 'name'],
+        message: 'Completa los datos básicos y enfoque cultural de tu perfil de organizador',
+      });
+    }
+    if ((wantsStore || wantsCabin || wantsEvents) && !data.acceptedCommercialTerms) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['acceptedCommercialTerms'],
         message:
-          'Debes confirmar que comprendes las condiciones de aprobación cultural, tarifas por venta y servicios adicionales',
+          'Debes confirmar que comprendes las condiciones de aprobación cultural, tarifas y servicios adicionales',
       });
     }
   });
@@ -115,10 +146,11 @@ export const registerSchema = z
 export const activatePartnerRoleSchema = z
   .object({
     accountTypes: z
-      .array(z.enum(['store_owner', 'cabin_host']))
+      .array(z.enum(['store_owner', 'cabin_host', 'event_organizer']))
       .min(1, 'Selecciona al menos un perfil aliado para activar'),
     initialStore: initialStoreRegistrationSchema.optional(),
     initialCabinHost: initialCabinHostRegistrationSchema.optional(),
+    initialCulturalOrganizer: initialCulturalOrganizerRegistrationSchema.optional(),
     acceptedCommercialTerms: z.literal(true, {
       errorMap: () => ({
         message: 'Debes aceptar las condiciones comerciales y de aprobación cultural',
@@ -141,10 +173,20 @@ export const activatePartnerRoleSchema = z
         message: 'Completa los datos de tu entidad de cabañas',
       });
     }
+    if (types.has('event_organizer') && !data.initialCulturalOrganizer) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['initialCulturalOrganizer', 'name'],
+        message: 'Completa los datos y enfoque cultural de tu perfil de organizador',
+      });
+    }
   });
 
 export type InitialStoreRegistrationInput = z.infer<typeof initialStoreRegistrationSchema>;
 export type InitialCabinHostRegistrationInput = z.infer<typeof initialCabinHostRegistrationSchema>;
+export type InitialCulturalOrganizerRegistrationInput = z.infer<
+  typeof initialCulturalOrganizerRegistrationSchema
+>;
 export type ActivatePartnerRoleInput = z.infer<typeof activatePartnerRoleSchema>;
 
 export const loginSchema = z.object({
@@ -1039,7 +1081,7 @@ export const approvalStatusEnum = z.enum([
   'suspendida',
 ]);
 
-export const addonScopeEnum = z.enum(['tienda', 'cabana', 'ambos']);
+export const addonScopeEnum = z.enum(['tienda', 'cabana', 'ambos', 'evento_cultural', 'todos']);
 
 export const addonSubscriptionStatusEnum = z.enum([
   'solicitado',
@@ -1302,14 +1344,20 @@ export type UpdateMonthlyChargeStatusInput = z.infer<typeof updateMonthlyChargeS
 export const updateHomepageConfigSchema = z.object({
   visibilityMode: z.enum(['all', 'custom']),
   showNavCeremonies: z.boolean().default(true),
+  showNavSpiritualCleansings: z.boolean().default(true),
+  showNavCulturalEvents: z.boolean().default(true),
   showNavCabins: z.boolean().default(true),
   showNavTaitas: z.boolean().default(true),
+  showNavMemories: z.boolean().default(true),
   showNavStore: z.boolean().default(true),
   showHero: z.boolean(),
   showPillars: z.boolean(),
   showCeremonies: z.boolean(),
   ceremoniesLimit: z.coerce.number().int().min(1).max(24),
+  showSpiritualCleansings: z.boolean().default(true),
+  showCulturalEvents: z.boolean().default(true),
   showTaitas: z.boolean().default(true),
+  showMemories: z.boolean().default(true),
   showTopProducts: z.boolean(),
   topProductsLimit: z.coerce.number().int().min(1).max(24),
   productsSortMode: z.enum(['most_sold', 'featured', 'recent']),
@@ -1346,3 +1394,337 @@ export type UpdateHomepageConfigInput = z.infer<typeof updateHomepageConfigSchem
 export type UpdateGlobalReviewModerationInput = z.infer<typeof updateGlobalReviewModerationSchema>;
 export type CreateProductReviewInput = z.infer<typeof createProductReviewSchema>;
 export type ModerateReviewInput = z.infer<typeof moderateReviewSchema>;
+
+// ============================================================================
+// FASE 2 — EVENTOS CULTURALES
+// ============================================================================
+
+export const createCulturalEventCategorySchema = z.object({
+  code: z.string().trim().min(2).max(60).optional(),
+  name: z.string().trim().min(2, 'Nombre de categoría requerido').max(140),
+  description: z.string().trim().max(1000).optional().or(z.literal('')),
+  iconName: z.string().trim().max(60).optional().or(z.literal('')),
+  sortOrder: z.coerce.number().int().min(0).max(999).default(0),
+  isActive: z.boolean().default(true),
+});
+
+export const updateCulturalEventCategorySchema = createCulturalEventCategorySchema.partial();
+
+export const createCulturalOrganizerSchema = z.object({
+  name: z.string().trim().min(2, 'Nombre del organizador requerido').max(180),
+  shortDesc: z.string().trim().max(500).optional().or(z.literal('')),
+  description: z.string().trim().max(4000).optional().or(z.literal('')),
+  culturalFocus: z.string().trim().min(10, 'Describe el enfoque cultural').max(2000),
+  logoUrl: z.string().trim().max(500).optional().or(z.literal('')),
+  coverImageUrl: z.string().trim().max(500).optional().or(z.literal('')),
+  city: z.string().trim().min(2, 'Ciudad requerida').max(120),
+  department: z.string().trim().max(120).optional().or(z.literal('')),
+  contactEmail: z.string().trim().email('Correo inválido').optional().or(z.literal('')),
+  contactPhone: z.string().trim().max(40).optional().or(z.literal('')),
+  contactWhatsapp: z.string().trim().max(40).optional().or(z.literal('')),
+  socialLinks: z.record(z.string().max(300)).optional(),
+  isOfficial: z.boolean().optional(),
+});
+
+export const updateCulturalOrganizerSchema = createCulturalOrganizerSchema.partial();
+
+export const updateCulturalOrganizerGovernanceSchema = z.object({
+  approvalStatus: z.enum(['borrador', 'pendiente_revision', 'aprobada', 'rechazada', 'suspendida']),
+  approvalNotes: z.string().trim().max(1000).optional().or(z.literal('')),
+  useGlobalCommission: z.boolean().optional(),
+  commissionPercent: z.coerce.number().min(0).max(100).nullable().optional(),
+  fixedFeeAmount: z.coerce.number().min(0).max(10_000_000).nullable().optional(),
+  publicationFeeOverride: z.coerce.number().min(0).max(10_000_000).nullable().optional(),
+  tariffNotes: z.string().trim().max(1000).optional().or(z.literal('')),
+  showBrandPublicly: z.boolean().optional(),
+  showContactPublicly: z.boolean().optional(),
+  showSocialLinksPublicly: z.boolean().optional(),
+  capabilities: z
+    .object({
+      canUseGuestRegistration: z.boolean(),
+      canCollectOnlinePayments: z.boolean(),
+      canFeatureOnHome: z.boolean(),
+      canExportExcel: z.boolean(),
+    })
+    .optional(),
+  isActive: z.boolean().optional(),
+});
+
+export const createCulturalEventSchema = z
+  .object({
+    organizerId: z.string().uuid('Organizador inválido').optional(),
+    categoryId: z.string().uuid('Selecciona una categoría cultural válida'),
+    malocaId: z.string().uuid().nullable().optional().or(z.literal('')),
+    title: z.string().trim().min(3, 'Título requerido').max(200),
+    summary: z.string().trim().max(500).optional().or(z.literal('')),
+    description: z
+      .string()
+      .trim()
+      .min(15, 'Descripción detallada requerida (mín. 15 caracteres)')
+      .max(8000),
+    coverImageUrl: z.string().trim().max(500).optional().or(z.literal('')),
+    galleryUrls: z.array(z.string().trim().max(500)).max(12).optional().default([]),
+    modality: z.enum(['presencial', 'virtual', 'hibrido']).default('presencial'),
+    city: z.string().trim().min(2, 'Ciudad requerida').max(120),
+    department: z.string().trim().max(120).optional().or(z.literal('')),
+    locationName: z.string().trim().min(2, 'Lugar del evento requerido').max(200),
+    addressDetails: z.string().trim().max(1000).optional().or(z.literal('')),
+    streamUrl: z.string().trim().max(500).optional().or(z.literal('')),
+    startAt: z.string().min(1, 'Fecha y hora de inicio requeridas'),
+    endAt: z.string().min(1, 'Fecha y hora de finalización requeridas'),
+    isFree: z.boolean().default(true),
+    price: z.coerce.number().min(0).max(50_000_000).default(0),
+    currency: z.string().trim().min(3).max(10).default('COP'),
+    maxCapacity: z.coerce.number().int().min(1).max(10000).nullable().optional(),
+    registrationMode: z
+      .enum(['informativo', 'abierta_sin_registro', 'solo_registrados'])
+      .default('abierta_sin_registro'),
+    requirements: z.string().trim().max(3000).optional().or(z.literal('')),
+    status: z.enum(['borrador', 'publicado', 'cerrado', 'completado', 'cancelado']).optional(),
+    isFeatured: z.boolean().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (!data.isFree && data.price <= 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['price'],
+        message: 'Indica el valor del aporte o entrada para un evento pago',
+      });
+    }
+    const start = new Date(data.startAt);
+    const end = new Date(data.endAt);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['endAt'],
+        message: 'La fecha de finalización debe ser posterior al inicio',
+      });
+    }
+  });
+
+export const updateCulturalEventSchema = z.object({
+  categoryId: z.string().uuid().optional(),
+  malocaId: z.string().uuid().nullable().optional().or(z.literal('')),
+  title: z.string().trim().min(3).max(200).optional(),
+  summary: z.string().trim().max(500).optional().or(z.literal('')),
+  description: z.string().trim().min(15).max(8000).optional(),
+  coverImageUrl: z.string().trim().max(500).optional().or(z.literal('')),
+  galleryUrls: z.array(z.string().trim().max(500)).max(12).optional(),
+  modality: z.enum(['presencial', 'virtual', 'hibrido']).optional(),
+  city: z.string().trim().min(2).max(120).optional(),
+  department: z.string().trim().max(120).optional().or(z.literal('')),
+  locationName: z.string().trim().min(2).max(200).optional(),
+  addressDetails: z.string().trim().max(1000).optional().or(z.literal('')),
+  streamUrl: z.string().trim().max(500).optional().or(z.literal('')),
+  startAt: z.string().optional(),
+  endAt: z.string().optional(),
+  isFree: z.boolean().optional(),
+  price: z.coerce.number().min(0).max(50_000_000).optional(),
+  maxCapacity: z.coerce.number().int().min(1).max(10000).nullable().optional(),
+  registrationMode: z.enum(['informativo', 'abierta_sin_registro', 'solo_registrados']).optional(),
+  requirements: z.string().trim().max(3000).optional().or(z.literal('')),
+  status: z.enum(['borrador', 'publicado', 'cerrado', 'completado', 'cancelado']).optional(),
+  isFeatured: z.boolean().optional(),
+});
+
+export const approveCulturalEventSchema = z.object({
+  approvalStatus: z.enum(['aprobada', 'rechazada', 'suspendida', 'pendiente_revision']),
+  approvalNotes: z.string().trim().max(1000).optional().or(z.literal('')),
+  publishImmediately: z.boolean().optional().default(true),
+});
+
+export const registerCulturalEventSchema = z.object({
+  guestFullName: z.string().trim().min(2, 'Nombre completo requerido').max(160),
+  guestEmail: z.string().trim().toLowerCase().email('Correo electrónico inválido'),
+  guestPhone: z
+    .string()
+    .trim()
+    .min(7, 'Teléfono o WhatsApp inválido')
+    .max(40)
+    .optional()
+    .or(z.literal('')),
+  attendeesCount: z.coerce.number().int().min(1).max(10).default(1),
+  notes: z.string().trim().max(500).optional().or(z.literal('')),
+  consentAccepted: z.literal(true, {
+    errorMap: () => ({
+      message: 'Debes aceptar el tratamiento de datos personales (Ley 1581) para inscribirte',
+    }),
+  }),
+  website: z.string().max(100).optional().or(z.literal('')),
+});
+
+export const updateCulturalEventRegistrationStatusSchema = z.object({
+  status: z.enum(['pendiente_pago', 'confirmada', 'lista_espera', 'asistio', 'cancelada']),
+});
+
+// ============================================================================
+// FASE 3 — LIMPIEZAS ESPIRITUALES
+// ============================================================================
+
+export const createCleansingServiceSchema = z.object({
+  code: z.string().trim().min(2).max(60).optional(),
+  name: z.string().trim().min(3, 'Nombre del servicio requerido').max(180),
+  category: z
+    .enum(['individual', 'pareja_familia', 'espacio_hogar', 'distancia', 'otro'])
+    .default('individual'),
+  description: z.string().trim().min(10, 'Descripción requerida').max(4000),
+  preparationNotes: z.string().trim().max(3000).optional().or(z.literal('')),
+  durationMinutes: z.coerce.number().int().min(15).max(480).default(60),
+  modality: z.enum(['presencial_maloca', 'domicilio', 'virtual']).default('presencial_maloca'),
+  pricingMode: z.enum(['tarifa_fija', 'aporte_voluntario', 'por_definir']).default('por_definir'),
+  price: z.coerce.number().min(0).max(50_000_000).default(0),
+  currency: z.string().trim().min(3).max(10).default('COP'),
+  taitaId: z.string().uuid().nullable().optional().or(z.literal('')),
+  isActive: z.boolean().default(true),
+  isPublic: z.boolean().default(true),
+  sortOrder: z.coerce.number().int().min(0).max(999).default(0),
+});
+
+export const updateCleansingServiceSchema = createCleansingServiceSchema.partial();
+
+export const updateTaitaCleansingProfileSchema = z.object({
+  offersSpiritualCleansings: z.boolean(),
+  cleansingSummary: z.string().trim().max(2000).optional().or(z.literal('')),
+  cleansingModalities: z
+    .array(z.enum(['presencial_maloca', 'domicilio', 'virtual']))
+    .optional()
+    .default([]),
+  cleansingPreparation: z.string().trim().max(2000).optional().or(z.literal('')),
+});
+
+export const createCleansingRequestSchema = z.object({
+  taitaId: z.string().uuid('Debes seleccionar un Taita para tu limpia espiritual'),
+  serviceId: z.string().uuid('Debes seleccionar el tipo de limpia espiritual'),
+  malocaId: z.string().uuid().nullable().optional().or(z.literal('')),
+  modality: z.enum(['presencial_maloca', 'domicilio', 'virtual']),
+  preferredDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Selecciona una fecha válida (AAAA-MM-DD)'),
+  preferredTimeSlot: z.enum(['manana', 'tarde', 'noche', 'flexible']).default('flexible'),
+  intention: z
+    .string()
+    .trim()
+    .min(10, 'Comparte brevemente tu intención o motivo (mínimo 10 caracteres)')
+    .max(3000),
+  consentAccepted: z.literal(true, {
+    errorMap: () => ({
+      message: 'Debes aceptar el consentimiento confidencial (Ley 1581) para enviar tu solicitud',
+    }),
+  }),
+});
+
+export const updateCleansingRequestStatusSchema = z.object({
+  status: z.enum([
+    'solicitada',
+    'en_valoracion',
+    'agendada',
+    'pendiente_pago',
+    'confirmada',
+    'reprogramada',
+    'realizada',
+    'cancelada',
+  ]),
+  scheduledAt: z.string().nullable().optional().or(z.literal('')),
+  quotedAmount: z.coerce.number().min(0).max(50_000_000).optional(),
+  adminNotes: z.string().trim().max(2000).optional().or(z.literal('')),
+  cancellationReason: z.string().trim().max(1000).optional().or(z.literal('')),
+});
+
+export const createCleansingTaitaNoteSchema = z.object({
+  note: z.string().trim().min(3, 'Escribe una nota confidencial (mín. 3 caracteres)').max(4000),
+});
+
+// ============================================================================
+// FASE 4 — MEMORIAS DE SUMA KAUGSAI
+// ============================================================================
+
+export const memoryMediaItemInputSchema = z.object({
+  kind: z.enum(['uploaded_image', 'flickr_embed', 'youtube_video', 'soundcloud_audio']),
+  title: z.string().trim().max(180).optional().or(z.literal('')),
+  caption: z.string().trim().max(500).optional().or(z.literal('')),
+  sourceUrl: z.string().trim().min(4, 'URL o archivo requerido').max(1000),
+  thumbnailUrl: z.string().trim().max(500).optional().or(z.literal('')),
+  sortOrder: z.coerce.number().int().min(0).max(999).optional().default(0),
+});
+
+export const createMemorySchema = z
+  .object({
+    sourceType: z.enum(['ceremonia', 'evento_cultural']),
+    ceremonyId: z.string().uuid().nullable().optional().or(z.literal('')),
+    culturalEventId: z.string().uuid().nullable().optional().or(z.literal('')),
+    title: z.string().trim().min(3, 'Título de la memoria requerido').max(200),
+    summary: z.string().trim().max(500).optional().or(z.literal('')),
+    storyContent: z
+      .string()
+      .trim()
+      .min(15, 'Relato o crónica requerida (mín. 15 caracteres)')
+      .max(12000),
+    eventDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional()
+      .or(z.literal('')),
+    coverImageUrl: z.string().trim().max(500).optional().or(z.literal('')),
+    status: z.enum(['borrador', 'publicada', 'archivada']).optional().default('borrador'),
+    isFeatured: z.boolean().optional().default(false),
+    mediaItems: z.array(memoryMediaItemInputSchema).max(40).optional().default([]),
+  })
+  .superRefine((data, ctx) => {
+    const hasCeremony = Boolean(data.ceremonyId);
+    const hasEvent = Boolean(data.culturalEventId);
+    if (data.sourceType === 'ceremonia' && (!hasCeremony || hasEvent)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['ceremonyId'],
+        message: 'Una memoria de ceremonia debe vincularse únicamente a una ceremonia válida',
+      });
+    }
+    if (data.sourceType === 'evento_cultural' && (!hasEvent || hasCeremony)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['culturalEventId'],
+        message: 'Una memoria de evento cultural debe vincularse únicamente a un evento válido',
+      });
+    }
+  });
+
+export const updateMemorySchema = z.object({
+  title: z.string().trim().min(3).max(200).optional(),
+  summary: z.string().trim().max(500).optional().or(z.literal('')),
+  storyContent: z.string().trim().min(15).max(12000).optional(),
+  eventDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional()
+    .or(z.literal('')),
+  coverImageUrl: z.string().trim().max(500).optional().or(z.literal('')),
+  status: z.enum(['borrador', 'publicada', 'archivada']).optional(),
+  isFeatured: z.boolean().optional(),
+  mediaItems: z.array(memoryMediaItemInputSchema).max(40).optional(),
+});
+
+export type CreateCulturalEventCategoryInput = z.infer<typeof createCulturalEventCategorySchema>;
+export type UpdateCulturalEventCategoryInput = z.infer<typeof updateCulturalEventCategorySchema>;
+export type CreateCulturalOrganizerInput = z.infer<typeof createCulturalOrganizerSchema>;
+export type UpdateCulturalOrganizerInput = z.infer<typeof updateCulturalOrganizerSchema>;
+export type UpdateCulturalOrganizerGovernanceInput = z.infer<
+  typeof updateCulturalOrganizerGovernanceSchema
+>;
+export type CreateCulturalEventInput = z.infer<typeof createCulturalEventSchema>;
+export type UpdateCulturalEventInput = z.infer<typeof updateCulturalEventSchema>;
+export type ApproveCulturalEventInput = z.infer<typeof approveCulturalEventSchema>;
+export type RegisterCulturalEventInput = z.infer<typeof registerCulturalEventSchema>;
+export type UpdateCulturalEventRegistrationStatusInput = z.infer<
+  typeof updateCulturalEventRegistrationStatusSchema
+>;
+export type CreateCleansingServiceInput = z.infer<typeof createCleansingServiceSchema>;
+export type UpdateCleansingServiceInput = z.infer<typeof updateCleansingServiceSchema>;
+export type UpdateTaitaCleansingProfileInput = z.infer<typeof updateTaitaCleansingProfileSchema>;
+export type CreateCleansingRequestInput = z.infer<typeof createCleansingRequestSchema>;
+export type UpdateCleansingRequestStatusInput = z.infer<typeof updateCleansingRequestStatusSchema>;
+export type CreateCleansingTaitaNoteInput = z.infer<typeof createCleansingTaitaNoteSchema>;
+export type MemoryMediaItemInput = z.infer<typeof memoryMediaItemInputSchema>;
+export type CreateMemoryInput = z.infer<typeof createMemorySchema>;
+export type UpdateMemoryInput = z.infer<typeof updateMemorySchema>;

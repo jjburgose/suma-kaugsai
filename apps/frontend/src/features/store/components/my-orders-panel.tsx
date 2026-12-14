@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Modal } from '@/components/ui/modal';
+import { QrCodeInline } from '@/components/ui/qr-code-card';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
 import { PaymentModal } from '@/features/finance/components/payment-modal';
 import { reviewsApi } from '@/features/reviews/services/reviews-api';
@@ -170,55 +171,66 @@ export function MyOrdersPanel() {
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setDetailOrder({ id: order.id, code: order.code })}
-                  >
-                    <Eye className="mr-1.5 h-3.5 w-3.5" />
-                    Ver detalle
-                  </Button>
-                  {reviewItems.length > 0 && (
+                <div className="flex flex-wrap items-center gap-3">
+                  {order.deliveryMethod === 'recogida_maloca' &&
+                    ['pagado', 'en_preparacion', 'listo_para_recoger'].includes(order.status) && (
+                      <QrCodeInline
+                        value={`SUMA:ORD:${order.code}`}
+                        label="QR Recogida Maloca"
+                        displayCode={order.code}
+                        size={96}
+                      />
+                    )}
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button
                       size="sm"
-                      variant={pendingReviewsCount > 0 ? 'default' : 'outline'}
-                      onClick={() => {
-                        setReviewOrderId(order.id);
-                        const firstPending = reviewItems.find((i) => !i.existingReview) ?? null;
-                        setSelectedItem(firstPending);
-                        setRating(5);
-                        setComment('');
-                      }}
+                      variant="outline"
+                      onClick={() => setDetailOrder({ id: order.id, code: order.code })}
                     >
-                      <Star className="mr-1.5 h-3.5 w-3.5" />
-                      {pendingReviewsCount > 0
-                        ? `Calificar (${pendingReviewsCount})`
-                        : 'Ver calificaciones'}
+                      <Eye className="mr-1.5 h-3.5 w-3.5" />
+                      Ver detalle
                     </Button>
-                  )}
-                  {canCancel && (
-                    <Button
-                      size="sm"
-                      className="bg-brand-ochre text-brand-ink hover:bg-brand-earth hover:text-white"
-                      onClick={() => setPayOrder(order)}
-                    >
-                      <CreditCard className="mr-1.5 h-4 w-4" />
-                      Pagar / Comprobante
-                    </Button>
-                  )}
-                  {canCancel && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={cancelMutation.isPending}
-                      onClick={() => cancelMutation.mutate(order.id)}
-                      className="text-red-700 hover:bg-red-50"
-                    >
-                      <XCircle className="mr-1 h-4 w-4" />
-                      Cancelar pedido
-                    </Button>
-                  )}
+                    {reviewItems.length > 0 && (
+                      <Button
+                        size="sm"
+                        variant={pendingReviewsCount > 0 ? 'default' : 'outline'}
+                        onClick={() => {
+                          setReviewOrderId(order.id);
+                          const firstPending = reviewItems.find((i) => !i.existingReview) ?? null;
+                          setSelectedItem(firstPending);
+                          setRating(5);
+                          setComment('');
+                        }}
+                      >
+                        <Star className="mr-1.5 h-3.5 w-3.5" />
+                        {pendingReviewsCount > 0
+                          ? `Calificar (${pendingReviewsCount})`
+                          : 'Ver calificaciones'}
+                      </Button>
+                    )}
+                    {canCancel && (
+                      <Button
+                        size="sm"
+                        className="bg-brand-ochre text-brand-ink hover:bg-brand-earth hover:text-white"
+                        onClick={() => setPayOrder(order)}
+                      >
+                        <CreditCard className="mr-1.5 h-4 w-4" />
+                        Pagar / Comprobante
+                      </Button>
+                    )}
+                    {canCancel && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={cancelMutation.isPending}
+                        onClick={() => cancelMutation.mutate(order.id)}
+                        className="text-red-700 hover:bg-red-50"
+                      >
+                        <XCircle className="mr-1 h-4 w-4" />
+                        Cancelar pedido
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </div>
             );

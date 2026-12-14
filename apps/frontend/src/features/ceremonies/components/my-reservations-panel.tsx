@@ -24,6 +24,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Modal } from '@/components/ui/modal';
+import { QrCodeInline } from '@/components/ui/qr-code-card';
 import { ApiClientError } from '@/services/api-client';
 import { ceremoniesApi } from '../services/ceremonies-api';
 import {
@@ -91,7 +92,7 @@ export function MyReservationsPanel({
 
   const cancelMutation = useMutation({
     mutationFn: (id: string) =>
-      ceremoniesApi.cancelReservation(id, { reason: 'Cancelada por el participante desde Mi Cuenta' }),
+      ceremoniesApi.cancelReservation(id, { reason: 'Cancelada por el cliente desde Mi Cuenta' }),
     onSuccess: () => {
       setFeedback({ type: 'success', message: 'Reserva cancelada correctamente.' });
       void queryClient.invalidateQueries({ queryKey: ['my', 'reservations'] });
@@ -188,46 +189,56 @@ export function MyReservationsPanel({
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      {(res.status === 'pendiente_pago' ||
-                        (res.status === 'confirmada' && res.balanceDue > 0)) && (
-                        <Button
-                          size="sm"
-                          className="bg-brand-ochre text-brand-ink hover:bg-brand-earth hover:text-white"
-                          onClick={() => setPayTarget(res)}
-                        >
-                          <CreditCard className="mr-1.5 h-4 w-4" />
-                          {res.paidAmount > 0 ? 'Pagar saldo' : 'Pagar / Comprobante'}
-                        </Button>
+                    <div className="flex flex-wrap items-center gap-3">
+                      {res.status === 'confirmada' && (
+                        <QrCodeInline
+                          value={`SUMA:RES:${res.code}`}
+                          label="QR llegada Maloca"
+                          displayCode={res.code}
+                          size={96}
+                        />
                       )}
-                      {!res.hasHealthScreening ? (
-                        <Button size="sm" onClick={() => setFillTarget(res)}>
-                          <FileCheck2 className="mr-1.5 h-4 w-4" />
-                          Llenar tamizaje
-                        </Button>
-                      ) : (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={readScreeningMutation.isPending}
-                          onClick={() => readScreeningMutation.mutate(res.id)}
-                        >
-                          <Eye className="mr-1.5 h-4 w-4" />
-                          Ver mi tamizaje
-                        </Button>
-                      )}
-                      {canCancel && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={cancelMutation.isPending}
-                          onClick={() => cancelMutation.mutate(res.id)}
-                          className="text-red-700 hover:bg-red-50"
-                        >
-                          <XCircle className="mr-1 h-4 w-4" />
-                          Cancelar
-                        </Button>
-                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {(res.status === 'pendiente_pago' ||
+                          (res.status === 'confirmada' && res.balanceDue > 0)) && (
+                          <Button
+                            size="sm"
+                            className="bg-brand-ochre text-brand-ink hover:bg-brand-earth hover:text-white"
+                            onClick={() => setPayTarget(res)}
+                          >
+                            <CreditCard className="mr-1.5 h-4 w-4" />
+                            {res.paidAmount > 0 ? 'Pagar saldo' : 'Pagar / Comprobante'}
+                          </Button>
+                        )}
+                        {!res.hasHealthScreening ? (
+                          <Button size="sm" onClick={() => setFillTarget(res)}>
+                            <FileCheck2 className="mr-1.5 h-4 w-4" />
+                            Llenar tamizaje
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={readScreeningMutation.isPending}
+                            onClick={() => readScreeningMutation.mutate(res.id)}
+                          >
+                            <Eye className="mr-1.5 h-4 w-4" />
+                            Ver mi tamizaje
+                          </Button>
+                        )}
+                        {canCancel && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={cancelMutation.isPending}
+                            onClick={() => cancelMutation.mutate(res.id)}
+                            className="text-red-700 hover:bg-red-50"
+                          >
+                            <XCircle className="mr-1 h-4 w-4" />
+                            Cancelar
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );

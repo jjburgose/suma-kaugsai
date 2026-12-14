@@ -41,7 +41,7 @@ export function PublicCommunitySections() {
               </h2>
               <p className="text-sm text-brand-ink/70">
                 Experiencias personales publicadas únicamente con autorización expresa de cada
-                participante.
+                cliente.
               </p>
             </div>
 

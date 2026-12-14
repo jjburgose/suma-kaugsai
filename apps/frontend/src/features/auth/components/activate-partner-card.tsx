@@ -2,7 +2,7 @@
 
 import { ROLE_CODES } from '@suma-kaugsai/shared-types';
 import { activatePartnerRoleSchema } from '@suma-kaugsai/shared-validation';
-import { BedDouble, CheckCircle2, Loader2, Sparkles, Store } from 'lucide-react';
+import { BedDouble, CheckCircle2, Loader2, Music, Sparkles, Store } from 'lucide-react';
 import { useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -23,10 +23,20 @@ export function ActivatePartnerCard() {
 
   const hasStoreRole = user?.roles.some((r) => r.code === ROLE_CODES.STORE_ADMIN) ?? false;
   const hasCabinRole = user?.roles.some((r) => r.code === ROLE_CODES.CABIN_ADMIN) ?? false;
+  const hasEventRole = user?.roles.some((r) => r.code === ROLE_CODES.EVENT_ORGANIZER) ?? false;
 
   const [open, setOpen] = useState(false);
   const [wantsStore, setWantsStore] = useState(!hasStoreRole);
   const [wantsCabin, setWantsCabin] = useState(!hasCabinRole && hasStoreRole);
+  const [wantsEvents, setWantsEvents] = useState(!hasEventRole && hasStoreRole && hasCabinRole);
+  const [eventOrgForm, setEventOrgForm] = useState({
+    name: '',
+    city: '',
+    department: '',
+    culturalFocus: '',
+    shortDesc: '',
+    requestedAddonIds: [] as string[],
+  });
   const [storeForm, setStoreForm] = useState({
     name: '',
     city: '',
@@ -52,7 +62,7 @@ export function ActivatePartnerCard() {
   const [formError, setFormError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  if (!user || (hasStoreRole && hasCabinRole)) {
+  if (!user || (hasStoreRole && hasCabinRole && hasEventRole)) {
     return null;
   }
 
@@ -61,6 +71,7 @@ export function ActivatePartnerCard() {
     setAcceptedCommercialTerms(false);
     setWantsStore(!hasStoreRole);
     setWantsCabin(hasStoreRole && !hasCabinRole);
+    setWantsEvents(hasStoreRole && hasCabinRole && !hasEventRole);
     setOpen(true);
   }
 
@@ -70,9 +81,10 @@ export function ActivatePartnerCard() {
 
   async function handleSubmit() {
     setFormError(null);
-    const accountTypes: Array<'store_owner' | 'cabin_host'> = [];
+    const accountTypes: Array<'store_owner' | 'cabin_host' | 'event_organizer'> = [];
     if (wantsStore && !hasStoreRole) accountTypes.push('store_owner');
     if (wantsCabin && !hasCabinRole) accountTypes.push('cabin_host');
+    if (wantsEvents && !hasEventRole) accountTypes.push('event_organizer');
 
     if (accountTypes.length === 0) {
       setFormError('Selecciona al menos un perfil aliado para solicitar.');
@@ -106,6 +118,18 @@ export function ActivatePartnerCard() {
               culturalFocus: cabinForm.culturalFocus,
               shortDesc: cabinForm.shortDesc,
               requestedAddonIds: cabinForm.requestedAddonIds,
+            },
+          }
+        : {}),
+      ...(accountTypes.includes('event_organizer')
+        ? {
+            initialCulturalOrganizer: {
+              name: eventOrgForm.name,
+              city: eventOrgForm.city,
+              department: eventOrgForm.department,
+              culturalFocus: eventOrgForm.culturalFocus,
+              shortDesc: eventOrgForm.shortDesc,
+              requestedAddonIds: eventOrgForm.requestedAddonIds,
             },
           }
         : {}),
@@ -147,23 +171,19 @@ export function ActivatePartnerCard() {
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center gap-2 text-lg text-brand-forest">
             <Sparkles className="h-5 w-5 text-brand-ochre" />
-            ¿Quieres vender o alquilar cabañas?
+            ¿Quieres vender, alquilar cabañas u organizar eventos culturales?
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3 text-xs leading-relaxed text-brand-ink/80">
           {successMsg && <Alert variant="success">{successMsg}</Alert>}
           <p>
             Suma Kaugsai te permite administrar{' '}
-            <strong>una o varias tiendas artesanales</strong> y/o{' '}
-            <strong>entidades de alquiler de cabañas</strong> desde tu misma cuenta, bajo
-            aprobación curada del administrador.
+            <strong>tiendas artesanales</strong>, <strong>entidades de cabañas</strong> y{' '}
+            <strong>eventos culturales curados</strong> (música tradicional, talleres, encuentros)
+            desde tu misma cuenta de Cliente.
           </p>
           <Button size="sm" variant="outline" className="w-full" onClick={openModal}>
-            {!hasStoreRole && !hasCabinRole
-              ? 'Activar perfil de Tienda o Cabañas'
-              : !hasStoreRole
-                ? 'Abrir también una Tienda Artesanal'
-                : 'Registrar también Cabañas'}
+            Activar servicios para Aliados / Organizadores
           </Button>
         </CardContent>
       </Card>
@@ -178,7 +198,31 @@ export function ActivatePartnerCard() {
         <div className="space-y-4">
           {formError && <Alert variant="error">{formError}</Alert>}
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-3">
+            {!hasEventRole && (
+              <button
+                type="button"
+                onClick={() => setWantsEvents((v) => !v)}
+                className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition-colors ${
+                  wantsEvents
+                    ? 'border-brand-forest bg-brand-forest/5 ring-1 ring-brand-forest/30'
+                    : 'border-brand-forest/15 bg-white hover:border-brand-forest/35'
+                }`}
+              >
+                <Music className="mt-0.5 h-5 w-5 shrink-0 text-brand-earth" />
+                <div className="flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-brand-forest">
+                      Eventos Culturales
+                    </span>
+                    {wantsEvents && <CheckCircle2 className="h-4 w-4 text-brand-forest" />}
+                  </div>
+                  <p className="mt-0.5 text-xs text-brand-ink/70">
+                    Publica música tradicional, talleres culturales y encuentros comunitarios.
+                  </p>
+                </div>
+              </button>
+            )}
             {!hasStoreRole && (
               <button
                 type="button"
@@ -233,7 +277,31 @@ export function ActivatePartnerCard() {
               <p className="text-xs font-semibold uppercase tracking-wider text-brand-earth">
                 Datos iniciales de tu primera Tienda Artesanal
               </p>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-3">
+            {!hasEventRole && (
+              <button
+                type="button"
+                onClick={() => setWantsEvents((v) => !v)}
+                className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition-colors ${
+                  wantsEvents
+                    ? 'border-brand-forest bg-brand-forest/5 ring-1 ring-brand-forest/30'
+                    : 'border-brand-forest/15 bg-white hover:border-brand-forest/35'
+                }`}
+              >
+                <Music className="mt-0.5 h-5 w-5 shrink-0 text-brand-earth" />
+                <div className="flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-brand-forest">
+                      Eventos Culturales
+                    </span>
+                    {wantsEvents && <CheckCircle2 className="h-4 w-4 text-brand-forest" />}
+                  </div>
+                  <p className="mt-0.5 text-xs text-brand-ink/70">
+                    Publica música tradicional, talleres culturales y encuentros comunitarios.
+                  </p>
+                </div>
+              </button>
+            )}
                 <div className="space-y-1">
                   <Label>Nombre de la tienda / local *</Label>
                   <Input
@@ -251,7 +319,31 @@ export function ActivatePartnerCard() {
                   />
                 </div>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-3">
+            {!hasEventRole && (
+              <button
+                type="button"
+                onClick={() => setWantsEvents((v) => !v)}
+                className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition-colors ${
+                  wantsEvents
+                    ? 'border-brand-forest bg-brand-forest/5 ring-1 ring-brand-forest/30'
+                    : 'border-brand-forest/15 bg-white hover:border-brand-forest/35'
+                }`}
+              >
+                <Music className="mt-0.5 h-5 w-5 shrink-0 text-brand-earth" />
+                <div className="flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-brand-forest">
+                      Eventos Culturales
+                    </span>
+                    {wantsEvents && <CheckCircle2 className="h-4 w-4 text-brand-forest" />}
+                  </div>
+                  <p className="mt-0.5 text-xs text-brand-ink/70">
+                    Publica música tradicional, talleres culturales y encuentros comunitarios.
+                  </p>
+                </div>
+              </button>
+            )}
                 <div className="space-y-1">
                   <Label>Departamento (opcional)</Label>
                   <Input
@@ -294,7 +386,31 @@ export function ActivatePartnerCard() {
               <p className="text-xs font-semibold uppercase tracking-wider text-brand-moss">
                 Datos iniciales de tu primera Entidad de Cabañas
               </p>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-3">
+            {!hasEventRole && (
+              <button
+                type="button"
+                onClick={() => setWantsEvents((v) => !v)}
+                className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition-colors ${
+                  wantsEvents
+                    ? 'border-brand-forest bg-brand-forest/5 ring-1 ring-brand-forest/30'
+                    : 'border-brand-forest/15 bg-white hover:border-brand-forest/35'
+                }`}
+              >
+                <Music className="mt-0.5 h-5 w-5 shrink-0 text-brand-earth" />
+                <div className="flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-brand-forest">
+                      Eventos Culturales
+                    </span>
+                    {wantsEvents && <CheckCircle2 className="h-4 w-4 text-brand-forest" />}
+                  </div>
+                  <p className="mt-0.5 text-xs text-brand-ink/70">
+                    Publica música tradicional, talleres culturales y encuentros comunitarios.
+                  </p>
+                </div>
+              </button>
+            )}
                 <div className="space-y-1">
                   <Label>Nombre de la entidad o anfitrión *</Label>
                   <Input
@@ -312,7 +428,31 @@ export function ActivatePartnerCard() {
                   />
                 </div>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-3">
+            {!hasEventRole && (
+              <button
+                type="button"
+                onClick={() => setWantsEvents((v) => !v)}
+                className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition-colors ${
+                  wantsEvents
+                    ? 'border-brand-forest bg-brand-forest/5 ring-1 ring-brand-forest/30'
+                    : 'border-brand-forest/15 bg-white hover:border-brand-forest/35'
+                }`}
+              >
+                <Music className="mt-0.5 h-5 w-5 shrink-0 text-brand-earth" />
+                <div className="flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-brand-forest">
+                      Eventos Culturales
+                    </span>
+                    {wantsEvents && <CheckCircle2 className="h-4 w-4 text-brand-forest" />}
+                  </div>
+                  <p className="mt-0.5 text-xs text-brand-ink/70">
+                    Publica música tradicional, talleres culturales y encuentros comunitarios.
+                  </p>
+                </div>
+              </button>
+            )}
                 <div className="space-y-1">
                   <Label>Departamento (opcional)</Label>
                   <Input
@@ -350,6 +490,44 @@ export function ActivatePartnerCard() {
             </div>
           )}
 
+          {wantsEvents && !hasEventRole && (
+            <div className="space-y-3 rounded-xl border border-brand-forest/15 bg-brand-cream/40 p-4">
+              <p className="text-xs font-semibold uppercase tracking-wider text-brand-earth">
+                Datos de tu perfil de Organizador Cultural
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label>Nombre del colectivo / organizador *</Label>
+                  <Input
+                    value={eventOrgForm.name}
+                    onChange={(e) => setEventOrgForm((f) => ({ ...f, name: e.target.value }))}
+                    placeholder="Ej: Colectivo Sonidos del Putumayo"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label>Ciudad *</Label>
+                  <Input
+                    value={eventOrgForm.city}
+                    onChange={(e) => setEventOrgForm((f) => ({ ...f, city: e.target.value }))}
+                    placeholder="Ej: Sibundoy"
+                  />
+                </div>
+              </div>
+              <div className="space-y-1">
+                <Label>Enfoque cultural de tus eventos *</Label>
+                <textarea
+                  rows={2}
+                  value={eventOrgForm.culturalFocus}
+                  onChange={(e) =>
+                    setEventOrgForm((f) => ({ ...f, culturalFocus: e.target.value }))
+                  }
+                  placeholder="Describe el tipo de talleres, música tradicional o expresiones culturales que organizas..."
+                  className="w-full rounded-md border border-brand-forest/20 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+          )}
+
           {(wantsStore && !hasStoreRole) || (wantsCabin && !hasCabinRole) ? (
             <PartnerCommercialTermsCard
               wantsStore={wantsStore && !hasStoreRole}
@@ -371,6 +549,19 @@ export function ActivatePartnerCard() {
               acceptedCommercialTerms={acceptedCommercialTerms}
               onAcceptedCommercialTermsChange={setAcceptedCommercialTerms}
             />
+          ) : wantsEvents && !hasEventRole ? (
+            <label className="flex items-start gap-2 rounded-xl border border-brand-forest/15 bg-brand-sand/30 p-3 text-xs text-brand-ink/80">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 accent-brand-forest"
+                checked={acceptedCommercialTerms}
+                onChange={(e) => setAcceptedCommercialTerms(e.target.checked)}
+              />
+              <span>
+                Comprendo que mi perfil y cada evento cultural pasan por revisión curatorial de Suma
+                Kaugsai y se rigen por las tarifas/servicios opcionales vigentes en la plataforma.
+              </span>
+            </label>
           ) : null}
 
           <div className="flex justify-end gap-2 border-t border-brand-forest/15 pt-3">

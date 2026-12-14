@@ -104,18 +104,28 @@ function TaitaPanelContent() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-earth">
-          Espacio Confidencial de Acompañamiento
-        </p>
-        <h1 className="flex items-center gap-2 font-serif text-4xl font-semibold text-brand-forest">
-          <Flame className="h-8 w-8 text-brand-ochre" />
-          Panel Privado del Taita
-        </h1>
-        <p className="mt-1 text-sm text-brand-ink/70">
-          Consulta únicamente tus ceremonias asignadas, participantes, tamizajes autorizados y tus
-          observaciones privadas cifradas con AES-256-GCM.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-earth">
+            Espacio Confidencial de Acompañamiento
+          </p>
+          <h1 className="flex items-center gap-2 font-serif text-4xl font-semibold text-brand-forest">
+            <Flame className="h-8 w-8 text-brand-ochre" />
+            Panel Privado del Taita
+          </h1>
+          <p className="mt-1 text-sm text-brand-ink/70">
+            Consulta únicamente tus ceremonias asignadas, clientes, tamizajes autorizados y tus
+            observaciones privadas cifradas con AES-256-GCM.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild size="sm" variant="outline">
+            <Link href="/admin/limpias-espirituales">Mis Limpias Espirituales</Link>
+          </Button>
+          <Button asChild size="sm" variant="outline">
+            <Link href="/admin/memorias">Cargar Memorias</Link>
+          </Button>
+        </div>
       </div>
 
       {feedback && <Alert variant={feedback.type}>{feedback.message}</Alert>}
@@ -195,24 +205,24 @@ function TaitaPanelContent() {
             <CardHeader>
               <CardTitle className="text-xl">
                 {selectedCeremony
-                  ? `Participantes · ${selectedCeremony.title}`
+                  ? `Clientes · ${selectedCeremony.title}`
                   : 'Selecciona una ceremonia'}
               </CardTitle>
             </CardHeader>
             <CardContent>
               {!selectedCeremony ? (
                 <p className="py-8 text-center text-sm text-brand-ink/65">
-                  Elige una de tus ceremonias asignadas para revisar participantes, tamizaje y
+                  Elige una de tus ceremonias asignadas para revisar clientes, tamizaje y
                   registrar observaciones privadas.
                 </p>
               ) : participantsQuery.isLoading ? (
                 <div className="flex items-center gap-2 py-6 text-sm text-brand-forest">
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Cargando participantes...
+                  Cargando clientes...
                 </div>
               ) : participants.length === 0 ? (
                 <p className="py-6 text-center text-sm text-brand-ink/65">
-                  Aún no hay participantes activos en esta ceremonia.
+                  Aún no hay clientes activos en esta ceremonia.
                 </p>
               ) : (
                 <div className="space-y-3">

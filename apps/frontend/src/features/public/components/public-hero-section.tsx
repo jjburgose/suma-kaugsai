@@ -14,13 +14,16 @@ export function PublicHeroSection() {
   const siteMotto = overview?.siteMotto ?? 'Vivir Bonito';
   const siteDescription =
     overview?.siteDescription ??
-    'Un espacio sereno para el encuentro respetuoso con los saberes tradicionales, el acompañamiento espiritual guiado por Taitas, el cuidado responsable de cada participante y la preservación cultural a través de artesanías y conocimiento.';
+    'Un espacio sereno para el encuentro respetuoso con los saberes tradicionales, el acompañamiento espiritual guiado por Taitas, el cuidado responsable de cada cliente y la preservación cultural a través de eventos, memorias y artesanías.';
   const locationLabel = overview?.locationLabel ?? 'Putumayo y Amazonía · Colombia';
   const logoUrl = resolveMediaUrl(overview?.logoUrl) ?? '/images/logo-icon.jpg';
   const modules = overview?.modulesVisibility ?? {
     ceremonies: true,
+    spiritualCleansings: true,
+    culturalEvents: true,
     cabins: true,
     taitas: true,
+    memories: true,
     store: true,
   };
 

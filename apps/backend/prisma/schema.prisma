@@ -80,6 +80,8 @@ enum ConsentType {
   comunicaciones_comerciales
   divulgacion_linaje_taita
   publicacion_testimonio
+  inscripcion_evento
+  limpia_espiritual
 }
 
 enum ProductStatus {
@@ -219,6 +221,8 @@ enum AddonScope {
   tienda
   cabana
   ambos
+  evento_cultural
+  todos
 }
 
 enum AddonSubscriptionStatus {
@@ -232,6 +236,7 @@ enum AddonSubscriptionStatus {
 enum PartnerEntityType {
   tienda
   cabana_host
+  organizador_eventos
 }
 
 enum SettlementStatus {
@@ -259,6 +264,90 @@ enum ReviewModerationStatus {
   aprobada
   rechazada
   oculta
+}
+
+enum CulturalEventModality {
+  presencial
+  virtual
+  hibrido
+}
+
+enum CulturalEventStatus {
+  borrador
+  publicado
+  cerrado
+  completado
+  cancelado
+}
+
+enum CulturalEventRegistrationMode {
+  informativo
+  abierta_sin_registro
+  solo_registrados
+}
+
+enum CulturalEventRegistrationStatus {
+  pendiente_pago
+  confirmada
+  lista_espera
+  asistio
+  cancelada
+}
+
+enum CleansingCategory {
+  individual
+  pareja_familia
+  espacio_hogar
+  distancia
+  otro
+}
+
+enum CleansingModality {
+  presencial_maloca
+  domicilio
+  virtual
+}
+
+enum CleansingPricingMode {
+  tarifa_fija
+  aporte_voluntario
+  por_definir
+}
+
+enum CleansingTimeSlot {
+  manana
+  tarde
+  noche
+  flexible
+}
+
+enum CleansingRequestStatus {
+  solicitada
+  en_valoracion
+  agendada
+  pendiente_pago
+  confirmada
+  reprogramada
+  realizada
+  cancelada
+}
+
+enum MemorySourceType {
+  ceremonia
+  evento_cultural
+}
+
+enum MemoryStatus {
+  borrador
+  publicada
+  archivada
+}
+
+enum MemoryMediaKind {
+  uploaded_image
+  flickr_embed
+  youtube_video
+  soundcloud_audio
 }
 
 // ============================================================================
@@ -314,6 +403,12 @@ model User {
   productReviews             ProductReview[]           @relation("ProductReviewUser")
   moderatedProductReviews    ProductReview[]           @relation("ProductReviewModeratedBy")
   moderatedCabinReviews      CabinReview[]             @relation("CabinReviewModeratedBy")
+  culturalOrganizers         CulturalOrganizer[]
+  approvedCulturalOrganizers CulturalOrganizer[]       @relation("CulturalOrganizerApprovedBy")
+  approvedCulturalEvents     CulturalEvent[]           @relation("CulturalEventApprovedBy")
+  culturalEventRegistrations CulturalEventRegistration[]
+  cleansingRequests          CleansingRequest[]
+  authoredMemories           Memory[]                  @relation("MemoryAuthor")
 
   @@index([isActive, deletedAt])
   @@map("usuarios")
@@ -470,14 +565,21 @@ model Taita {
   lineage        String?   @db.Text
   lineageConsent Boolean   @default(false) @map("lineage_consent")
   isPublic       Boolean   @default(false) @map("is_public")
+  offersSpiritualCleansings Boolean @default(false) @map("offers_spiritual_cleansings")
+  cleansingSummary          String? @map("cleansing_summary") @db.Text
+  cleansingModalities       Json?   @map("cleansing_modalities")
+  cleansingPreparation      String? @map("cleansing_preparation") @db.Text
   deletedAt      DateTime? @map("deleted_at")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
-  user          User               @relation(fields: [userId], references: [id], onDelete: Restrict)
-  ceremonies    CeremonyTaita[]
-  malocas       Maloca[]
-  observations  TaitaObservation[]
+  user              User                       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  ceremonies        CeremonyTaita[]
+  malocas           Maloca[]
+  observations      TaitaObservation[]
+  cleansingServices SpiritualCleansingService[]
+  cleansingRequests CleansingRequest[]
+  cleansingNotes    CleansingTaitaNote[]
 
   @@index([isPublic, deletedAt])
   @@map("taitas")
@@ -518,6 +620,7 @@ model Ceremony {
   reservations Reservation[]
   incomes      Income[]
   expenses     Expense[]
+  memories     Memory[]
 
   @@index([status, startAt])
   @@index([malocaId])
@@ -549,8 +652,10 @@ model Maloca {
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
-  taita      Taita?     @relation(fields: [taitaId], references: [id], onDelete: SetNull)
-  ceremonies Ceremony[]
+  taita             Taita?             @relation(fields: [taitaId], references: [id], onDelete: SetNull)
+  ceremonies        Ceremony[]
+  culturalEvents    CulturalEvent[]
+  cleansingRequests CleansingRequest[]
 
   @@index([isActive, isPublic, deletedAt])
   @@index([taitaId])
@@ -704,8 +809,9 @@ model Consent {
   createdAt    DateTime    @default(now()) @map("created_at")
   updatedAt    DateTime    @updatedAt @map("updated_at")
 
-  user             User              @relation(fields: [userId], references: [id], onDelete: Restrict)
-  healthScreenings HealthScreening[]
+  user              User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  healthScreenings  HealthScreening[]
+  cleansingRequests CleansingRequest[]
 
   @@index([userId, type, version])
   @@map("consentimientos")
@@ -1039,10 +1145,12 @@ model OrderItem {
 model Payment {
   id            String        @id @default(uuid()) @db.Char(36)
   referenceCode String        @unique @map("reference_code") @db.VarChar(60)
-  reservationId  String?       @map("reserva_id") @db.Char(36)
-  orderId        String?       @map("pedido_id") @db.Char(36)
-  cabinBookingId String?       @map("reserva_cabana_id") @db.Char(36)
-  userId         String        @map("usuario_id") @db.Char(36)
+  reservationId               String?       @map("reserva_id") @db.Char(36)
+  orderId                     String?       @map("pedido_id") @db.Char(36)
+  cabinBookingId              String?       @map("reserva_cabana_id") @db.Char(36)
+  culturalEventRegistrationId String?       @map("inscripcion_evento_id") @db.Char(36)
+  cleansingRequestId          String?       @map("solicitud_limpieza_id") @db.Char(36)
+  userId                      String        @map("usuario_id") @db.Char(36)
   method        PaymentMethod
   provider      String?       @db.VarChar(50)
   status        PaymentStatus @default(pendiente)
@@ -1056,9 +1164,11 @@ model Payment {
   createdAt     DateTime      @default(now()) @map("created_at")
   updatedAt     DateTime      @updatedAt @map("updated_at")
 
-  reservation         Reservation?         @relation(fields: [reservationId], references: [id], onDelete: Restrict)
-  order               Order?               @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  cabinBooking        CabinBooking?        @relation(fields: [cabinBookingId], references: [id], onDelete: Restrict)
+  reservation               Reservation?               @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  order                     Order?                     @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  cabinBooking              CabinBooking?              @relation(fields: [cabinBookingId], references: [id], onDelete: Restrict)
+  culturalEventRegistration CulturalEventRegistration? @relation(fields: [culturalEventRegistrationId], references: [id], onDelete: Restrict)
+  cleansingRequest          CleansingRequest?          @relation(fields: [cleansingRequestId], references: [id], onDelete: Restrict)
   user                User                 @relation("PaymentUser", fields: [userId], references: [id], onDelete: Restrict)
   verifiedBy          User?                @relation("PaymentVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
   gatewayTransactions GatewayTransaction[]
@@ -1069,6 +1179,8 @@ model Payment {
   @@index([reservationId])
   @@index([orderId])
   @@index([cabinBookingId])
+  @@index([culturalEventRegistrationId])
+  @@index([cleansingRequestId])
   @@index([userId])
   @@index([status, reconciled])
   @@index([verifiedById])
@@ -1631,8 +1743,9 @@ model BillingProfile {
   user         User          @relation(fields: [userId], references: [id], onDelete: Restrict)
   verifiedBy   User?         @relation("BillingProfileVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
   bankAccounts BankAccount[]
-  stores       Store[]
-  cabinHosts   CabinHost[]
+  stores             Store[]
+  cabinHosts         CabinHost[]
+  culturalOrganizers CulturalOrganizer[]
 
   @@index([userId, deletedAt])
   @@index([verificationStatus])
@@ -1763,8 +1876,9 @@ model EntityAddonSubscription {
   id                 String                  @id @default(uuid()) @db.Char(36)
   addonId            String                  @map("servicio_adicional_id") @db.Char(36)
   entityType         PartnerEntityType       @map("entity_type")
-  storeId            String?                 @map("tienda_id") @db.Char(36)
-  cabinHostId        String?                 @map("entidad_cabana_id") @db.Char(36)
+  storeId             String?                 @map("tienda_id") @db.Char(36)
+  cabinHostId         String?                 @map("entidad_cabana_id") @db.Char(36)
+  culturalOrganizerId String?                 @map("organizador_cultural_id") @db.Char(36)
   status             AddonSubscriptionStatus @default(solicitado)
   useGlobalPrice     Boolean                 @default(true) @map("use_global_price")
   customMonthlyPrice Decimal?                @map("custom_monthly_price") @db.Decimal(14, 2)
@@ -1777,14 +1891,16 @@ model EntityAddonSubscription {
   createdAt          DateTime                @default(now()) @map("created_at")
   updatedAt          DateTime                @updatedAt @map("updated_at")
 
-  addon          MarketplaceAddon       @relation(fields: [addonId], references: [id], onDelete: Restrict)
-  store          Store?                 @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  cabinHost      CabinHost?             @relation(fields: [cabinHostId], references: [id], onDelete: Cascade)
-  approvedBy     User?                  @relation("AddonSubscriptionApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
-  monthlyCharges PartnerMonthlyCharge[]
+  addon             MarketplaceAddon       @relation(fields: [addonId], references: [id], onDelete: Restrict)
+  store             Store?                 @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  cabinHost         CabinHost?             @relation(fields: [cabinHostId], references: [id], onDelete: Cascade)
+  culturalOrganizer CulturalOrganizer?     @relation(fields: [culturalOrganizerId], references: [id], onDelete: Cascade)
+  approvedBy        User?                  @relation("AddonSubscriptionApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  monthlyCharges    PartnerMonthlyCharge[]
 
   @@index([storeId, status])
   @@index([cabinHostId, status])
+  @@index([culturalOrganizerId, status])
   @@index([addonId, status])
   @@map("suscripciones_servicios_aliados")
 }
@@ -1793,11 +1909,13 @@ model EntityAddonSubscription {
 model PartnerLedgerEntry {
   id                        String            @id @default(uuid()) @db.Char(36)
   entityType                PartnerEntityType @map("entity_type")
-  storeId                   String?           @map("tienda_id") @db.Char(36)
-  cabinHostId               String?           @map("entidad_cabana_id") @db.Char(36)
-  paymentId                 String?           @map("pago_id") @db.Char(36)
-  orderId                   String?           @map("pedido_id") @db.Char(36)
-  cabinBookingId            String?           @map("reserva_cabana_id") @db.Char(36)
+  storeId                     String?           @map("tienda_id") @db.Char(36)
+  cabinHostId                 String?           @map("entidad_cabana_id") @db.Char(36)
+  culturalOrganizerId         String?           @map("organizador_cultural_id") @db.Char(36)
+  paymentId                   String?           @map("pago_id") @db.Char(36)
+  orderId                     String?           @map("pedido_id") @db.Char(36)
+  cabinBookingId              String?           @map("reserva_cabana_id") @db.Char(36)
+  culturalEventRegistrationId String?           @map("inscripcion_evento_id") @db.Char(36)
   grossAmount               Decimal           @map("gross_amount") @db.Decimal(14, 2)
   commissionPercentSnapshot Decimal           @map("commission_percent_snapshot") @db.Decimal(5, 2)
   fixedFeeSnapshot          Decimal           @default(0) @map("fixed_fee_snapshot") @db.Decimal(14, 2)
@@ -1810,17 +1928,21 @@ model PartnerLedgerEntry {
   createdAt                 DateTime          @default(now()) @map("created_at")
   updatedAt                 DateTime          @updatedAt @map("updated_at")
 
-  store        Store?        @relation(fields: [storeId], references: [id], onDelete: SetNull)
-  cabinHost    CabinHost?    @relation(fields: [cabinHostId], references: [id], onDelete: SetNull)
-  payment      Payment?      @relation(fields: [paymentId], references: [id], onDelete: SetNull)
-  order        Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
-  cabinBooking CabinBooking? @relation(fields: [cabinBookingId], references: [id], onDelete: SetNull)
+  store                     Store?                     @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  cabinHost                 CabinHost?                 @relation(fields: [cabinHostId], references: [id], onDelete: SetNull)
+  culturalOrganizer         CulturalOrganizer?         @relation(fields: [culturalOrganizerId], references: [id], onDelete: SetNull)
+  payment                   Payment?                   @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  order                     Order?                     @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  cabinBooking              CabinBooking?              @relation(fields: [cabinBookingId], references: [id], onDelete: SetNull)
+  culturalEventRegistration CulturalEventRegistration? @relation(fields: [culturalEventRegistrationId], references: [id], onDelete: SetNull)
 
   @@index([storeId, settlementStatus, createdAt])
   @@index([cabinHostId, settlementStatus, createdAt])
+  @@index([culturalOrganizerId, settlementStatus, createdAt])
   @@index([paymentId])
   @@index([orderId])
   @@index([cabinBookingId])
+  @@index([culturalEventRegistrationId])
   @@map("libro_comisiones_aliados")
 }
 
@@ -1828,9 +1950,10 @@ model PartnerLedgerEntry {
 model PartnerMonthlyCharge {
   id             String              @id @default(uuid()) @db.Char(36)
   entityType     PartnerEntityType   @map("entity_type")
-  storeId        String?             @map("tienda_id") @db.Char(36)
-  cabinHostId    String?             @map("entidad_cabana_id") @db.Char(36)
-  subscriptionId String?             @map("suscripcion_id") @db.Char(36)
+  storeId             String?             @map("tienda_id") @db.Char(36)
+  cabinHostId         String?             @map("entidad_cabana_id") @db.Char(36)
+  culturalOrganizerId String?             @map("organizador_cultural_id") @db.Char(36)
+  subscriptionId      String?             @map("suscripcion_id") @db.Char(36)
   billingPeriod  String              @map("billing_period") @db.VarChar(7)
   concept        String              @db.VarChar(255)
   amount         Decimal             @db.Decimal(14, 2)
@@ -1843,13 +1966,15 @@ model PartnerMonthlyCharge {
   createdAt      DateTime            @default(now()) @map("created_at")
   updatedAt      DateTime            @updatedAt @map("updated_at")
 
-  store        Store?                   @relation(fields: [storeId], references: [id], onDelete: SetNull)
-  cabinHost    CabinHost?               @relation(fields: [cabinHostId], references: [id], onDelete: SetNull)
-  subscription EntityAddonSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
-  income       Income?                  @relation(fields: [incomeId], references: [id], onDelete: SetNull)
+  store             Store?                   @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  cabinHost         CabinHost?               @relation(fields: [cabinHostId], references: [id], onDelete: SetNull)
+  culturalOrganizer CulturalOrganizer?       @relation(fields: [culturalOrganizerId], references: [id], onDelete: SetNull)
+  subscription      EntityAddonSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  income            Income?                  @relation(fields: [incomeId], references: [id], onDelete: SetNull)
 
   @@index([storeId, billingPeriod, status])
   @@index([cabinHostId, billingPeriod, status])
+  @@index([culturalOrganizerId, billingPeriod, status])
   @@index([billingPeriod, status])
   @@map("cargos_mensuales_aliados")
 }
@@ -1883,4 +2008,310 @@ model ProductReview {
   @@index([orderId])
   @@index([moderatedById])
   @@map("resenas_productos")
+}
+
+// ============================================================================
+// 8. EVENTOS CULTURALES (CATEGORÍAS CURADAS, ORGANIZADORES E INSCRIPCIONES)
+// ============================================================================
+
+model CulturalEventCategory {
+  id          String    @id @default(uuid()) @db.Char(36)
+  code        String    @unique @db.VarChar(60)
+  slug        String    @unique @db.VarChar(120)
+  name        String    @db.VarChar(140)
+  description String?   @db.Text
+  iconName    String?   @map("icon_name") @db.VarChar(60)
+  sortOrder   Int       @default(0) @map("sort_order")
+  isActive    Boolean   @default(true) @map("is_active")
+  deletedAt   DateTime? @map("deleted_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  events CulturalEvent[]
+
+  @@index([isActive, sortOrder, deletedAt])
+  @@map("categorias_eventos_culturales")
+}
+
+model CulturalOrganizer {
+  id                      String         @id @default(uuid()) @db.Char(36)
+  userId                  String         @map("usuario_id") @db.Char(36)
+  billingProfileId        String?        @map("perfil_facturacion_id") @db.Char(36)
+  slug                    String         @unique @db.VarChar(160)
+  name                    String         @db.VarChar(180)
+  shortDesc               String?        @map("short_desc") @db.VarChar(500)
+  description             String?        @db.Text
+  culturalFocus           String?        @map("cultural_focus") @db.Text
+  logoUrl                 String?        @map("logo_url") @db.VarChar(500)
+  coverImageUrl           String?        @map("cover_image_url") @db.VarChar(500)
+  city                    String         @db.VarChar(120)
+  department              String?        @db.VarChar(120)
+  contactEmail            String?        @map("contact_email") @db.VarChar(191)
+  contactPhone            String?        @map("contact_phone") @db.VarChar(40)
+  contactWhatsapp         String?        @map("contact_whatsapp") @db.VarChar(40)
+  socialLinks             Json?          @map("social_links")
+  isOfficial              Boolean        @default(false) @map("is_official")
+  approvalStatus          ApprovalStatus @default(pendiente_revision) @map("approval_status")
+  approvalNotes           String?        @map("approval_notes") @db.Text
+  approvedById            String?        @map("approved_by") @db.Char(36)
+  approvedAt              DateTime?      @map("approved_at")
+  useGlobalCommission     Boolean        @default(true) @map("use_global_commission")
+  commissionPercent       Decimal?       @map("commission_percent") @db.Decimal(5, 2)
+  fixedFeeAmount          Decimal?       @map("fixed_fee_amount") @db.Decimal(14, 2)
+  publicationFeeOverride  Decimal?       @map("publication_fee_override") @db.Decimal(14, 2)
+  tariffNotes             String?        @map("tariff_notes") @db.Text
+  showBrandPublicly       Boolean        @default(false) @map("show_brand_publicly")
+  showContactPublicly     Boolean        @default(false) @map("show_contact_publicly")
+  showSocialLinksPublicly Boolean        @default(false) @map("show_social_links_publicly")
+  capabilities            Json?
+  isActive                Boolean        @default(true) @map("is_active")
+  deletedAt               DateTime?      @map("deleted_at")
+  createdAt               DateTime       @default(now()) @map("created_at")
+  updatedAt               DateTime       @updatedAt @map("updated_at")
+
+  user               User                      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  billingProfile     BillingProfile?           @relation(fields: [billingProfileId], references: [id], onDelete: SetNull)
+  approvedBy         User?                     @relation("CulturalOrganizerApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  events             CulturalEvent[]
+  addonSubscriptions EntityAddonSubscription[]
+  ledgerEntries      PartnerLedgerEntry[]
+  monthlyCharges     PartnerMonthlyCharge[]
+
+  @@index([userId, deletedAt])
+  @@index([billingProfileId])
+  @@index([approvalStatus, isActive, deletedAt])
+  @@map("organizadores_culturales")
+}
+
+model CulturalEvent {
+  id               String                        @id @default(uuid()) @db.Char(36)
+  organizerId      String                        @map("organizador_id") @db.Char(36)
+  categoryId       String                        @map("categoria_id") @db.Char(36)
+  malocaId         String?                       @map("maloca_id") @db.Char(36)
+  slug             String                        @unique @db.VarChar(180)
+  title            String                        @db.VarChar(200)
+  summary          String?                       @db.VarChar(500)
+  description      String                        @db.Text
+  coverImageUrl    String?                       @map("cover_image_url") @db.VarChar(500)
+  galleryUrls      Json?                         @map("gallery_urls")
+  modality         CulturalEventModality         @default(presencial)
+  city             String                        @db.VarChar(120)
+  department       String?                       @db.VarChar(120)
+  locationName     String                        @map("location_name") @db.VarChar(200)
+  addressDetails   String?                       @map("address_details") @db.Text
+  streamUrl        String?                       @map("stream_url") @db.VarChar(500)
+  startAt          DateTime                      @map("start_at")
+  endAt            DateTime                      @map("end_at")
+  isFree           Boolean                       @default(true) @map("is_free")
+  price            Decimal                       @default(0) @db.Decimal(14, 2)
+  currency         String                        @default("COP") @db.VarChar(10)
+  maxCapacity      Int?                          @map("max_capacity")
+  registrationMode CulturalEventRegistrationMode @default(abierta_sin_registro) @map("registration_mode")
+  requirements     String?                       @db.Text
+  approvalStatus   ApprovalStatus                @default(pendiente_revision) @map("approval_status")
+  approvalNotes    String?                       @map("approval_notes") @db.Text
+  approvedById     String?                       @map("approved_by") @db.Char(36)
+  approvedAt       DateTime?                     @map("approved_at")
+  status           CulturalEventStatus           @default(borrador)
+  isFeatured       Boolean                       @default(false) @map("is_featured")
+  deletedAt        DateTime?                     @map("deleted_at")
+  createdAt        DateTime                      @default(now()) @map("created_at")
+  updatedAt        DateTime                      @updatedAt @map("updated_at")
+
+  organizer     CulturalOrganizer           @relation(fields: [organizerId], references: [id], onDelete: Restrict)
+  category      CulturalEventCategory       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  maloca        Maloca?                     @relation(fields: [malocaId], references: [id], onDelete: SetNull)
+  approvedBy    User?                       @relation("CulturalEventApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  registrations CulturalEventRegistration[]
+  memories      Memory[]
+
+  @@index([organizerId, status, deletedAt])
+  @@index([categoryId, status, approvalStatus])
+  @@index([status, approvalStatus, startAt])
+  @@index([malocaId])
+  @@map("eventos_culturales")
+}
+
+model CulturalEventRegistration {
+  id                String                          @id @default(uuid()) @db.Char(36)
+  code              String                          @unique @db.VarChar(40)
+  eventId           String                          @map("evento_id") @db.Char(36)
+  userId            String?                         @map("usuario_id") @db.Char(36)
+  guestFullName     String                          @map("guest_full_name") @db.VarChar(160)
+  guestEmail        String                          @map("guest_email") @db.VarChar(191)
+  guestPhone        String?                         @map("guest_phone") @db.VarChar(40)
+  attendeesCount    Int                             @default(1) @map("attendees_count")
+  unitPrice         Decimal                         @default(0) @map("unit_price") @db.Decimal(14, 2)
+  totalAmount       Decimal                         @default(0) @map("total_amount") @db.Decimal(14, 2)
+  currency          String                          @default("COP") @db.VarChar(10)
+  notes             String?                         @db.Text
+  consentAccepted   Boolean                         @default(true) @map("consent_accepted")
+  consentAcceptedAt DateTime                        @default(now()) @map("consent_accepted_at")
+  consentIp         String?                         @map("consent_ip") @db.VarChar(64)
+  status            CulturalEventRegistrationStatus @default(confirmada)
+  checkedInAt       DateTime?                       @map("checked_in_at")
+  cancelledAt       DateTime?                       @map("cancelled_at")
+  createdAt         DateTime                        @default(now()) @map("created_at")
+  updatedAt         DateTime                        @updatedAt @map("updated_at")
+
+  event         CulturalEvent        @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  user          User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
+  payments      Payment[]
+  ledgerEntries PartnerLedgerEntry[]
+
+  @@index([eventId, status])
+  @@index([eventId, guestEmail])
+  @@index([userId, createdAt])
+  @@map("inscripciones_eventos")
+}
+
+// ============================================================================
+// 9. LIMPIEZAS ESPIRITUALES (SERVICIOS, SOLICITUDES CIFRADAS Y NOTAS TAITA)
+// ============================================================================
+
+model SpiritualCleansingService {
+  id               String               @id @default(uuid()) @db.Char(36)
+  code             String               @unique @db.VarChar(60)
+  slug             String               @unique @db.VarChar(160)
+  name             String               @db.VarChar(180)
+  category         CleansingCategory    @default(individual)
+  description      String               @db.Text
+  preparationNotes String?              @map("preparation_notes") @db.Text
+  durationMinutes  Int                  @default(60) @map("duration_minutes")
+  modality         CleansingModality    @default(presencial_maloca)
+  pricingMode      CleansingPricingMode @default(por_definir) @map("pricing_mode")
+  price            Decimal              @default(0) @db.Decimal(14, 2)
+  currency         String               @default("COP") @db.VarChar(10)
+  taitaId          String?              @map("taita_id") @db.Char(36)
+  isActive         Boolean              @default(true) @map("is_active")
+  isPublic         Boolean              @default(true) @map("is_public")
+  sortOrder        Int                  @default(0) @map("sort_order")
+  deletedAt        DateTime?            @map("deleted_at")
+  createdAt        DateTime             @default(now()) @map("created_at")
+  updatedAt        DateTime             @updatedAt @map("updated_at")
+
+  taita    Taita?             @relation(fields: [taitaId], references: [id], onDelete: SetNull)
+  requests CleansingRequest[]
+
+  @@index([isActive, isPublic, sortOrder, deletedAt])
+  @@index([taitaId])
+  @@map("servicios_limpieza_espiritual")
+}
+
+/// Solicitud de limpia espiritual con Taita seleccionado y motivo cifrado con AES-256-GCM.
+model CleansingRequest {
+  id                 String                 @id @default(uuid()) @db.Char(36)
+  code               String                 @unique @db.VarChar(40)
+  userId             String                 @map("usuario_id") @db.Char(36)
+  taitaId            String                 @map("taita_id") @db.Char(36)
+  serviceId          String                 @map("servicio_limpieza_id") @db.Char(36)
+  malocaId           String?                @map("maloca_id") @db.Char(36)
+  consentId          String                 @map("consentimiento_id") @db.Char(36)
+  modality           CleansingModality      @default(presencial_maloca)
+  preferredDate      DateTime               @map("preferred_date") @db.Date
+  preferredTimeSlot  CleansingTimeSlot      @default(flexible) @map("preferred_time_slot")
+  scheduledAt        DateTime?              @map("scheduled_at")
+  quotedAmount       Decimal                @default(0) @map("quoted_amount") @db.Decimal(14, 2)
+  currency           String                 @default("COP") @db.VarChar(10)
+  encryptedIntention String                 @map("encrypted_intention") @db.LongText
+  encryptedDek       String                 @map("encrypted_dek") @db.Text
+  iv                 String                 @db.VarChar(64)
+  authTag            String                 @map("auth_tag") @db.VarChar(64)
+  keyVersion         String                 @default("v1") @map("key_version") @db.VarChar(20)
+  status             CleansingRequestStatus @default(solicitada)
+  adminNotes         String?                @map("admin_notes") @db.Text
+  cancellationReason String?                @map("cancellation_reason") @db.Text
+  completedAt        DateTime?              @map("completed_at")
+  cancelledAt        DateTime?              @map("cancelled_at")
+  createdAt          DateTime               @default(now()) @map("created_at")
+  updatedAt          DateTime               @updatedAt @map("updated_at")
+
+  user     User                      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  taita    Taita                     @relation(fields: [taitaId], references: [id], onDelete: Restrict)
+  service  SpiritualCleansingService @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  maloca   Maloca?                   @relation(fields: [malocaId], references: [id], onDelete: SetNull)
+  consent  Consent                   @relation(fields: [consentId], references: [id], onDelete: Restrict)
+  notes    CleansingTaitaNote[]
+  payments Payment[]
+
+  @@index([taitaId, status, preferredDate])
+  @@index([userId, createdAt])
+  @@index([serviceId])
+  @@index([malocaId])
+  @@index([consentId])
+  @@map("solicitudes_limpieza")
+}
+
+model CleansingTaitaNote {
+  id            String    @id @default(uuid()) @db.Char(36)
+  requestId     String    @map("solicitud_limpieza_id") @db.Char(36)
+  taitaId       String    @map("taita_id") @db.Char(36)
+  encryptedNote String    @map("encrypted_note") @db.LongText
+  encryptedDek  String    @map("encrypted_dek") @db.Text
+  iv            String    @db.VarChar(64)
+  authTag       String    @map("auth_tag") @db.VarChar(64)
+  keyVersion    String    @default("v1") @map("key_version") @db.VarChar(20)
+  deletedAt     DateTime? @map("deleted_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  request CleansingRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  taita   Taita            @relation(fields: [taitaId], references: [id], onDelete: Restrict)
+
+  @@index([requestId, taitaId])
+  @@map("notas_taita_limpieza")
+}
+
+// ============================================================================
+// 10. MEMORIAS DE SUMA KAUGSAI (VINCULADAS A CEREMONIAS Y EVENTOS CULTURALES)
+// ============================================================================
+
+model Memory {
+  id              String           @id @default(uuid()) @db.Char(36)
+  slug            String           @unique @db.VarChar(180)
+  sourceType      MemorySourceType @map("source_type")
+  ceremonyId      String?          @map("ceremonia_id") @db.Char(36)
+  culturalEventId String?          @map("evento_cultural_id") @db.Char(36)
+  title           String           @db.VarChar(200)
+  summary         String?          @db.VarChar(500)
+  storyContent    String           @map("story_content") @db.Text
+  eventDate       DateTime?        @map("event_date") @db.Date
+  coverImageUrl   String?          @map("cover_image_url") @db.VarChar(500)
+  status          MemoryStatus     @default(borrador)
+  isFeatured      Boolean          @default(false) @map("is_featured")
+  authorUserId    String           @map("autor_usuario_id") @db.Char(36)
+  publishedAt     DateTime?        @map("published_at")
+  deletedAt       DateTime?        @map("deleted_at")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  ceremony      Ceremony?         @relation(fields: [ceremonyId], references: [id], onDelete: SetNull)
+  culturalEvent CulturalEvent?    @relation(fields: [culturalEventId], references: [id], onDelete: SetNull)
+  author        User              @relation("MemoryAuthor", fields: [authorUserId], references: [id], onDelete: Restrict)
+  mediaItems    MemoryMediaItem[]
+
+  @@index([sourceType, status, publishedAt])
+  @@index([ceremonyId, status, deletedAt])
+  @@index([culturalEventId, status, deletedAt])
+  @@index([authorUserId])
+  @@map("memorias")
+}
+
+model MemoryMediaItem {
+  id           String          @id @default(uuid()) @db.Char(36)
+  memoryId     String          @map("memoria_id") @db.Char(36)
+  kind         MemoryMediaKind
+  title        String?         @db.VarChar(180)
+  caption      String?         @db.VarChar(500)
+  sourceUrl    String          @map("source_url") @db.VarChar(1000)
+  embedUrl     String          @map("embed_url") @db.VarChar(1000)
+  thumbnailUrl String?         @map("thumbnail_url") @db.VarChar(500)
+  sortOrder    Int             @default(0) @map("sort_order")
+  createdAt    DateTime        @default(now()) @map("created_at")
+  updatedAt    DateTime        @updatedAt @map("updated_at")
+
+  memory Memory @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+
+  @@index([memoryId, sortOrder])
+  @@map("memoria_medios")
 }

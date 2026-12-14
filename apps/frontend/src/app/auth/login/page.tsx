@@ -65,7 +65,7 @@ function LoginForm() {
         </div>
         <CardTitle className="text-3xl">Iniciar sesión</CardTitle>
         <p className="text-sm text-brand-ink/70">
-          Accede a tu cuenta de participante o al panel de Suma Kaugsai.
+          Accede a tu cuenta de cliente o al panel de Suma Kaugsai.
         </p>
       </CardHeader>
       <CardContent>

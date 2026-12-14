@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   BarChart3,
   BedDouble,
+  BookOpen,
   Boxes,
   Building2,
   Calendar,
@@ -21,6 +22,7 @@ import {
   Leaf,
   LogOut,
   Menu,
+  Music,
   Package,
   Settings,
   Shield,
@@ -112,6 +114,44 @@ const NAV_GROUPS: NavGroup[] = [
         href: '/admin/panel-taita',
         icon: Flame,
         permission: PERMISSIONS.TAITAS_PANEL_ACCESS,
+      },
+      {
+        label: 'Limpias Espirituales',
+        href: '/admin/limpias-espirituales',
+        icon: Sparkles,
+        anyPermissions: [
+          PERMISSIONS.CLEANSINGS_READ_ALL,
+          PERMISSIONS.CLEANSINGS_MANAGE_ALL,
+          PERMISSIONS.CLEANSINGS_SERVICES_MANAGE,
+          PERMISSIONS.CLEANSINGS_READ_ASSIGNED,
+        ],
+      },
+    ],
+  },
+  {
+    id: 'cultura',
+    label: 'Eventos y Memorias',
+    icon: Music,
+    items: [
+      {
+        label: 'Eventos Culturales',
+        href: '/admin/eventos-culturales',
+        icon: Music,
+        anyPermissions: [
+          PERMISSIONS.CULTURAL_EVENTS_READ,
+          PERMISSIONS.CULTURAL_EVENTS_MANAGE_ALL,
+          PERMISSIONS.CULTURAL_EVENTS_READ_OWN,
+        ],
+      },
+      {
+        label: 'Memorias Suma Kaugsai',
+        href: '/admin/memorias',
+        icon: BookOpen,
+        anyPermissions: [
+          PERMISSIONS.MEMORIES_READ_ADMIN,
+          PERMISSIONS.MEMORIES_CREATE,
+          PERMISSIONS.MEMORIES_PUBLISH,
+        ],
       },
     ],
   },
@@ -235,7 +275,7 @@ const NAV_GROUPS: NavGroup[] = [
     icon: Contact,
     items: [
       {
-        label: 'CRM Participantes',
+        label: 'CRM Clientes',
         href: '/admin/crm',
         icon: Contact,
         permission: PERMISSIONS.CRM_READ,

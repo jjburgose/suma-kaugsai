@@ -16,7 +16,9 @@ export type MediaCategory =
   | 'ceremonies'
   | 'branding'
   | 'malocas'
-  | 'cabins';
+  | 'cabins'
+  | 'events'
+  | 'memories';
 
 export function resolveMediaUrl(url: string | null | undefined): string | null {
   if (!url || !url.trim()) return null;

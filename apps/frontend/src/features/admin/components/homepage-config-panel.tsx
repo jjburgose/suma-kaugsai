@@ -4,12 +4,15 @@ import { PERMISSIONS, type HomepageVisibilityConfig } from '@suma-kaugsai/shared
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BedDouble,
+  BookOpen,
   Calendar,
   Eye,
   EyeOff,
+  Flame,
   HeartHandshake,
   LayoutTemplate,
   Loader2,
+  Music,
   Save,
   Sparkles,
   Store,
@@ -29,14 +32,20 @@ import { ApiClientError } from '@/services/api-client';
 const DEFAULT_DRAFT: HomepageVisibilityConfig = {
   visibilityMode: 'all',
   showNavCeremonies: true,
+  showNavSpiritualCleansings: true,
+  showNavCulturalEvents: true,
   showNavCabins: true,
   showNavTaitas: true,
+  showNavMemories: true,
   showNavStore: true,
   showHero: true,
   showPillars: true,
   showCeremonies: true,
   ceremoniesLimit: 6,
+  showSpiritualCleansings: true,
+  showCulturalEvents: true,
   showTaitas: true,
+  showMemories: true,
   showTopProducts: true,
   topProductsLimit: 8,
   productsSortMode: 'most_sold',
@@ -196,8 +205,11 @@ export function HomepageConfigPanel() {
                 {(
                   [
                     ['showNavCeremonies', 'Ceremonias', Calendar],
+                    ['showNavSpiritualCleansings', 'Limpias Espirituales', Flame],
+                    ['showNavCulturalEvents', 'Eventos Culturales', Music],
                     ['showNavCabins', 'Cabañas', BedDouble],
                     ['showNavTaitas', 'Taitas', HeartHandshake],
+                    ['showNavMemories', 'Memorias', BookOpen],
                     ['showNavStore', 'Tienda Artesanal', Store],
                   ] as const
                 ).map(([field, label, Icon]) => {
@@ -224,11 +236,28 @@ export function HomepageConfigPanel() {
                             if (field === 'showNavCeremonies') {
                               return { ...f, showNavCeremonies: next, showCeremonies: next };
                             }
+                            if (field === 'showNavSpiritualCleansings') {
+                              return {
+                                ...f,
+                                showNavSpiritualCleansings: next,
+                                showSpiritualCleansings: next,
+                              };
+                            }
+                            if (field === 'showNavCulturalEvents') {
+                              return {
+                                ...f,
+                                showNavCulturalEvents: next,
+                                showCulturalEvents: next,
+                              };
+                            }
                             if (field === 'showNavCabins') {
                               return { ...f, showNavCabins: next, showTopCabins: next };
                             }
                             if (field === 'showNavTaitas') {
                               return { ...f, showNavTaitas: next, showTaitas: next };
+                            }
+                            if (field === 'showNavMemories') {
+                              return { ...f, showNavMemories: next, showMemories: next };
                             }
                             return {
                               ...f,
@@ -265,7 +294,18 @@ export function HomepageConfigPanel() {
                     ['showHero', 'Portada Principal (Hero)', true],
                     ['showPillars', 'Pilares de Suma Kaugsai', true],
                     ['showCeremonies', 'Próximas Ceremonias', form.showNavCeremonies],
+                    [
+                      'showSpiritualCleansings',
+                      'Limpias Espirituales',
+                      form.showNavSpiritualCleansings,
+                    ],
+                    [
+                      'showCulturalEvents',
+                      'Próximos Eventos Culturales',
+                      form.showNavCulturalEvents,
+                    ],
                     ['showTaitas', 'Nuestros Taitas', form.showNavTaitas],
+                    ['showMemories', 'Memorias Recientes', form.showNavMemories],
                     ['showTopProducts', 'Productos Más Vendidos', form.showNavStore],
                     ['showTopCabins', 'Cabañas Más Alquiladas', form.showNavCabins],
                     ['showFeaturedStores', 'Tiendas Artesanales Destacadas', form.showNavStore],

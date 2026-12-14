@@ -290,7 +290,7 @@ function AdminContentPageInner() {
       <Modal open={tModal} onClose={() => setTModal(false)} title="Nuevo testimonio">
         <div className="space-y-3">
           <div className="space-y-1">
-            <Label>Autor / Participante</Label>
+            <Label>Autor / Cliente</Label>
             <Input
               value={tForm.authorName}
               onChange={(e) => setTForm((f) => ({ ...f, authorName: e.target.value }))}

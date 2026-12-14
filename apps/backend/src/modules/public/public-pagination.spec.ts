@@ -27,6 +27,8 @@ describe('PublicController — configuración global de paginación', () => {
       cabinsPageSize: 6,
       taitasPageSize: 6,
       storePageSize: 6,
+      culturalEventsPageSize: 6,
+      memoriesPageSize: 6,
     });
   });
 
@@ -48,6 +50,8 @@ describe('PublicController — configuración global de paginación', () => {
       cabinsPageSize: 48,
       taitasPageSize: 9,
       storePageSize: 12,
+      culturalEventsPageSize: 9,
+      memoriesPageSize: 9,
     });
   });
 
@@ -60,23 +64,32 @@ describe('PublicController — configuración global de paginación', () => {
     const allOverview = await allController.getOverview();
     expect(allOverview.modulesVisibility).toEqual({
       ceremonies: true,
+      spiritualCleansings: true,
+      culturalEvents: true,
       cabins: true,
       taitas: true,
+      memories: true,
       store: true,
     });
 
     const customController = buildControllerWithSettings([
       { key: 'home.visibility_mode', value: 'custom' },
       { key: 'home.show_nav_ceremonies', value: false },
+      { key: 'home.show_nav_spiritual_cleansings', value: false },
+      { key: 'home.show_nav_cultural_events', value: true },
       { key: 'home.show_nav_cabins', value: true },
       { key: 'home.show_nav_taitas', value: false },
+      { key: 'home.show_nav_memories', value: false },
       { key: 'home.show_nav_store', value: true },
     ]);
     const customOverview = await customController.getOverview();
     expect(customOverview.modulesVisibility).toEqual({
       ceremonies: false,
+      spiritualCleansings: false,
+      culturalEvents: true,
       cabins: true,
       taitas: false,
+      memories: false,
       store: true,
     });
   });

@@ -161,7 +161,7 @@ function AdminPaymentsContent() {
                       ? `Pedido ${p.orderCode}`
                       : 'Directo',
             },
-            { header: 'Participante', value: (p) => p.userName },
+            { header: 'Cliente', value: (p) => p.userName },
             { header: 'Correo', value: (p) => p.userEmail },
             { header: 'Método', value: (p) => PAYMENT_METHOD_LABELS[p.method] },
             { header: 'Monto (COP)', value: (p) => p.amount },
@@ -226,7 +226,7 @@ function AdminPaymentsContent() {
                 <thead>
                   <tr className="border-b border-brand-forest/15 text-xs uppercase text-brand-ink/60">
                     <th className="py-3 pr-4">Referencia / Origen</th>
-                    <th className="py-3 pr-4">Participante</th>
+                    <th className="py-3 pr-4">Cliente</th>
                     <th className="py-3 pr-4">Método y Monto</th>
                     <th className="py-3 pr-4">Comprobantes</th>
                     <th className="py-3 pr-4">Estado</th>

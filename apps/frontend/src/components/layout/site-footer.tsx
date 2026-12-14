@@ -15,8 +15,11 @@ export function SiteFooter() {
   const logoUrl = resolveMediaUrl(overview?.logoUrl) ?? '/images/logo-icon.jpg';
   const modules = overview?.modulesVisibility ?? {
     ceremonies: true,
+    spiritualCleansings: true,
+    culturalEvents: true,
     cabins: true,
     taitas: true,
+    memories: true,
     store: true,
   };
 
@@ -79,31 +82,52 @@ export function SiteFooter() {
                   Acerca de nosotros
                 </Link>
               </li>
-              {modules.ceremonies && (
+              {modules.store && (
                 <li>
-                  <Link href="/ceremonias" className="hover:text-white">
-                    Calendario de ceremonias
+                  <Link href="/tienda" className="hover:text-white">
+                    Tienda Virtual
                   </Link>
                 </li>
               )}
               {modules.cabins && (
                 <li>
                   <Link href="/cabanas" className="hover:text-white">
-                    Alquiler de cabañas
+                    Cabañas
+                  </Link>
+                </li>
+              )}
+              {modules.culturalEvents && (
+                <li>
+                  <Link href="/eventos-culturales" className="hover:text-white">
+                    Eventos Culturales
+                  </Link>
+                </li>
+              )}
+              {modules.ceremonies && (
+                <li>
+                  <Link href="/ceremonias" className="hover:text-white">
+                    Ceremonias
+                  </Link>
+                </li>
+              )}
+              {modules.spiritualCleansings && (
+                <li>
+                  <Link href="/limpias-espirituales" className="hover:text-white">
+                    Limpias Espirituales
                   </Link>
                 </li>
               )}
               {modules.taitas && (
                 <li>
                   <Link href="/taitas" className="hover:text-white">
-                    Nuestros Taitas
+                    Taitas
                   </Link>
                 </li>
               )}
-              {modules.store && (
+              {modules.memories && (
                 <li>
-                  <Link href="/tienda" className="hover:text-white">
-                    Tienda artesanal
+                  <Link href="/memorias" className="hover:text-white">
+                    Memorias
                   </Link>
                 </li>
               )}

@@ -24,6 +24,7 @@ import {
   AuthSessionResponse,
   AuthUser,
   DEFAULT_CABIN_HOST_CAPABILITIES,
+  DEFAULT_CULTURAL_ORGANIZER_CAPABILITIES,
   DEFAULT_STORE_CAPABILITIES,
   PartnerEntityCreationSummary,
   PermissionCode,
@@ -33,6 +34,7 @@ import type {
   ActivatePartnerRoleInput,
   ForgotPasswordInput,
   InitialCabinHostRegistrationInput,
+  InitialCulturalOrganizerRegistrationInput,
   InitialStoreRegistrationInput,
   LoginInput,
   RegisterInput,
@@ -101,10 +103,12 @@ export class AuthService {
     const accountTypes = new Set(input.accountTypes ?? ['participant']);
     const wantsStore = accountTypes.has('store_owner');
     const wantsCabin = accountTypes.has('cabin_host');
+    const wantsEvents = accountTypes.has('event_organizer');
 
     const neededRoleCodes: string[] = [ROLE_CODES.PARTICIPANT];
     if (wantsStore) neededRoleCodes.push(ROLE_CODES.STORE_ADMIN);
     if (wantsCabin) neededRoleCodes.push(ROLE_CODES.CABIN_ADMIN);
+    if (wantsEvents) neededRoleCodes.push(ROLE_CODES.EVENT_ORGANIZER);
 
     const resolvedRoles = await this.prisma.role.findMany({
       where: { code: { in: neededRoleCodes } },
@@ -176,6 +180,7 @@ export class AuthService {
 
       let createdStore: PartnerEntityCreationSummary | null = null;
       let createdCabinHost: PartnerEntityCreationSummary | null = null;
+      let createdCulturalOrganizer: PartnerEntityCreationSummary | null = null;
 
       if (wantsStore && input.initialStore) {
         createdStore = await this.createInitialStoreInTx(tx, user.id, input.initialStore, email, input.phone);
@@ -191,10 +196,21 @@ export class AuthService {
         );
       }
 
+      if (wantsEvents && input.initialCulturalOrganizer) {
+        createdCulturalOrganizer = await this.createInitialCulturalOrganizerInTx(
+          tx,
+          user.id,
+          input.initialCulturalOrganizer,
+          email,
+          input.phone,
+        );
+      }
+
       return {
         userId: user.id,
         createdStore,
         createdCabinHost,
+        createdCulturalOrganizer,
       };
     });
 
@@ -246,10 +262,12 @@ export class AuthService {
     const types = new Set(input.accountTypes);
     const wantsStore = types.has('store_owner');
     const wantsCabin = types.has('cabin_host');
+    const wantsEvents = types.has('event_organizer');
 
     const neededRoleCodes: string[] = [];
     if (wantsStore) neededRoleCodes.push(ROLE_CODES.STORE_ADMIN);
     if (wantsCabin) neededRoleCodes.push(ROLE_CODES.CABIN_ADMIN);
+    if (wantsEvents) neededRoleCodes.push(ROLE_CODES.EVENT_ORGANIZER);
 
     const resolvedRoles = await this.prisma.role.findMany({
       where: { code: { in: neededRoleCodes } },
@@ -278,6 +296,7 @@ export class AuthService {
 
       let createdStore: PartnerEntityCreationSummary | null = null;
       let createdCabinHost: PartnerEntityCreationSummary | null = null;
+      let createdCulturalOrganizer: PartnerEntityCreationSummary | null = null;
 
       if (wantsStore && input.initialStore) {
         createdStore = await this.createInitialStoreInTx(
@@ -299,7 +318,17 @@ export class AuthService {
         );
       }
 
-      return { createdStore, createdCabinHost };
+      if (wantsEvents && input.initialCulturalOrganizer) {
+        createdCulturalOrganizer = await this.createInitialCulturalOrganizerInTx(
+          tx,
+          userId,
+          input.initialCulturalOrganizer,
+          userRecord.email,
+          userRecord.profile?.phone ?? undefined,
+        );
+      }
+
+      return { createdStore, createdCabinHost, createdCulturalOrganizer };
     });
 
     const authUser = await this.loadAuthUserOrThrow(userId);
@@ -325,6 +354,75 @@ export class AuthService {
       user: authUser,
       createdStore: txResult.createdStore,
       createdCabinHost: txResult.createdCabinHost,
+    };
+  }
+
+  private async createInitialCulturalOrganizerInTx(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    input: InitialCulturalOrganizerRegistrationInput,
+    contactEmail: string,
+    contactPhone?: string,
+  ): Promise<PartnerEntityCreationSummary> {
+    const baseSlug = slugifyEntityName(input.name, 'organizador-cultural');
+    let slug = baseSlug;
+    let counter = 1;
+    while (await tx.culturalOrganizer.findUnique({ where: { slug }, select: { id: true } })) {
+      slug = `${baseSlug}-${counter++}`;
+    }
+
+    const organizer = await tx.culturalOrganizer.create({
+      data: {
+        userId,
+        slug,
+        name: input.name.trim(),
+        shortDesc: input.shortDesc?.trim() || null,
+        culturalFocus: input.culturalFocus.trim(),
+        city: input.city.trim(),
+        department: input.department?.trim() || null,
+        contactEmail,
+        contactPhone: contactPhone?.trim() || null,
+        contactWhatsapp: contactPhone?.trim() || null,
+        approvalStatus: ApprovalStatus.pendiente_revision,
+        useGlobalCommission: true,
+        showBrandPublicly: false,
+        showContactPublicly: false,
+        showSocialLinksPublicly: false,
+        capabilities: DEFAULT_CULTURAL_ORGANIZER_CAPABILITIES as unknown as Prisma.InputJsonValue,
+        isActive: true,
+      },
+      select: { id: true, slug: true, name: true, approvalStatus: true },
+    });
+
+    const addonIds = Array.from(new Set(input.requestedAddonIds ?? []));
+    if (addonIds.length > 0) {
+      const validAddons = await tx.marketplaceAddon.findMany({
+        where: {
+          id: { in: addonIds },
+          isActive: true,
+          deletedAt: null,
+          scope: { in: [AddonScope.evento_cultural, AddonScope.todos] },
+        },
+        select: { id: true },
+      });
+      if (validAddons.length > 0) {
+        await tx.entityAddonSubscription.createMany({
+          data: validAddons.map((addon) => ({
+            addonId: addon.id,
+            entityType: PartnerEntityType.organizador_eventos,
+            culturalOrganizerId: organizer.id,
+            status: AddonSubscriptionStatus.solicitado,
+            useGlobalPrice: true,
+          })),
+        });
+      }
+    }
+
+    return {
+      id: organizer.id,
+      slug: organizer.slug,
+      name: organizer.name,
+      approvalStatus: organizer.approvalStatus,
     };
   }
 

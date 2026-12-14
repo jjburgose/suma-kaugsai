@@ -181,7 +181,7 @@ function AdminReservationsContent() {
           }}
           columns={[
             { header: 'Código', value: (r) => r.code },
-            { header: 'Participante', value: (r) => r.participantName },
+            { header: 'Cliente', value: (r) => r.participantName },
             { header: 'Correo', value: (r) => r.participantEmail },
             { header: 'Ceremonia', value: (r) => r.ceremonyTitle },
             { header: 'Monto (COP)', value: (r) => r.amount },
@@ -204,7 +204,7 @@ function AdminReservationsContent() {
                   setSearch(e.target.value);
                   setPage(1);
                 }}
-                placeholder="Buscar por código RES-, participante o ceremonia..."
+                placeholder="Buscar por código RES-, cliente o ceremonia..."
                 className="pl-9"
               />
             </div>
@@ -245,7 +245,7 @@ function AdminReservationsContent() {
                 <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-brand-forest/15 text-xs uppercase text-brand-ink/60">
-                      <th className="py-3 pr-4">Código / Participante</th>
+                      <th className="py-3 pr-4">Código / Cliente</th>
                       <th className="py-3 pr-4">Ceremonia</th>
                       <th className="py-3 pr-4">Estado</th>
                       <th className="py-3 pr-4">Tamizaje</th>

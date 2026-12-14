@@ -439,7 +439,7 @@ function UsersManagementContent() {
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         title="Crear usuario"
-        description="Registra una nueva cuenta administrativa, de Taita, colaborador o participante."
+        description="Registra una nueva cuenta administrativa, de Taita, colaborador o cliente."
       >
         <div className="space-y-4">
           {createError && <Alert variant="error">{createError}</Alert>}

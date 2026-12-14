@@ -113,7 +113,7 @@ export function PublicShowcaseSection() {
                       </p>
                       <p className="flex items-center gap-1.5">
                         <Users className="h-3.5 w-3.5 text-brand-forest" />
-                        {c.occupiedSpots}/{c.maxCapacity} participantes
+                        {c.occupiedSpots}/{c.maxCapacity} cupos ocupados
                       </p>
                     </div>
 

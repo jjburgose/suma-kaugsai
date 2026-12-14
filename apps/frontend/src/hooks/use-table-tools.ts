@@ -3,6 +3,7 @@
 import {
   PERMISSIONS,
   type CabinHostAdminItem,
+  type CulturalOrganizerItem,
   type StoreAdminItem,
 } from '@suma-kaugsai/shared-types';
 import { useQueryClient } from '@tanstack/react-query';
@@ -10,7 +11,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useAdminWorkspaceStore } from '@/features/admin/store/workspace-store';
 import { useAuthStore } from '@/features/auth/store/auth-store';
 
-export type ExportEntityScope = 'any' | 'store' | 'cabin_host';
+export type ExportEntityScope = 'any' | 'store' | 'cabin_host' | 'cultural_organizer';
 
 /**
  * Evalúa si el usuario actual puede exportar tablas a Excel (.xlsx),
@@ -36,6 +37,8 @@ export function useCanExportExcel(scope: ExportEntityScope = 'any'): boolean {
     queryClient.getQueryData<CabinHostAdminItem[]>(['admin', 'cabin-hosts']) ??
     queryClient.getQueryData<CabinHostAdminItem[]>(['admin', 'cabin-hosts', 'switcher']) ??
     [];
+  const cachedOrganizers =
+    queryClient.getQueryData<CulturalOrganizerItem[]>(['admin', 'cultural-organizers']) ?? [];
 
   const storeAllows = () => {
     if (cachedStores.length === 0) return false;
@@ -55,9 +58,13 @@ export function useCanExportExcel(scope: ExportEntityScope = 'any'): boolean {
     return cachedHosts.some((h) => Boolean(h.capabilities?.canExportExcel));
   };
 
+  const organizerAllows = () =>
+    cachedOrganizers.some((org) => Boolean(org.capabilities?.canExportExcel));
+
   if (scope === 'store') return storeAllows();
   if (scope === 'cabin_host') return hostAllows();
-  return storeAllows() || hostAllows();
+  if (scope === 'cultural_organizer') return organizerAllows();
+  return storeAllows() || hostAllows() || organizerAllows();
 }
 
 export function useClientPagination<T>(items: T[], defaultPageSize = 10) {
