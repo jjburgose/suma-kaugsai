@@ -1,12 +1,12 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
-const APP_URL = process.env.EXPO_PUBLIC_APP_URL || 'http://185.240.88.10:8080';
+const APP_URL = process.env.EXPO_PUBLIC_APP_URL || 'https://sumakaugsai.nexuscloud.com.co';
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'Suma Kaugsai',
   slug: 'suma-kaugsai',
-  version: '1.0.0',
+  version: '1.0.1',
   orientation: 'portrait',
   icon: './assets/icon.png',
   scheme: 'sumakaugsai',
@@ -32,7 +32,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: 'co.com.nexuscloud.sumakaugsai',
-    versionCode: 1,
+    versionCode: 2,
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
       backgroundColor: '#F8F5EF',

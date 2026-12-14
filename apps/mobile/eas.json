@@ -15,7 +15,7 @@
       },
       "env": {
         "NODE_ENV": "production",
-        "EXPO_PUBLIC_APP_URL": "http://185.240.88.10:8080"
+        "EXPO_PUBLIC_APP_URL": "https://sumakaugsai.nexuscloud.com.co"
       }
     },
     "production": {

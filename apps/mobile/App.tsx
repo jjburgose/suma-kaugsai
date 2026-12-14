@@ -20,7 +20,7 @@ void SplashScreen.preventAutoHideAsync().catch(() => {
   // Evita error si ya estaba oculto
 });
 
-const DEFAULT_APP_URL = 'http://185.240.88.10:8080';
+const DEFAULT_APP_URL = 'https://sumakaugsai.nexuscloud.com.co';
 const APP_URL = (process.env.EXPO_PUBLIC_APP_URL || DEFAULT_APP_URL).replace(/\/+$/, '');
 
 // Dominios que deben permanecer dentro de la app (plataforma + pasarelas de pago)
