@@ -46,6 +46,7 @@ Plataforma web y móvil integral para la Maloca de sanación ancestral **Suma Ka
   - **Paginación global del sitio público y visibilidad por servicio:**
     - Pestaña **Paginación** en `/admin/configuracion` (`pagination.*`, predeterminado **6 elementos por página**, rango 1–48) con valor global y ajuste opcional por sección aplicado a **Página Principal** (`/`), **Ceremonias** (`/ceremonias`), **Cabañas** (`/cabanas`), **Taitas** (`/taitas`), **Tienda Artesanal** (`/tienda`, paginación real del lado servidor) y **Tiendas Artesanales** (`/tiendas`).
     - Controles de visibilidad por servicio en `/admin/configuracion` → **Página Principal** (*Modo Personalizado*) para mostrar u ocultar **Ceremonias**, **Cabañas**, **Taitas** y **Tienda Artesanal** de forma sincronizada en la barra de navegación, menú móvil, botones del Hero, botón flotante del carrito, pilares/bloques de portada (incluyendo el nuevo bloque paginado **Nuestros Taitas**) y pie de página.
+    - Buscadores en tiempo real (insensibles a tildes) para **Taitas/Guías** y **Ceremonias** (en la página principal, `/taitas` y `/ceremonias` con filtro de cupos disponibles) y botón de cierre de sesión en la barra superior del panel administrativo.
   - Menú superior con íconos y terminología unificada como **Tienda Artesanal** / **Tiendas Artesanales**.
   - Script de datos de prueba `pnpm db:seed:demo` (6 elementos de prueba por servicio).
 

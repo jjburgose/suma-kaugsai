@@ -14,18 +14,21 @@ import {
   HeartHandshake,
   MapPin,
   Package,
+  Search,
   ShieldCheck,
   Sparkles,
   Star,
   Store,
   TrendingUp,
   Users,
+  X,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { PublicPagination, usePublicPageState } from '@/components/ui/public-pagination';
 import { ceremoniesApi } from '@/features/ceremonies/services/ceremonies-api';
 import { resolveCeremonyImageUrl } from '@/features/ceremonies/utils/ceremony-media';
@@ -82,12 +85,21 @@ function isSectionVisible(
   return Boolean(config[flag]);
 }
 
+function normalizeSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
 export function PublicHomeContent() {
   const productsSectionRef = useRef<HTMLElement>(null);
   const cabinsSectionRef = useRef<HTMLElement>(null);
   const ceremoniesSectionRef = useRef<HTMLElement>(null);
   const taitasSectionRef = useRef<HTMLElement>(null);
   const storesSectionRef = useRef<HTMLElement>(null);
+  const [ceremonySearch, setCeremonySearch] = useState('');
+  const [taitaSearch, setTaitaSearch] = useState('');
 
   const overviewQuery = usePublicOverview();
   const homePageSize =
@@ -132,14 +144,63 @@ export function PublicHomeContent() {
   const topProducts = showcaseQuery.data?.topProducts ?? [];
   const topCabins = showcaseQuery.data?.topCabins ?? [];
   const featuredStores = showcaseQuery.data?.featuredStores ?? [];
-  const ceremonies = (ceremoniesQuery.data ?? []).slice(0, config.ceremoniesLimit);
-  const taitas = taitasQuery.data ?? [];
+  const ceremonies = useMemo(
+    () => (ceremoniesQuery.data ?? []).slice(0, config.ceremoniesLimit),
+    [ceremoniesQuery.data, config.ceremoniesLimit],
+  );
+  const filteredCeremonies = useMemo(() => {
+    const q = normalizeSearchText(ceremonySearch.trim());
+    if (!q) return ceremonies;
+    return ceremonies.filter((c) => {
+      const haystack = normalizeSearchText(
+        [
+          c.title,
+          c.summary,
+          c.location,
+          c.locationDetails,
+          c.maloca?.name,
+          c.maloca?.location,
+          c.maloca?.addressDetails,
+          c.maloca?.taitaName,
+          c.maloca?.lineageOrCabildo,
+          ...c.taitas.map((t) => t.publicName),
+        ]
+          .filter(Boolean)
+          .join(' '),
+      );
+      return haystack.includes(q);
+    });
+  }, [ceremonies, ceremonySearch]);
+
+  const taitas = useMemo(() => taitasQuery.data ?? [], [taitasQuery.data]);
+  const filteredTaitas = useMemo(() => {
+    const q = normalizeSearchText(taitaSearch.trim());
+    if (!q) return taitas;
+    return taitas.filter((t) => {
+      const haystack = normalizeSearchText(
+        [t.publicName, t.lineage, t.authorizedBio, t.trajectory, t.experience]
+          .filter(Boolean)
+          .join(' '),
+      );
+      return haystack.includes(q);
+    });
+  }, [taitas, taitaSearch]);
 
   const productsPagination = usePublicPageState(topProducts, homePageSize);
   const cabinsPagination = usePublicPageState(topCabins, homePageSize);
-  const ceremoniesPagination = usePublicPageState(ceremonies, homePageSize);
-  const taitasPagination = usePublicPageState(taitas, homePageSize);
+  const ceremoniesPagination = usePublicPageState(filteredCeremonies, homePageSize);
+  const taitasPagination = usePublicPageState(filteredTaitas, homePageSize);
   const storesPagination = usePublicPageState(featuredStores, homePageSize);
+
+  useEffect(() => {
+    ceremoniesPagination.setPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ceremonySearch, homePageSize]);
+
+  useEffect(() => {
+    taitasPagination.setPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [taitaSearch, homePageSize]);
 
   const showFeaturedStores =
     showNavStore &&
@@ -489,8 +550,60 @@ export function PublicHomeContent() {
               Ver todas <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
-          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-            {ceremoniesPagination.paginatedItems.map((c) => {
+
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+            <div className="relative w-full max-w-md">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-ink/45" />
+              <Input
+                value={ceremonySearch}
+                onChange={(e) => setCeremonySearch(e.target.value)}
+                placeholder="Buscar ceremonia por nombre, Taita, ubicación o Maloca..."
+                aria-label="Buscar ceremonia"
+                className="bg-white pl-9 pr-9"
+              />
+              {ceremonySearch && (
+                <button
+                  type="button"
+                  onClick={() => setCeremonySearch('')}
+                  aria-label="Limpiar búsqueda de ceremonias"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-brand-ink/50 hover:bg-brand-sand/50 hover:text-brand-forest"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            {ceremonySearch.trim() && (
+              <p className="text-xs text-brand-ink/70">
+                {filteredCeremonies.length} resultado{filteredCeremonies.length === 1 ? '' : 's'}{' '}
+                para <strong className="text-brand-forest">&ldquo;{ceremonySearch.trim()}&rdquo;</strong>
+              </p>
+            )}
+          </div>
+
+          {filteredCeremonies.length === 0 ? (
+            <Card className="border-brand-forest/15 bg-white">
+              <CardContent className="space-y-3 py-10 text-center">
+                <Calendar className="mx-auto h-9 w-9 text-brand-forest/35" />
+                <p className="font-serif text-xl font-semibold text-brand-forest">
+                  No encontramos ceremonias con ese criterio
+                </p>
+                <p className="text-xs text-brand-ink/70">
+                  Intenta buscar por otro nombre, Taita, ubicación o Maloca.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCeremonySearch('')}
+                >
+                  Mostrar todas las ceremonias
+                </Button>
+              </CardContent>
+            </Card>
+          ) : (
+            <>
+              <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+                {ceremoniesPagination.paginatedItems.map((c) => {
               const imgUrl = resolveCeremonyImageUrl(c);
               return (
                 <Link key={c.id} href={`/ceremonias/${c.slug}`} className="group block">
@@ -553,17 +666,19 @@ export function PublicHomeContent() {
                 </Link>
               );
             })}
-          </div>
-          <PublicPagination
-            compact
-            page={ceremoniesPagination.page}
-            totalPages={ceremoniesPagination.totalPages}
-            totalItems={ceremoniesPagination.totalItems}
-            pageSize={ceremoniesPagination.pageSize}
-            onPageChange={ceremoniesPagination.setPage}
-            itemLabel="ceremonias"
-            scrollTargetRef={ceremoniesSectionRef}
-          />
+              </div>
+              <PublicPagination
+                compact
+                page={ceremoniesPagination.page}
+                totalPages={ceremoniesPagination.totalPages}
+                totalItems={ceremoniesPagination.totalItems}
+                pageSize={ceremoniesPagination.pageSize}
+                onPageChange={ceremoniesPagination.setPage}
+                itemLabel="ceremonias"
+                scrollTargetRef={ceremoniesSectionRef}
+              />
+            </>
+          )}
         </section>
       )}
 
@@ -592,61 +707,109 @@ export function PublicHomeContent() {
               </Link>
             </div>
 
-            <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-              {taitasPagination.paginatedItems.map((taita) => {
-                const photo = resolveMediaUrl(taita.photoUrl);
-                return (
-                  <Card key={taita.id} className="flex h-full flex-col">
-                    <CardHeader className="pb-3">
-                      <div className="flex items-center gap-3">
-                        <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-forest text-brand-cream ring-2 ring-brand-forest/15">
-                          {photo ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={photo}
-                              alt={taita.publicName}
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <HeartHandshake className="h-6 w-6" />
-                          )}
-                        </span>
-                        <div className="min-w-0">
-                          <CardTitle className="truncate text-xl">{taita.publicName}</CardTitle>
-                          {taita.lineage && (
-                            <Badge variant="earth" className="mt-1">
-                              Linaje: {taita.lineage}
-                            </Badge>
-                          )}
-                        </div>
-                      </div>
-                    </CardHeader>
-                    <CardContent className="flex-1 text-xs leading-relaxed text-brand-ink/75">
-                      {taita.authorizedBio ? (
-                        <p className="line-clamp-3">{taita.authorizedBio}</p>
-                      ) : taita.trajectory ? (
-                        <p className="line-clamp-3">{taita.trajectory}</p>
-                      ) : (
-                        <p className="italic text-brand-ink/55">
-                          Perfil autorizado por la Maloca Suma Kaugsai.
-                        </p>
-                      )}
-                    </CardContent>
-                  </Card>
-                );
-              })}
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+              <div className="relative w-full max-w-md">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-ink/45" />
+                <Input
+                  value={taitaSearch}
+                  onChange={(e) => setTaitaSearch(e.target.value)}
+                  placeholder="Buscar Taita o guía por nombre, linaje o trayectoria..."
+                  aria-label="Buscar Taita o guía"
+                  className="bg-white pl-9 pr-9"
+                />
+                {taitaSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setTaitaSearch('')}
+                    aria-label="Limpiar búsqueda de Taitas"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-brand-ink/50 hover:bg-brand-sand/50 hover:text-brand-forest"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              {taitaSearch.trim() && (
+                <p className="text-xs text-brand-ink/70">
+                  {filteredTaitas.length} resultado{filteredTaitas.length === 1 ? '' : 's'} para{' '}
+                  <strong className="text-brand-forest">&ldquo;{taitaSearch.trim()}&rdquo;</strong>
+                </p>
+              )}
             </div>
 
-            <PublicPagination
-              compact
-              page={taitasPagination.page}
-              totalPages={taitasPagination.totalPages}
-              totalItems={taitasPagination.totalItems}
-              pageSize={taitasPagination.pageSize}
-              onPageChange={taitasPagination.setPage}
-              itemLabel="taitas"
-              scrollTargetRef={taitasSectionRef}
-            />
+            {filteredTaitas.length === 0 ? (
+              <Card className="border-brand-forest/15 bg-white">
+                <CardContent className="space-y-3 py-10 text-center">
+                  <HeartHandshake className="mx-auto h-9 w-9 text-brand-forest/35" />
+                  <p className="font-serif text-xl font-semibold text-brand-forest">
+                    No encontramos Taitas o guías con ese criterio
+                  </p>
+                  <p className="text-xs text-brand-ink/70">
+                    Intenta buscar por otro nombre, linaje o palabra clave.
+                  </p>
+                  <Button type="button" variant="outline" size="sm" onClick={() => setTaitaSearch('')}>
+                    Mostrar todos los Taitas
+                  </Button>
+                </CardContent>
+              </Card>
+            ) : (
+              <>
+                <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+                  {taitasPagination.paginatedItems.map((taita) => {
+                    const photo = resolveMediaUrl(taita.photoUrl);
+                    return (
+                      <Card key={taita.id} className="flex h-full flex-col">
+                        <CardHeader className="pb-3">
+                          <div className="flex items-center gap-3">
+                            <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-forest text-brand-cream ring-2 ring-brand-forest/15">
+                              {photo ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={photo}
+                                  alt={taita.publicName}
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <HeartHandshake className="h-6 w-6" />
+                              )}
+                            </span>
+                            <div className="min-w-0">
+                              <CardTitle className="truncate text-xl">{taita.publicName}</CardTitle>
+                              {taita.lineage && (
+                                <Badge variant="earth" className="mt-1">
+                                  Linaje: {taita.lineage}
+                                </Badge>
+                              )}
+                            </div>
+                          </div>
+                        </CardHeader>
+                        <CardContent className="flex-1 text-xs leading-relaxed text-brand-ink/75">
+                          {taita.authorizedBio ? (
+                            <p className="line-clamp-3">{taita.authorizedBio}</p>
+                          ) : taita.trajectory ? (
+                            <p className="line-clamp-3">{taita.trajectory}</p>
+                          ) : (
+                            <p className="italic text-brand-ink/55">
+                              Perfil autorizado por la Maloca Suma Kaugsai.
+                            </p>
+                          )}
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
+                </div>
+
+                <PublicPagination
+                  compact
+                  page={taitasPagination.page}
+                  totalPages={taitasPagination.totalPages}
+                  totalItems={taitasPagination.totalItems}
+                  pageSize={taitasPagination.pageSize}
+                  onPageChange={taitasPagination.setPage}
+                  itemLabel="taitas"
+                  scrollTargetRef={taitasSectionRef}
+                />
+              </>
+            )}
           </div>
         </section>
       )}

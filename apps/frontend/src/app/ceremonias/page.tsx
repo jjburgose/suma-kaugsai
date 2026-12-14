@@ -2,23 +2,33 @@
 
 import { DEFAULT_PUBLIC_PAGINATION_PAGE_SIZE } from '@suma-kaugsai/shared-types';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Calendar, Clock, Loader2, MapPin, Users } from 'lucide-react';
+import { ArrowRight, Calendar, Clock, Loader2, MapPin, Search, Users, X } from 'lucide-react';
 import Link from 'next/link';
-import { useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { PublicPagination, usePublicPageState } from '@/components/ui/public-pagination';
 import { ceremoniesApi } from '@/features/ceremonies/services/ceremonies-api';
 import { resolveCeremonyImageUrl } from '@/features/ceremonies/utils/ceremony-media';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
 import { usePublicOverview } from '@/features/public/hooks/use-public-overview';
 
+function normalizeSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
 export default function PublicCeremoniesPage() {
   const listRef = useRef<HTMLDivElement>(null);
+  const [search, setSearch] = useState('');
+  const [onlyAvailable, setOnlyAvailable] = useState(false);
   const overview = usePublicOverview().data;
   const siteName = overview?.siteName ?? 'Suma Kaugsai';
   const ceremoniesPageSize =
@@ -29,7 +39,40 @@ export default function PublicCeremoniesPage() {
     queryFn: () => ceremoniesApi.listPublicCeremonies(),
   });
 
-  const pagination = usePublicPageState(data ?? [], ceremoniesPageSize);
+  const ceremonies = useMemo(() => data ?? [], [data]);
+  const filteredCeremonies = useMemo(() => {
+    const q = normalizeSearchText(search.trim());
+    return ceremonies.filter((c) => {
+      if (onlyAvailable && c.availableSpots <= 0) return false;
+      if (!q) return true;
+      const haystack = normalizeSearchText(
+        [
+          c.title,
+          c.summary,
+          c.location,
+          c.locationDetails,
+          c.maloca?.name,
+          c.maloca?.location,
+          c.maloca?.addressDetails,
+          c.maloca?.taitaName,
+          c.maloca?.lineageOrCabildo,
+          ...c.taitas.map((t) => t.publicName),
+        ]
+          .filter(Boolean)
+          .join(' '),
+      );
+      return haystack.includes(q);
+    });
+  }, [ceremonies, search, onlyAvailable]);
+
+  const pagination = usePublicPageState(filteredCeremonies, ceremoniesPageSize);
+
+  useEffect(() => {
+    pagination.setPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, onlyAvailable, ceremoniesPageSize]);
+
+  const hasActiveFilters = Boolean(search.trim() || onlyAvailable);
 
   return (
     <div className="flex min-h-screen flex-col bg-brand-cream">
@@ -55,7 +98,49 @@ export default function PublicCeremoniesPage() {
           diagnóstico profesional.
         </Alert>
 
-        <div ref={listRef} className="mt-10">
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-1 flex-wrap items-center gap-3">
+            <div className="relative w-full max-w-md">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-ink/45" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar ceremonia por nombre, Taita, ubicación o Maloca..."
+                aria-label="Buscar ceremonia"
+                className="bg-white pl-9 pr-9"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  aria-label="Limpiar búsqueda de ceremonias"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-brand-ink/50 hover:bg-brand-sand/50 hover:text-brand-forest"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <label className="flex h-10 cursor-pointer items-center gap-2 rounded-md border border-brand-forest/15 bg-white px-3 text-xs font-medium text-brand-forest">
+              <input
+                type="checkbox"
+                checked={onlyAvailable}
+                onChange={(e) => setOnlyAvailable(e.target.checked)}
+                className="accent-brand-forest"
+              />
+              Solo con cupos disponibles
+            </label>
+          </div>
+
+          {hasActiveFilters && !isLoading && (
+            <p className="text-xs text-brand-ink/70">
+              {filteredCeremonies.length} ceremonia{filteredCeremonies.length === 1 ? '' : 's'}{' '}
+              encontrada{filteredCeremonies.length === 1 ? '' : 's'}
+            </p>
+          )}
+        </div>
+
+        <div ref={listRef} className="mt-8">
           {isLoading ? (
             <div className="flex items-center gap-2 py-12 text-sm text-brand-forest">
               <Loader2 className="h-5 w-5 animate-spin" />
@@ -65,11 +150,34 @@ export default function PublicCeremoniesPage() {
             <Alert variant="error">
               No fue posible cargar las ceremonias: {(error as Error).message}
             </Alert>
-          ) : !data || data.length === 0 ? (
+          ) : ceremonies.length === 0 ? (
             <Card>
               <CardContent className="py-12 text-center text-sm text-brand-ink/70">
                 Por el momento no hay ceremonias publicadas en el calendario. Vuelve pronto o
                 comunícate con la Maloca.
+              </CardContent>
+            </Card>
+          ) : filteredCeremonies.length === 0 ? (
+            <Card>
+              <CardContent className="space-y-3 py-12 text-center">
+                <Calendar className="mx-auto h-9 w-9 text-brand-forest/35" />
+                <p className="font-serif text-xl font-semibold text-brand-forest">
+                  No encontramos ceremonias con esos criterios
+                </p>
+                <p className="text-xs text-brand-ink/70">
+                  Intenta buscar por otro nombre, Taita, ubicación o limpia los filtros.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setSearch('');
+                    setOnlyAvailable(false);
+                  }}
+                >
+                  Ver todas las ceremonias
+                </Button>
               </CardContent>
             </Card>
           ) : (

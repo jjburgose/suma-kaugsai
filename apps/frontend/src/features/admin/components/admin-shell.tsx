@@ -602,6 +602,17 @@ export function AdminShell({ children }: { children: ReactNode }) {
             <Button asChild variant="ghost" size="sm" className="hidden text-xs sm:inline-flex">
               <Link href="/mi-cuenta">Mi Cuenta</Link>
             </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={handleLogout}
+              title="Cerrar sesión"
+              aria-label="Cerrar sesión"
+              className="text-brand-forest hover:bg-brand-sand hover:text-brand-earth"
+            >
+              <LogOut className="h-4 w-4" />
+            </Button>
           </div>
         </header>
 
