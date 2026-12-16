@@ -680,6 +680,13 @@ function AdminProductsContent() {
                 <Loader2 className="h-4 w-4 animate-spin" />
                 Cargando productos...
               </div>
+            ) : productsQuery.isError ? (
+              <Alert variant="error">
+                No se pudo cargar el catálogo de productos:{' '}
+                {productsQuery.error instanceof ApiClientError
+                  ? productsQuery.error.message
+                  : (productsQuery.error as Error)?.message || 'Error inesperado'}
+              </Alert>
             ) : products.length === 0 ? (
               <p className="py-8 text-center text-sm text-brand-ink/65">
                 Aún no hay productos registrados.
@@ -844,6 +851,13 @@ function AdminProductsContent() {
               <div className="flex items-center gap-2 py-8 text-sm text-brand-forest">
                 <Loader2 className="h-4 w-4 animate-spin" /> Cargando solicitudes...
               </div>
+            ) : permissionRequestsQuery.isError ? (
+              <Alert variant="error">
+                No se pudieron cargar las solicitudes de permisos:{' '}
+                {permissionRequestsQuery.error instanceof ApiClientError
+                  ? permissionRequestsQuery.error.message
+                  : (permissionRequestsQuery.error as Error)?.message || 'Error inesperado'}
+              </Alert>
             ) : permissionRequests.length === 0 ? (
               <p className="py-10 text-center text-sm text-brand-ink/65">
                 Aún no hay solicitudes de permisos especiales por producto.
