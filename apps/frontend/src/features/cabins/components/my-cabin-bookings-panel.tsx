@@ -1,6 +1,6 @@
 'use client';
 
-import type { CabinBookingItem } from '@suma-kaugsai/shared-types';
+import { PERMISSIONS, type CabinBookingItem, type PaymentItem } from '@suma-kaugsai/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BedDouble,
@@ -15,15 +15,18 @@ import {
   Star,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Modal } from '@/components/ui/modal';
+import { useAuthStore } from '@/features/auth/store/auth-store';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
 import { PaymentModal } from '@/features/finance/components/payment-modal';
+import { TargetPaymentsBox } from '@/features/finance/components/payment-records-box';
+import { financeApi } from '@/features/finance/services/finance-api';
 import {
   CABIN_BOOKING_STATUS_LABELS,
   CABIN_BOOKING_STATUS_VARIANTS,
@@ -33,6 +36,11 @@ import { cabinsApi } from '../services/cabins-api';
 
 export function MyCabinBookingsPanel() {
   const queryClient = useQueryClient();
+  const hasAnyPermission = useAuthStore((s) => s.hasAnyPermission);
+  const canListPayments = hasAnyPermission([
+    PERMISSIONS.PAYMENTS_CREATE_OWN,
+    PERMISSIONS.PAYMENTS_READ,
+  ]);
   const [payingBooking, setPayingBooking] = useState<CabinBookingItem | null>(null);
   const [reviewBooking, setReviewBooking] = useState<CabinBookingItem | null>(null);
   const [rating, setRating] = useState(5);
@@ -45,6 +53,23 @@ export function MyCabinBookingsPanel() {
     queryKey: ['my', 'cabin-bookings'],
     queryFn: () => cabinsApi.listBookings(),
   });
+
+  const paymentsQuery = useQuery({
+    queryKey: ['my', 'payments', 'mine'],
+    queryFn: () => financeApi.listPayments({ page: 1, limit: 100, scope: 'mine' }),
+    enabled: canListPayments,
+  });
+
+  const paymentsByBooking = useMemo(() => {
+    const map = new Map<string, PaymentItem[]>();
+    for (const p of paymentsQuery.data?.items ?? []) {
+      if (!p.cabinBookingId) continue;
+      const list = map.get(p.cabinBookingId) ?? [];
+      list.push(p);
+      map.set(p.cabinBookingId, list);
+    }
+    return map;
+  }, [paymentsQuery.data]);
 
   const cancelMutation = useMutation({
     mutationFn: (id: string) => cabinsApi.cancelBooking(id, 'Cancelada por el huésped'),
@@ -121,7 +146,18 @@ export function MyCabinBookingsPanel() {
           </p>
         ) : (
           <div className="space-y-4">
-            {bookings.map((b) => (
+            {bookings.map((b) => {
+              const bookingPayments = paymentsByBooking.get(b.id) ?? [];
+              const hasPaymentInReview = bookingPayments.some(
+                (p) => p.status === 'en_verificacion',
+              );
+              const coveredAmount = bookingPayments
+                .filter((p) => p.status === 'verificado' || p.status === 'en_verificacion')
+                .reduce((sum, p) => sum + p.amount, 0);
+              const hasUncoveredBalance = b.balanceDue > 0 && coveredAmount < b.totalAmount - 0.01;
+              const isConfirmedStatus = b.status === 'confirmada' || b.status === 'completada';
+
+              return (
               <div
                 key={b.id}
                 className="rounded-xl border border-brand-forest/15 bg-brand-cream/40 p-4 space-y-3"
@@ -135,6 +171,9 @@ export function MyCabinBookingsPanel() {
                       <Badge variant={CABIN_BOOKING_STATUS_VARIANTS[b.status]}>
                         {CABIN_BOOKING_STATUS_LABELS[b.status]}
                       </Badge>
+                      {b.status === 'pendiente_pago' && hasPaymentInReview && (
+                        <Badge variant="default">Pago en verificación</Badge>
+                      )}
                     </div>
                     <Link
                       href={`/cabanas/${b.cabinSlug}`}
@@ -158,12 +197,32 @@ export function MyCabinBookingsPanel() {
                   </div>
                 </div>
 
-                {/* Bloque de privacidad: oculto antes del pago, revelado al confirmar */}
+                {/* Bloque de privacidad: oculto para huésped antes del pago, revelado al confirmar */}
                 {b.privateAccessDetails ? (
-                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/90 p-3 text-xs text-emerald-950 space-y-1.5">
-                    <p className="flex items-center gap-1.5 font-semibold text-emerald-900">
-                      <ShieldCheck className="h-4 w-4 text-emerald-700" />
-                      Pago confirmado — Datos exactos de llegada y contacto del anfitrión
+                  <div
+                    className={
+                      isConfirmedStatus
+                        ? 'rounded-lg border border-emerald-200 bg-emerald-50/90 p-3 text-xs text-emerald-950 space-y-1.5'
+                        : 'rounded-lg border border-brand-ochre/30 bg-brand-sand/50 p-3 text-xs text-brand-ink space-y-1.5'
+                    }
+                  >
+                    <p
+                      className={
+                        isConfirmedStatus
+                          ? 'flex items-center gap-1.5 font-semibold text-emerald-900'
+                          : 'flex items-center gap-1.5 font-semibold text-brand-earth'
+                      }
+                    >
+                      <ShieldCheck
+                        className={
+                          isConfirmedStatus
+                            ? 'h-4 w-4 text-emerald-700'
+                            : 'h-4 w-4 text-brand-earth'
+                        }
+                      />
+                      {isConfirmedStatus
+                        ? 'Pago confirmado — Datos exactos de llegada y contacto del anfitrión'
+                        : 'Vista de anfitrión / administrador — Datos de llegada (pago aún pendiente de verificación)'}
                     </p>
                     <p className="flex items-start gap-1.5">
                       <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700" />
@@ -172,7 +231,7 @@ export function MyCabinBookingsPanel() {
                       </span>
                     </p>
                     {b.privateAccessDetails.arrivalInstructions && (
-                      <p className="pl-5 text-emerald-900/90">
+                      <p className="pl-5 opacity-90">
                         <strong>Indicaciones:</strong> {b.privateAccessDetails.arrivalInstructions}
                       </p>
                     )}
@@ -201,6 +260,11 @@ export function MyCabinBookingsPanel() {
                   </p>
                 ) : null}
 
+                <TargetPaymentsBox
+                  payments={bookingPayments}
+                  currency={b.currency}
+                />
+
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   {b.status === 'pendiente_pago' && (
                     <>
@@ -213,9 +277,15 @@ export function MyCabinBookingsPanel() {
                       >
                         Cancelar
                       </Button>
-                      <Button size="sm" onClick={() => setPayingBooking(b)}>
+                      <Button
+                        size="sm"
+                        variant={hasUncoveredBalance ? 'default' : 'outline'}
+                        onClick={() => setPayingBooking(b)}
+                      >
                         <CreditCard className="mr-1.5 h-3.5 w-3.5" />
-                        Pagar / Subir comprobante
+                        {hasUncoveredBalance
+                          ? 'Pagar / Subir comprobante'
+                          : 'Registrar otro pago'}
                       </Button>
                     </>
                   )}
@@ -241,7 +311,8 @@ export function MyCabinBookingsPanel() {
                   )}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </CardContent>

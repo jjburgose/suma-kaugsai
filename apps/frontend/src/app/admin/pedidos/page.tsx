@@ -6,10 +6,11 @@ import {
   VALID_ORDER_TRANSITIONS,
   type OrderListItem,
   type OrderStatus,
+  type PaymentItem,
 } from '@suma-kaugsai/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Eye, Loader2, Search, Truck } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -23,6 +24,15 @@ import { useAdminWorkspaceStore } from '@/features/admin/store/workspace-store';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
 import { useAuthStore } from '@/features/auth/store/auth-store';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
+import {
+  AdminRowPaymentsCell,
+  QuickVerifyPaymentModal,
+} from '@/features/finance/components/payment-records-box';
+import {
+  ProofPreviewModal,
+  type ProofPreviewTarget,
+} from '@/features/finance/components/proof-preview-modal';
+import { financeApi } from '@/features/finance/services/finance-api';
 import { OrderDetailModal } from '@/features/store/components/order-detail-modal';
 import { storeApi } from '@/features/store/services/store-api';
 import {
@@ -40,6 +50,8 @@ function AdminOrdersContent() {
   const isGlobalOrdersAdmin = hasPermission(PERMISSIONS.ORDERS_UPDATE_STATUS);
   const canUpdateStatus =
     isGlobalOrdersAdmin || hasPermission(PERMISSIONS.ORDERS_UPDATE_STATUS_OWN_STORE);
+  const canReadPayments = hasPermission(PERMISSIONS.PAYMENTS_READ);
+  const canVerifyPayments = hasPermission(PERMISSIONS.PAYMENTS_VERIFY);
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -48,6 +60,11 @@ function AdminOrdersContent() {
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null,
   );
+  const [previewTarget, setPreviewTarget] = useState<ProofPreviewTarget | null>(null);
+  const [verifyTarget, setVerifyTarget] = useState<{
+    payment: PaymentItem;
+    approve: boolean;
+  } | null>(null);
 
   const [selectedOrder, setSelectedOrder] = useState<OrderListItem | null>(null);
   const [detailOrder, setDetailOrder] = useState<{ id: string; code: string } | null>(null);
@@ -71,6 +88,23 @@ function AdminOrdersContent() {
         scope: isGlobalOrdersAdmin ? 'all' : 'store',
       }),
   });
+
+  const adminPaymentsQuery = useQuery({
+    queryKey: ['admin', 'payments', 'for-orders'],
+    queryFn: () => financeApi.listPayments({ page: 1, limit: 100 }),
+    enabled: canReadPayments,
+  });
+
+  const paymentsByOrder = useMemo(() => {
+    const map = new Map<string, PaymentItem[]>();
+    for (const p of adminPaymentsQuery.data?.items ?? []) {
+      if (!p.orderId) continue;
+      const list = map.get(p.orderId) ?? [];
+      list.push(p);
+      map.set(p.orderId, list);
+    }
+    return map;
+  }, [adminPaymentsQuery.data]);
 
   const updateMutation = useMutation({
     mutationFn: () => {
@@ -214,6 +248,7 @@ function AdminOrdersContent() {
                     <th className="py-3 pr-4">Entrega</th>
                     <th className="py-3 pr-4">Total</th>
                     <th className="py-3 pr-4">Estado</th>
+                    {canReadPayments && <th className="py-3 pr-4">Pagos y Comprobante</th>}
                     <th className="py-3 text-right">Acciones</th>
                   </tr>
                 </thead>
@@ -255,6 +290,17 @@ function AdminOrdersContent() {
                             {ORDER_STATUS_LABELS[order.status]}
                           </Badge>
                         </td>
+                        {canReadPayments && (
+                          <td className="py-3 pr-4">
+                            <AdminRowPaymentsCell
+                              payments={paymentsByOrder.get(order.id) ?? []}
+                              canVerify={canVerifyPayments}
+                              onPreview={setPreviewTarget}
+                              onVerify={setVerifyTarget}
+                              onError={(message) => setFeedback({ type: 'error', message })}
+                            />
+                          </td>
+                        )}
                         <td className="py-3 text-right">
                           <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                             <Button
@@ -370,6 +416,22 @@ function AdminOrdersContent() {
           </div>
         )}
       </Modal>
+
+      <QuickVerifyPaymentModal
+        target={verifyTarget}
+        onClose={() => setVerifyTarget(null)}
+        onSuccess={(updated) =>
+          setFeedback({
+            type: 'success',
+            message:
+              updated.status === 'verificado'
+                ? `Pago ${updated.referenceCode} verificado y pedido actualizado.`
+                : `Pago ${updated.referenceCode} marcado como rechazado.`,
+          })
+        }
+      />
+
+      <ProofPreviewModal target={previewTarget} onClose={() => setPreviewTarget(null)} />
     </div>
   );
 }

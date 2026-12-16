@@ -1,6 +1,11 @@
 'use client';
 
-import type { EligibleProductReviewItem, OrderListItem } from '@suma-kaugsai/shared-types';
+import {
+  PERMISSIONS,
+  type EligibleProductReviewItem,
+  type OrderListItem,
+  type PaymentItem,
+} from '@suma-kaugsai/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CreditCard, Eye, Loader2, ShoppingBag, Star, XCircle } from 'lucide-react';
 import Link from 'next/link';
@@ -12,8 +17,11 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Modal } from '@/components/ui/modal';
 import { QrCodeInline } from '@/components/ui/qr-code-card';
+import { useAuthStore } from '@/features/auth/store/auth-store';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
 import { PaymentModal } from '@/features/finance/components/payment-modal';
+import { TargetPaymentsBox } from '@/features/finance/components/payment-records-box';
+import { financeApi } from '@/features/finance/services/finance-api';
 import { reviewsApi } from '@/features/reviews/services/reviews-api';
 import { ApiClientError } from '@/services/api-client';
 import { storeApi } from '../services/store-api';
@@ -26,6 +34,11 @@ import {
 
 export function MyOrdersPanel() {
   const queryClient = useQueryClient();
+  const hasAnyPermission = useAuthStore((s) => s.hasAnyPermission);
+  const canListPayments = hasAnyPermission([
+    PERMISSIONS.PAYMENTS_CREATE_OWN,
+    PERMISSIONS.PAYMENTS_READ,
+  ]);
   const [payOrder, setPayOrder] = useState<OrderListItem | null>(null);
   const [detailOrder, setDetailOrder] = useState<{ id: string; code: string } | null>(null);
   const [reviewOrderId, setReviewOrderId] = useState<string | null>(null);
@@ -46,6 +59,23 @@ export function MyOrdersPanel() {
     queryKey: ['my', 'eligible-product-reviews'],
     queryFn: () => reviewsApi.listMyEligibleProducts(),
   });
+
+  const paymentsQuery = useQuery({
+    queryKey: ['my', 'payments', 'mine'],
+    queryFn: () => financeApi.listPayments({ page: 1, limit: 100, scope: 'mine' }),
+    enabled: canListPayments,
+  });
+
+  const paymentsByOrder = useMemo(() => {
+    const map = new Map<string, PaymentItem[]>();
+    for (const p of paymentsQuery.data?.items ?? []) {
+      if (!p.orderId) continue;
+      const list = map.get(p.orderId) ?? [];
+      list.push(p);
+      map.set(p.orderId, list);
+    }
+    return map;
+  }, [paymentsQuery.data]);
 
   const eligibleByOrder = useMemo(() => {
     const map = new Map<string, EligibleProductReviewItem[]>();
@@ -136,12 +166,15 @@ export function MyOrdersPanel() {
             const canCancel = order.status === 'pendiente' || order.status === 'pendiente_pago';
             const reviewItems = eligibleByOrder.get(order.id) ?? [];
             const pendingReviewsCount = reviewItems.filter((i) => !i.existingReview).length;
+            const orderPayments = paymentsByOrder.get(order.id) ?? [];
+            const hasPaymentInReview = orderPayments.some((p) => p.status === 'en_verificacion');
 
             return (
               <div
                 key={order.id}
-                className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-brand-forest/15 bg-brand-sand/25 p-4"
+                className="space-y-3 rounded-lg border border-brand-forest/15 bg-brand-sand/25 p-4"
               >
+              <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xs font-semibold text-brand-earth">
@@ -150,6 +183,9 @@ export function MyOrdersPanel() {
                     <Badge variant={ORDER_STATUS_VARIANTS[order.status]}>
                       {ORDER_STATUS_LABELS[order.status]}
                     </Badge>
+                    {canCancel && hasPaymentInReview && (
+                      <Badge variant="default">Pago en verificación</Badge>
+                    )}
                     {order.storeName && (
                       <span className="text-xs text-brand-ink/65">· {order.storeName}</span>
                     )}
@@ -232,6 +268,11 @@ export function MyOrdersPanel() {
                     )}
                   </div>
                 </div>
+              </div>
+              <TargetPaymentsBox
+                payments={orderPayments}
+                currency={order.currency}
+              />
               </div>
             );
           })

@@ -1,8 +1,10 @@
 'use client';
 
-import type {
-  HealthScreeningDecryptedResponse,
-  ReservationListItem,
+import {
+  PERMISSIONS,
+  type HealthScreeningDecryptedResponse,
+  type PaymentItem,
+  type ReservationListItem,
 } from '@suma-kaugsai/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -18,13 +20,16 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Modal } from '@/components/ui/modal';
 import { QrCodeInline } from '@/components/ui/qr-code-card';
+import { useAuthStore } from '@/features/auth/store/auth-store';
+import { TargetPaymentsBox } from '@/features/finance/components/payment-records-box';
+import { financeApi } from '@/features/finance/services/finance-api';
 import { ApiClientError } from '@/services/api-client';
 import { ceremoniesApi } from '../services/ceremonies-api';
 import {
@@ -43,6 +48,11 @@ export function MyReservationsPanel({
 } = {}) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const hasAnyPermission = useAuthStore((s) => s.hasAnyPermission);
+  const canListPayments = hasAnyPermission([
+    PERMISSIONS.PAYMENTS_CREATE_OWN,
+    PERMISSIONS.PAYMENTS_READ,
+  ]);
   const [fillTarget, setFillTarget] = useState<ReservationListItem | null>(null);
   const [payTarget, setPayTarget] = useState<ReservationListItem | null>(null);
   const [viewedScreening, setViewedScreening] =
@@ -55,6 +65,23 @@ export function MyReservationsPanel({
     queryKey: ['my', 'reservations'],
     queryFn: () => ceremoniesApi.listReservations({ page: 1, limit: 20 }),
   });
+
+  const paymentsQuery = useQuery({
+    queryKey: ['my', 'payments', 'mine'],
+    queryFn: () => financeApi.listPayments({ page: 1, limit: 100, scope: 'mine' }),
+    enabled: canListPayments && (mode === 'all' || mode === 'reservations'),
+  });
+
+  const paymentsByReservation = useMemo(() => {
+    const map = new Map<string, PaymentItem[]>();
+    for (const p of paymentsQuery.data?.items ?? []) {
+      if (!p.reservationId) continue;
+      const list = map.get(p.reservationId) ?? [];
+      list.push(p);
+      map.set(p.reservationId, list);
+    }
+    return map;
+  }, [paymentsQuery.data]);
 
   const notificationsQuery = useQuery({
     queryKey: ['my', 'notifications'],
@@ -155,11 +182,14 @@ export function MyReservationsPanel({
                   'asistio',
                   'no_asistio',
                 ].includes(res.status);
+                const resPayments = paymentsByReservation.get(res.id) ?? [];
+                const hasPaymentInReview = resPayments.some((p) => p.status === 'en_verificacion');
                 return (
                   <div
                     key={res.id}
-                    className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-brand-forest/15 bg-brand-sand/25 p-4"
+                    className="space-y-3 rounded-lg border border-brand-forest/15 bg-brand-sand/25 p-4"
                   >
+                  <div className="flex flex-wrap items-center justify-between gap-4">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-xs font-semibold text-brand-earth">
@@ -169,6 +199,9 @@ export function MyReservationsPanel({
                           {RESERVATION_STATUS_LABELS[res.status]}
                           {res.waitlistPosition ? ` #${res.waitlistPosition}` : ''}
                         </Badge>
+                        {res.status === 'pendiente_pago' && hasPaymentInReview && (
+                          <Badge variant="default">Pago en verificación</Badge>
+                        )}
                       </div>
                       <p className="font-serif text-xl font-semibold text-brand-forest">
                         {res.ceremonyTitle}
@@ -240,6 +273,11 @@ export function MyReservationsPanel({
                         )}
                       </div>
                     </div>
+                  </div>
+                  <TargetPaymentsBox
+                    payments={resPayments}
+                    currency={res.currency}
+                  />
                   </div>
                 );
               })}

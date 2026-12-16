@@ -4,7 +4,6 @@ import { PERMISSIONS, type PaymentItem } from '@suma-kaugsai/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircle2,
-  Download,
   Loader2,
   Lock,
   Search,
@@ -17,13 +16,19 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Modal } from '@/components/ui/modal';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { TableExportButton, TablePagination } from '@/components/ui/table-pagination';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
 import { useAuthStore } from '@/features/auth/store/auth-store';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
+import {
+  PaymentProofChips,
+  QuickVerifyPaymentModal,
+} from '@/features/finance/components/payment-records-box';
+import {
+  ProofPreviewModal,
+  type ProofPreviewTarget,
+} from '@/features/finance/components/proof-preview-modal';
 import { financeApi } from '@/features/finance/services/finance-api';
 import {
   PAYMENT_METHOD_LABELS,
@@ -49,7 +54,7 @@ function AdminPaymentsContent() {
     payment: PaymentItem;
     approve: boolean;
   } | null>(null);
-  const [verifyNotes, setVerifyNotes] = useState('');
+  const [previewTarget, setPreviewTarget] = useState<ProofPreviewTarget | null>(null);
 
   const paymentsQuery = useQuery({
     queryKey: ['admin', 'payments', { statusFilter, search, page, pageSize }],
@@ -60,35 +65,6 @@ function AdminPaymentsContent() {
         status: statusFilter || undefined,
         search: search.trim() || undefined,
       }),
-  });
-
-  const verifyMutation = useMutation({
-    mutationFn: () => {
-      if (!verifyTarget) throw new Error('Sin pago seleccionado');
-      return financeApi.verifyPayment(verifyTarget.payment.id, {
-        approve: verifyTarget.approve,
-        notes: verifyNotes.trim() || undefined,
-      });
-    },
-    onSuccess: (updated) => {
-      setVerifyTarget(null);
-      setVerifyNotes('');
-      setFeedback({
-        type: 'success',
-        message:
-          updated.status === 'verificado'
-            ? `Pago ${updated.referenceCode} verificado. Ingreso registrado y reserva/pedido actualizado.`
-            : `Pago ${updated.referenceCode} marcado como rechazado.`,
-      });
-      void queryClient.invalidateQueries({ queryKey: ['admin', 'payments'] });
-      void queryClient.invalidateQueries({ queryKey: ['admin', 'finance'] });
-    },
-    onError: (err) => {
-      setFeedback({
-        type: 'error',
-        message: err instanceof ApiClientError ? err.message : (err as Error).message,
-      });
-    },
   });
 
   const reconcileMutation = useMutation({
@@ -107,17 +83,6 @@ function AdminPaymentsContent() {
       });
     },
   });
-
-  async function handleDownloadProof(paymentId: string, proofId: string, filename: string) {
-    try {
-      await financeApi.downloadProof(paymentId, proofId, filename);
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        message: err instanceof ApiClientError ? err.message : 'Error descargando comprobante.',
-      });
-    }
-  }
 
   const payments = paymentsQuery.data?.items ?? [];
 
@@ -216,6 +181,13 @@ function AdminPaymentsContent() {
               <Loader2 className="h-4 w-4 animate-spin" />
               Cargando pagos...
             </div>
+          ) : paymentsQuery.isError ? (
+            <Alert variant="error">
+              No se pudieron cargar los pagos:{' '}
+              {paymentsQuery.error instanceof ApiClientError
+                ? paymentsQuery.error.message
+                : 'Error inesperado'}
+            </Alert>
           ) : payments.length === 0 ? (
             <p className="py-8 text-center text-sm text-brand-ink/65">
               No se encontraron pagos con los filtros seleccionados.
@@ -264,25 +236,13 @@ function AdminPaymentsContent() {
                         <p className="text-brand-ink/65">{PAYMENT_METHOD_LABELS[p.method]}</p>
                       </td>
                       <td className="py-3 pr-4 text-xs">
-                        {p.proofs.length === 0 ? (
-                          <span className="text-brand-ink/45">Sin adjunto</span>
-                        ) : (
-                          <div className="space-y-1">
-                            {p.proofs.map((pr) => (
-                              <button
-                                key={pr.id}
-                                type="button"
-                                onClick={() =>
-                                  handleDownloadProof(p.id, pr.id, pr.originalName)
-                                }
-                                className="inline-flex items-center gap-1 rounded border border-brand-forest/20 bg-brand-sand/40 px-2 py-0.5 text-[11px] text-brand-forest hover:bg-brand-forest hover:text-white"
-                              >
-                                <Download className="h-3 w-3" />
-                                <span className="max-w-[130px] truncate">{pr.originalName}</span>
-                              </button>
-                            ))}
-                          </div>
-                        )}
+                        <PaymentProofChips
+                          paymentId={p.id}
+                          referenceCode={p.referenceCode}
+                          proofs={p.proofs}
+                          onPreview={setPreviewTarget}
+                          onError={(message) => setFeedback({ type: 'error', message })}
+                        />
                       </td>
                       <td className="py-3 pr-4">
                         <div className="flex flex-wrap items-center gap-1">
@@ -306,7 +266,6 @@ function AdminPaymentsContent() {
                                   size="sm"
                                   variant="outline"
                                   onClick={() => {
-                                    setVerifyNotes('');
                                     setVerifyTarget({ payment: p, approve: true });
                                   }}
                                   className="text-emerald-800 hover:bg-emerald-50"
@@ -318,7 +277,6 @@ function AdminPaymentsContent() {
                                   size="sm"
                                   variant="ghost"
                                   onClick={() => {
-                                    setVerifyNotes('');
                                     setVerifyTarget({ payment: p, approve: false });
                                   }}
                                   className="text-red-700 hover:bg-red-50"
@@ -361,49 +319,21 @@ function AdminPaymentsContent() {
         </CardContent>
       </Card>
 
-      <Modal
-        open={Boolean(verifyTarget)}
+      <QuickVerifyPaymentModal
+        target={verifyTarget}
         onClose={() => setVerifyTarget(null)}
-        title={
-          verifyTarget?.approve
-            ? `Aprobar pago ${verifyTarget.payment.referenceCode}`
-            : `Rechazar pago ${verifyTarget?.payment.referenceCode ?? ''}`
+        onSuccess={(updated) =>
+          setFeedback({
+            type: 'success',
+            message:
+              updated.status === 'verificado'
+                ? `Pago ${updated.referenceCode} verificado. Ingreso registrado y reserva/pedido actualizado.`
+                : `Pago ${updated.referenceCode} marcado como rechazado.`,
+          })
         }
-        description={
-          verifyTarget?.approve
-            ? 'Al aprobar se registrará automáticamente el Ingreso contable y se confirmará la reserva o pedido.'
-            : 'Indica el motivo del rechazo para trazabilidad administrativa.'
-        }
-        maxWidthClassName="max-w-md"
-      >
-        <div className="space-y-4">
-          <div className="space-y-1">
-            <Label>Nota de verificación (opcional)</Label>
-            <Input
-              value={verifyNotes}
-              onChange={(e) => setVerifyNotes(e.target.value)}
-              placeholder={
-                verifyTarget?.approve
-                  ? 'Ej: Confirmado en extracto Bancolombia'
-                  : 'Ej: Comprobante ilegible o monto incompleto'
-              }
-            />
-          </div>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setVerifyTarget(null)}>
-              Cancelar
-            </Button>
-            <Button
-              variant={verifyTarget?.approve ? 'default' : 'earth'}
-              disabled={verifyMutation.isPending}
-              onClick={() => verifyMutation.mutate()}
-            >
-              {verifyMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {verifyTarget?.approve ? 'Confirmar aprobación' : 'Confirmar rechazo'}
-            </Button>
-          </div>
-        </div>
-      </Modal>
+      />
+
+      <ProofPreviewModal target={previewTarget} onClose={() => setPreviewTarget(null)} />
     </div>
   );
 }

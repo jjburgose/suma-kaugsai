@@ -47,6 +47,7 @@ const listPaymentsQuerySchema = paginationQuerySchema.extend({
     .enum(['true', 'false'])
     .transform((v) => v === 'true')
     .optional(),
+  scope: z.enum(['mine', 'all']).optional(),
   reservationId: z.string().uuid().optional(),
   orderId: z.string().uuid().optional(),
   cabinBookingId: z.string().uuid().optional(),
@@ -116,7 +117,11 @@ export class PaymentsController {
   }
 
   @Get(':id/proof/:proofId')
-  @RequireAnyPermission(PERMISSIONS.PAYMENTS_READ, PERMISSIONS.PAYMENTS_UPLOAD_PROOF_OWN)
+  @RequireAnyPermission(
+    PERMISSIONS.PAYMENTS_READ,
+    PERMISSIONS.PAYMENTS_UPLOAD_PROOF_OWN,
+    PERMISSIONS.PAYMENTS_CREATE_OWN,
+  )
   @ApiOperation({
     summary:
       'Descarga autenticada de comprobante privado con Content-Disposition: attachment y no-store',

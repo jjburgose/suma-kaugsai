@@ -1,9 +1,9 @@
 'use client';
 
 import type { PaymentMethod } from '@suma-kaugsai/shared-types';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Loader2, ShieldCheck, Upload } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -42,6 +42,7 @@ export function PaymentModal({
   minDepositPercent = 100,
   onSuccess,
 }: PaymentModalProps) {
+  const queryClient = useQueryClient();
   const minDepositAmount = allowPartialPayment
     ? Math.min(balanceDue, Math.ceil((totalAmount * minDepositPercent) / 100))
     : balanceDue;
@@ -50,8 +51,15 @@ export function PaymentModal({
   const [amount, setAmount] = useState<number>(balanceDue);
   const [notes, setNotes] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [doneRef, setDoneRef] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setAmount(balanceDue);
+    }
+  }, [open, targetId, balanceDue]);
 
   const submitMutation = useMutation({
     mutationFn: async () => {
@@ -67,14 +75,23 @@ export function PaymentModal({
       });
 
       if (file) {
-        await financeApi.uploadProof(payment.id, file);
+        return financeApi.uploadProof(payment.id, file);
       }
 
       return payment;
     },
     onSuccess: (payment) => {
       setErrorMsg(null);
+      setUploadedFileName(file?.name ?? null);
       setDoneRef(payment.referenceCode);
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['my', 'payments'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'payments'] }),
+        queryClient.invalidateQueries({ queryKey: ['my', 'cabin-bookings'] }),
+        queryClient.invalidateQueries({ queryKey: ['my', 'reservations'] }),
+        queryClient.invalidateQueries({ queryKey: ['my', 'orders'] }),
+        queryClient.invalidateQueries({ queryKey: ['order', 'detail'] }),
+      ]);
       onSuccess();
     },
     onError: (err) => {
@@ -88,6 +105,7 @@ export function PaymentModal({
 
   function handleClose() {
     setDoneRef(null);
+    setUploadedFileName(null);
     setErrorMsg(null);
     setFile(null);
     setNotes('');
@@ -111,9 +129,9 @@ export function PaymentModal({
               Pago registrado ({doneRef})
             </p>
             <p className="mt-1.5 text-xs leading-relaxed">
-              {file
-                ? 'Tu comprobante fue almacenado de forma privada y cifrada en tránsito. El equipo administrativo lo verificará pronto para confirmar tu solicitud.'
-                : 'Tu intención de pago quedó registrada. Puedes adjuntar el comprobante o completar la pasarela cuando estés listo.'}
+              {uploadedFileName
+                ? `Tu comprobante (${uploadedFileName}) fue almacenado de forma privada y quedó visible en tu historial. El equipo administrativo lo verificará pronto para confirmar tu solicitud.`
+                : 'Tu intención de pago quedó registrada en tu historial. Puedes adjuntar el comprobante desde allí o completar la pasarela cuando estés listo.'}
             </p>
           </div>
           <div className="flex justify-end">

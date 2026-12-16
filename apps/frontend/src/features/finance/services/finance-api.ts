@@ -58,8 +58,10 @@ export const financeApi = {
     limit?: number;
     status?: string;
     reconciled?: boolean;
+    scope?: 'mine' | 'all';
     reservationId?: string;
     orderId?: string;
+    cabinBookingId?: string;
     search?: string;
   }): Promise<PaginatedResult<PaymentItem>> {
     const sp = new URLSearchParams();
@@ -69,8 +71,10 @@ export const financeApi = {
     if (typeof params?.reconciled === 'boolean') {
       sp.set('reconciled', String(params.reconciled));
     }
+    if (params?.scope) sp.set('scope', params.scope);
     if (params?.reservationId) sp.set('reservationId', params.reservationId);
     if (params?.orderId) sp.set('orderId', params.orderId);
+    if (params?.cabinBookingId) sp.set('cabinBookingId', params.cabinBookingId);
     if (params?.search?.trim()) sp.set('search', params.search.trim());
     const qs = sp.toString();
     return apiRequest<PaginatedResult<PaymentItem>>(`/payments${qs ? `?${qs}` : ''}`);
@@ -99,6 +103,28 @@ export const financeApi = {
       );
     }
     return body.data as PaymentItem;
+  },
+
+  async getProofBlobUrl(
+    paymentId: string,
+    proofId: string,
+  ): Promise<{ url: string; mimeType: string }> {
+    const res = await authenticatedFetch(`/payments/${paymentId}/proof/${proofId}`, {
+      method: 'GET',
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      throw new ApiClientError(
+        res.status,
+        body?.error?.code || 'PROOF_FETCH_FAILED',
+        body?.error?.message || 'No fue posible abrir el comprobante.',
+      );
+    }
+    const blob = await res.blob();
+    const mimeType = blob.type || res.headers.get('content-type') || 'application/octet-stream';
+    const url = window.URL.createObjectURL(blob);
+    return { url, mimeType };
   },
 
   async downloadProof(paymentId: string, proofId: string, fallbackName: string): Promise<void> {

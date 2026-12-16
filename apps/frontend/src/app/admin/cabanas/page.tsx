@@ -8,6 +8,7 @@ import {
   type CabinAvailabilityStatus,
   type CabinHostAdminItem,
   type CeremonyServiceCategory,
+  type PaymentItem,
   type ReviewModerationMode,
   type ServiceCatalogItem,
 } from '@suma-kaugsai/shared-types';
@@ -53,6 +54,15 @@ import { cabinsApi } from '@/features/cabins/services/cabins-api';
 import { ceremoniesApi } from '@/features/ceremonies/services/ceremonies-api';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
 import {
+  AdminRowPaymentsCell,
+  QuickVerifyPaymentModal,
+} from '@/features/finance/components/payment-records-box';
+import {
+  ProofPreviewModal,
+  type ProofPreviewTarget,
+} from '@/features/finance/components/proof-preview-modal';
+import { financeApi } from '@/features/finance/services/finance-api';
+import {
   CABIN_AVAILABILITY_LABELS,
   CABIN_AVAILABILITY_VARIANTS,
   CABIN_BOOKING_STATUS_LABELS,
@@ -96,6 +106,8 @@ function AdminCabinsContent() {
   const canUpdateCabin = canManageAll || hasPermission(PERMISSIONS.CABINS_UPDATE_OWN);
   const canManageAvail = canManageAll || hasPermission(PERMISSIONS.CABINS_MANAGE_AVAILABILITY);
   const canListUsers = hasPermission(PERMISSIONS.USERS_READ);
+  const canReadPayments = hasPermission(PERMISSIONS.PAYMENTS_READ);
+  const canVerifyPayments = hasPermission(PERMISSIONS.PAYMENTS_VERIFY);
 
   const [activeTab, setActiveTab] = useState<'cabins' | 'bookings' | 'hosts'>('cabins');
   const [cabinSearch, setCabinSearch] = useState('');
@@ -104,6 +116,11 @@ function AdminCabinsContent() {
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null,
   );
+  const [previewTarget, setPreviewTarget] = useState<ProofPreviewTarget | null>(null);
+  const [verifyTarget, setVerifyTarget] = useState<{
+    payment: PaymentItem;
+    approve: boolean;
+  } | null>(null);
 
   // --- Modal Cabaña (4 secciones compactas) ---
   const [cabinModalOpen, setCabinModalOpen] = useState(false);
@@ -183,6 +200,23 @@ function AdminCabinsContent() {
     queryFn: () => adminApi.listUsers({ page: 1, limit: 100 }),
     enabled: canManageHosts && canListUsers,
   });
+
+  const adminPaymentsQuery = useQuery({
+    queryKey: ['admin', 'payments', 'for-cabins'],
+    queryFn: () => financeApi.listPayments({ page: 1, limit: 100 }),
+    enabled: canReadPayments,
+  });
+
+  const paymentsByBooking = useMemo(() => {
+    const map = new Map<string, PaymentItem[]>();
+    for (const p of adminPaymentsQuery.data?.items ?? []) {
+      if (!p.cabinBookingId) continue;
+      const list = map.get(p.cabinBookingId) ?? [];
+      list.push(p);
+      map.set(p.cabinBookingId, list);
+    }
+    return map;
+  }, [adminPaymentsQuery.data]);
 
   const cabins = useMemo(() => cabinsQuery.data ?? [], [cabinsQuery.data]);
   const hosts = hostsQuery.data ?? [];
@@ -932,6 +966,7 @@ function AdminCabinsContent() {
                       <th className="py-3 pr-4">Estancia</th>
                       <th className="py-3 pr-4">Total</th>
                       <th className="py-3 pr-4">Estado</th>
+                      {canReadPayments && <th className="py-3 pr-4">Pagos y Comprobante</th>}
                       <th className="py-3 text-right">Acciones</th>
                     </tr>
                   </thead>
@@ -967,6 +1002,17 @@ function AdminCabinsContent() {
                             {CABIN_BOOKING_STATUS_LABELS[b.status]}
                           </Badge>
                         </td>
+                        {canReadPayments && (
+                          <td className="py-3 pr-4">
+                            <AdminRowPaymentsCell
+                              payments={paymentsByBooking.get(b.id) ?? []}
+                              canVerify={canVerifyPayments}
+                              onPreview={setPreviewTarget}
+                              onVerify={setVerifyTarget}
+                              onError={(message) => setFeedback({ type: 'error', message })}
+                            />
+                          </td>
+                        )}
                         <td className="py-3 text-right">
                           {b.status === 'pendiente_pago' && (
                             <Button
@@ -1838,6 +1884,22 @@ function AdminCabinsContent() {
           </div>
         </div>
       </Modal>
+
+      <QuickVerifyPaymentModal
+        target={verifyTarget}
+        onClose={() => setVerifyTarget(null)}
+        onSuccess={(updated) =>
+          setFeedback({
+            type: 'success',
+            message:
+              updated.status === 'verificado'
+                ? `Pago ${updated.referenceCode} verificado y reserva de cabaña confirmada.`
+                : `Pago ${updated.referenceCode} marcado como rechazado.`,
+          })
+        }
+      />
+
+      <ProofPreviewModal target={previewTarget} onClose={() => setPreviewTarget(null)} />
     </div>
   );
 }

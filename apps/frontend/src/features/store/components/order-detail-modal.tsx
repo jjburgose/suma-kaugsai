@@ -1,5 +1,6 @@
 'use client';
 
+import { PERMISSIONS } from '@suma-kaugsai/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import {
   Calendar,
@@ -15,7 +16,10 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
+import { useAuthStore } from '@/features/auth/store/auth-store';
 import { formatCurrencyCOP } from '@/features/ceremonies/utils/status-labels';
+import { TargetPaymentsBox } from '@/features/finance/components/payment-records-box';
+import { financeApi } from '@/features/finance/services/finance-api';
 import { ApiClientError } from '@/services/api-client';
 import { storeApi } from '../services/store-api';
 import {
@@ -47,13 +51,32 @@ export function OrderDetailModal({
   showInternalNotes = false,
   scope,
 }: OrderDetailModalProps) {
+  const hasPermission = useAuthStore((s) => s.hasPermission);
+  const canReadPayments =
+    scope === 'mine'
+      ? hasPermission(PERMISSIONS.PAYMENTS_CREATE_OWN) || hasPermission(PERMISSIONS.PAYMENTS_READ)
+      : hasPermission(PERMISSIONS.PAYMENTS_READ);
+
   const detailQuery = useQuery({
     queryKey: ['order', 'detail', orderId, scope ?? 'default'],
     queryFn: () => storeApi.getOrder(orderId!, scope),
     enabled: Boolean(orderId),
   });
 
+  const orderPaymentsQuery = useQuery({
+    queryKey: ['order', 'payments', orderId, scope ?? 'default'],
+    queryFn: () =>
+      financeApi.listPayments({
+        page: 1,
+        limit: 50,
+        orderId: orderId!,
+        scope: scope === 'mine' ? 'mine' : 'all',
+      }),
+    enabled: Boolean(orderId) && canReadPayments,
+  });
+
   const order = detailQuery.data;
+  const orderPayments = orderPaymentsQuery.data?.items ?? [];
 
   const milestones = order
     ? ([
@@ -238,6 +261,13 @@ export function OrderDetailModal({
               </div>
             </div>
           </div>
+
+          {/* Pagos y comprobantes */}
+          <TargetPaymentsBox
+            payments={orderPayments}
+            currency={order.currency}
+            allowProofUpload={scope === 'mine'}
+          />
 
           {/* Notas */}
           {(order.customerNotes || (showInternalNotes && order.internalNotes)) && (

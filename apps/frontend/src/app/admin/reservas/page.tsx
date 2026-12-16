@@ -6,6 +6,7 @@ import {
   RESERVATION_STATUSES,
   type HealthRiskFlag,
   type HealthScreeningDecryptedResponse,
+  type PaymentItem,
   type ReservationListItem,
 } from '@suma-kaugsai/shared-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -17,7 +18,7 @@ import {
   ShieldAlert,
   XCircle,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -36,6 +37,15 @@ import {
   RESERVATION_STATUS_LABELS,
   RESERVATION_STATUS_VARIANTS,
 } from '@/features/ceremonies/utils/status-labels';
+import {
+  AdminRowPaymentsCell,
+  QuickVerifyPaymentModal,
+} from '@/features/finance/components/payment-records-box';
+import {
+  ProofPreviewModal,
+  type ProofPreviewTarget,
+} from '@/features/finance/components/proof-preview-modal';
+import { financeApi } from '@/features/finance/services/finance-api';
 import { ApiClientError } from '@/services/api-client';
 
 function AdminReservationsContent() {
@@ -50,6 +60,8 @@ function AdminReservationsContent() {
     PERMISSIONS.HEALTH_SCREENINGS_READ_ASSIGNED,
   ]);
   const canUpdateScreening = hasPermission(PERMISSIONS.HEALTH_SCREENINGS_UPDATE_REVIEW);
+  const canReadPayments = hasPermission(PERMISSIONS.PAYMENTS_READ);
+  const canVerifyPayments = hasPermission(PERMISSIONS.PAYMENTS_VERIFY);
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
@@ -58,6 +70,11 @@ function AdminReservationsContent() {
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null,
   );
+  const [previewTarget, setPreviewTarget] = useState<ProofPreviewTarget | null>(null);
+  const [verifyTarget, setVerifyTarget] = useState<{
+    payment: PaymentItem;
+    approve: boolean;
+  } | null>(null);
 
   // Modal decisión aprobar/rechazar
   const [decisionTarget, setDecisionTarget] = useState<{
@@ -81,6 +98,23 @@ function AdminReservationsContent() {
         status: statusFilter || undefined,
       }),
   });
+
+  const adminPaymentsQuery = useQuery({
+    queryKey: ['admin', 'payments', 'for-reservations'],
+    queryFn: () => financeApi.listPayments({ page: 1, limit: 100 }),
+    enabled: canReadPayments,
+  });
+
+  const paymentsByReservation = useMemo(() => {
+    const map = new Map<string, PaymentItem[]>();
+    for (const p of adminPaymentsQuery.data?.items ?? []) {
+      if (!p.reservationId) continue;
+      const list = map.get(p.reservationId) ?? [];
+      list.push(p);
+      map.set(p.reservationId, list);
+    }
+    return map;
+  }, [adminPaymentsQuery.data]);
 
   const decisionMutation = useMutation({
     mutationFn: () => {
@@ -249,6 +283,7 @@ function AdminReservationsContent() {
                       <th className="py-3 pr-4">Ceremonia</th>
                       <th className="py-3 pr-4">Estado</th>
                       <th className="py-3 pr-4">Tamizaje</th>
+                      {canReadPayments && <th className="py-3 pr-4">Pagos y Comprobante</th>}
                       <th className="py-3 text-right">Acciones</th>
                     </tr>
                   </thead>
@@ -297,6 +332,17 @@ function AdminReservationsContent() {
                               <Badge variant="ochre">Pendiente</Badge>
                             )}
                           </td>
+                          {canReadPayments && (
+                            <td className="py-3 pr-4">
+                              <AdminRowPaymentsCell
+                                payments={paymentsByReservation.get(r.id) ?? []}
+                                canVerify={canVerifyPayments}
+                                onPreview={setPreviewTarget}
+                                onVerify={setVerifyTarget}
+                                onError={(message) => setFeedback({ type: 'error', message })}
+                              />
+                            </td>
+                          )}
                           <td className="py-3 text-right">
                             <div className="inline-flex items-center gap-1.5">
                               {canReview && canApprove && (
@@ -469,6 +515,22 @@ function AdminReservationsContent() {
           </div>
         )}
       </Modal>
+
+      <QuickVerifyPaymentModal
+        target={verifyTarget}
+        onClose={() => setVerifyTarget(null)}
+        onSuccess={(updated) =>
+          setFeedback({
+            type: 'success',
+            message:
+              updated.status === 'verificado'
+                ? `Pago ${updated.referenceCode} verificado y reserva actualizada.`
+                : `Pago ${updated.referenceCode} marcado como rechazado.`,
+          })
+        }
+      />
+
+      <ProofPreviewModal target={previewTarget} onClose={() => setPreviewTarget(null)} />
     </div>
   );
 }

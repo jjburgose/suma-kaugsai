@@ -129,6 +129,7 @@ export interface ListPaymentsQuery {
   limit: number;
   status?: PaymentStatus;
   reconciled?: boolean;
+  scope?: 'mine' | 'all';
   reservationId?: string;
   orderId?: string;
   cabinBookingId?: string;
@@ -174,7 +175,7 @@ export class PaymentsService {
     actor: AuthenticatedUser,
     query: ListPaymentsQuery,
   ): Promise<PaginatedResult<PaymentItem>> {
-    const canReadAll = actor.permissionSet.has(PERMISSIONS.PAYMENTS_READ);
+    const canReadAll = query.scope !== 'mine' && actor.permissionSet.has(PERMISSIONS.PAYMENTS_READ);
     const where: Prisma.PaymentWhereInput = {};
 
     if (!canReadAll) {

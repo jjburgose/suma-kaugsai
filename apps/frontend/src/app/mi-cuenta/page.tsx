@@ -11,6 +11,7 @@ import {
   BookOpen,
   Calendar,
   ChevronRight,
+  CreditCard,
   Download,
   FileText,
   Flame,
@@ -56,6 +57,8 @@ import {
   buildEventTicketData,
   downloadEventTicketPng,
 } from '@/features/cultural-events/utils/event-ticket';
+import { MyPaymentsPanel } from '@/features/finance/components/my-payments-panel';
+import { financeApi } from '@/features/finance/services/finance-api';
 import { cleansingsApi } from '@/features/spiritual-cleansings/services/cleansings-api';
 import { MyOrdersPanel } from '@/features/store/components/my-orders-panel';
 import { storeApi } from '@/features/store/services/store-api';
@@ -72,6 +75,7 @@ type AccountSection =
   | 'eventos'
   | 'cabanas'
   | 'pedidos'
+  | 'pagos'
   | 'notificaciones'
   | 'perfil'
   | 'aliados';
@@ -173,6 +177,7 @@ const VALID_SECTIONS: AccountSection[] = [
   'eventos',
   'cabanas',
   'pedidos',
+  'pagos',
   'notificaciones',
   'perfil',
   'aliados',
@@ -242,9 +247,21 @@ function MyAccountContent() {
     enabled: Boolean(user),
   });
 
+  const canListOwnPayments = hasAnyPermission([
+    PERMISSIONS.PAYMENTS_CREATE_OWN,
+    PERMISSIONS.PAYMENTS_READ,
+  ]);
+
+  const myPaymentsQuery = useQuery({
+    queryKey: ['my', 'payments', 'mine', ''],
+    queryFn: () => financeApi.listPayments({ page: 1, limit: 50, scope: 'mine' }),
+    enabled: Boolean(user) && canListOwnPayments,
+  });
+
   const reservationsCount = reservationsQuery.data?.items?.length ?? 0;
   const cabinsCount = cabinBookingsQuery.data?.length ?? 0;
   const ordersCount = ordersQuery.data?.items?.length ?? 0;
+  const paymentsCount = myPaymentsQuery.data?.pagination.total ?? myPaymentsQuery.data?.items.length ?? 0;
   const eventsCount = myEventsQuery.data?.length ?? 0;
   const cleansingsCount = myCleansingsQuery.data?.length ?? 0;
   const notifications = notificationsQuery.data ?? [];
@@ -341,6 +358,7 @@ function MyAccountContent() {
     { id: 'eventos', label: 'Eventos Culturales', icon: Music, count: eventsCount },
     { id: 'cabanas', label: 'Alquiler de Cabañas', icon: BedDouble, count: cabinsCount },
     { id: 'pedidos', label: 'Pedidos de Tienda', icon: ShoppingBag, count: ordersCount },
+    { id: 'pagos', label: 'Pagos y Comprobantes', icon: CreditCard, count: paymentsCount },
     {
       id: 'notificaciones',
       label: 'Notificaciones',
@@ -759,6 +777,8 @@ function MyAccountContent() {
           {activeSection === 'cabanas' && <MyCabinBookingsPanel />}
 
           {activeSection === 'pedidos' && <MyOrdersPanel />}
+
+          {activeSection === 'pagos' && <MyPaymentsPanel />}
 
           {activeSection === 'notificaciones' && <MyReservationsPanel mode="notifications" />}
 
