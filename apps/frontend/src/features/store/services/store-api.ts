@@ -8,6 +8,7 @@ import type {
   OrderListItem,
   PaginatedResult,
   ProductItem,
+  ProductPermissionRequestItem,
 } from '@suma-kaugsai/shared-types';
 import type {
   AddCartItemInput,
@@ -17,6 +18,10 @@ import type {
   CheckoutOrderInput,
   CreateCategoryInput,
   CreateProductInput,
+  CreateProductPermissionRequestInput,
+  ExtendProductSpecialPermissionsInput,
+  ReviewProductPermissionRequestInput,
+  RevokeProductSpecialPermissionsInput,
   TransferInventoryInput,
   UpdateCategoryInput,
   UpdateOrderStatusInput,
@@ -117,6 +122,54 @@ export const storeApi = {
 
   deleteProduct(id: string): Promise<{ message: string }> {
     return apiRequest<{ message: string }>(`/products/${id}`, { method: 'DELETE' });
+  },
+
+  // --- Permisos especiales por producto, solicitudes y vigencia ---
+  listProductPermissionRequests(): Promise<ProductPermissionRequestItem[]> {
+    return apiRequest<ProductPermissionRequestItem[]>('/products/permission-requests');
+  },
+
+  createProductPermissionRequest(
+    productId: string,
+    input: CreateProductPermissionRequestInput,
+  ): Promise<ProductPermissionRequestItem> {
+    return apiRequest<ProductPermissionRequestItem>(`/products/${productId}/permission-requests`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  reviewProductPermissionRequest(
+    requestId: string,
+    input: ReviewProductPermissionRequestInput,
+  ): Promise<ProductPermissionRequestItem> {
+    return apiRequest<ProductPermissionRequestItem>(
+      `/products/permission-requests/${requestId}/review`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      },
+    );
+  },
+
+  extendProductSpecialPermissions(
+    productId: string,
+    input: ExtendProductSpecialPermissionsInput,
+  ): Promise<ProductItem> {
+    return apiRequest<ProductItem>(`/products/${productId}/special-permissions/extend`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+
+  revokeProductSpecialPermissions(
+    productId: string,
+    input: RevokeProductSpecialPermissionsInput,
+  ): Promise<ProductItem> {
+    return apiRequest<ProductItem>(`/products/${productId}/special-permissions/revoke`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
   },
 
   // --- Inventario & Kardex ---

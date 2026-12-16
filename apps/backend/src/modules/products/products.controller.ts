@@ -15,12 +15,20 @@ import { ProductStatus } from '@prisma/client';
 import { PERMISSIONS } from '@suma-kaugsai/shared-types';
 import {
   createCategorySchema,
+  createProductPermissionRequestSchema,
   createProductSchema,
+  extendProductSpecialPermissionsSchema,
   paginationQuerySchema,
+  reviewProductPermissionRequestSchema,
+  revokeProductSpecialPermissionsSchema,
   updateCategorySchema,
   updateProductSchema,
   type CreateCategoryInput,
   type CreateProductInput,
+  type CreateProductPermissionRequestInput,
+  type ExtendProductSpecialPermissionsInput,
+  type ReviewProductPermissionRequestInput,
+  type RevokeProductSpecialPermissionsInput,
   type UpdateCategoryInput,
   type UpdateProductInput,
 } from '@suma-kaugsai/shared-validation';
@@ -143,6 +151,38 @@ export class ProductsController {
     return this.productsService.listProducts(query, false, actor);
   }
 
+  @Get('products/permission-requests')
+  @ApiBearerAuth()
+  @RequireAnyPermission(PERMISSIONS.PRODUCTS_READ, PERMISSIONS.PRODUCTS_READ_OWN)
+  @ApiOperation({
+    summary:
+      'Lista solicitudes de permisos especiales por producto (todas para Admin; propias para vendedor)',
+  })
+  listPermissionRequests(@CurrentUser() actor: AuthenticatedUser) {
+    return this.productsService.listPermissionRequests(actor);
+  }
+
+  @Patch('products/permission-requests/:requestId/review')
+  @ApiBearerAuth()
+  @RequireAnyPermission(PERMISSIONS.STORES_APPROVE, PERMISSIONS.PRODUCTS_UPDATE)
+  @ApiOperation({
+    summary: 'Aprueba (con comisión diferencial y vigencia de 30 días) o rechaza una solicitud de permiso especial',
+  })
+  reviewPermissionRequest(
+    @Param('requestId', ParseUUIDPipe) requestId: string,
+    @Body(new ZodValidationPipe(reviewProductPermissionRequestSchema))
+    body: ReviewProductPermissionRequestInput,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.productsService.reviewPermissionRequest(
+      requestId,
+      body,
+      actor,
+      this.extractMeta(req),
+    );
+  }
+
   @Get('products/:id')
   @ApiBearerAuth()
   @RequireAnyPermission(PERMISSIONS.PRODUCTS_READ, PERMISSIONS.PRODUCTS_READ_OWN)
@@ -177,6 +217,58 @@ export class ProductsController {
     @Req() req: RequestWithAuth,
   ) {
     return this.productsService.updateProduct(id, body, actor, this.extractMeta(req));
+  }
+
+  @Post('products/:id/permission-requests')
+  @ApiBearerAuth()
+  @RequireAnyPermission(PERMISSIONS.PRODUCTS_UPDATE, PERMISSIONS.PRODUCTS_UPDATE_OWN)
+  @ApiOperation({
+    summary: 'Solicita permisos especiales puntuales para un producto específico (tarifa diferencial)',
+  })
+  createPermissionRequest(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(createProductPermissionRequestSchema))
+    body: CreateProductPermissionRequestInput,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.productsService.createPermissionRequest(id, body, actor, this.extractMeta(req));
+  }
+
+  @Patch('products/:id/special-permissions/extend')
+  @ApiBearerAuth()
+  @RequireAnyPermission(PERMISSIONS.STORES_APPROVE, PERMISSIONS.PRODUCTS_UPDATE)
+  @ApiOperation({
+    summary: 'Extiende manualmente la vigencia (y opcionalmente ajusta la comisión) de permisos especiales',
+  })
+  extendSpecialPermissions(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(extendProductSpecialPermissionsSchema))
+    body: ExtendProductSpecialPermissionsInput,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.productsService.extendSpecialPermissions(id, body, actor, this.extractMeta(req));
+  }
+
+  @Post('products/:id/special-permissions/revoke')
+  @ApiBearerAuth()
+  @RequireAnyPermission(
+    PERMISSIONS.STORES_APPROVE,
+    PERMISSIONS.PRODUCTS_UPDATE,
+    PERMISSIONS.PRODUCTS_UPDATE_OWN,
+  )
+  @ApiOperation({
+    summary: 'Desactiva los permisos especiales del producto y lo regresa a la herencia estándar de su tienda',
+  })
+  revokeSpecialPermissions(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(revokeProductSpecialPermissionsSchema))
+    body: RevokeProductSpecialPermissionsInput,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.productsService.revokeSpecialPermissions(id, body, actor, this.extractMeta(req));
   }
 
   @Delete('products/:id')

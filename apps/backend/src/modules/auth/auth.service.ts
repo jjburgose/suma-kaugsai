@@ -450,6 +450,29 @@ export class AuthService {
     const resolvedPhone = input.contactPhone?.trim() || contactPhone?.trim() || null;
     const resolvedWhatsapp = input.contactWhatsapp?.trim() || resolvedPhone;
 
+    const defaultSettings = await tx.setting.findMany({
+      where: {
+        key: {
+          in: [
+            'marketplace.store_default_show_brand_publicly',
+            'marketplace.store_default_show_contact_publicly',
+            'marketplace.store_default_show_address_publicly',
+            'marketplace.store_default_show_social_links_publicly',
+            'marketplace.store_default_capabilities',
+          ],
+        },
+      },
+      select: { key: true, value: true },
+    });
+    const settingMap = Object.fromEntries(defaultSettings.map((s) => [s.key, s.value]));
+    const readBool = (k: string, fb: boolean) =>
+      typeof settingMap[k] === 'boolean' ? (settingMap[k] as boolean) : fb;
+    const rawCaps = settingMap['marketplace.store_default_capabilities'];
+    const initialCapabilities =
+      rawCaps && typeof rawCaps === 'object' && !Array.isArray(rawCaps)
+        ? { ...DEFAULT_STORE_CAPABILITIES, ...(rawCaps as Record<string, unknown>) }
+        : DEFAULT_STORE_CAPABILITIES;
+
     const store = await tx.store.create({
       data: {
         userId,
@@ -468,11 +491,14 @@ export class AuthService {
             : undefined,
         approvalStatus: ApprovalStatus.pendiente_revision,
         useGlobalCommission: true,
-        showBrandPublicly: false,
-        showContactPublicly: false,
-        showAddressPublicly: false,
-        showSocialLinksPublicly: false,
-        capabilities: DEFAULT_STORE_CAPABILITIES as unknown as Prisma.InputJsonValue,
+        showBrandPublicly: readBool('marketplace.store_default_show_brand_publicly', false),
+        showContactPublicly: readBool('marketplace.store_default_show_contact_publicly', false),
+        showAddressPublicly: readBool('marketplace.store_default_show_address_publicly', false),
+        showSocialLinksPublicly: readBool(
+          'marketplace.store_default_show_social_links_publicly',
+          false,
+        ),
+        capabilities: initialCapabilities as unknown as Prisma.InputJsonValue,
         isActive: true,
       },
       select: { id: true, slug: true, name: true, approvalStatus: true },

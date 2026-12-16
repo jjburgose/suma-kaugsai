@@ -546,6 +546,9 @@ export const createProductSchema = z.object({
   exposeStoreName: z.boolean().optional(),
   exposeStorePhone: z.boolean().optional(),
   exposeStoreAddress: z.boolean().optional(),
+  exposeStoreSocialLinks: z.boolean().optional(),
+  specialCommissionPercent: z.coerce.number().min(0).max(100).optional().nullable(),
+  specialDurationDays: z.coerce.number().int().min(1).max(365).optional().nullable(),
   initialStock: z.coerce.number().int().min(0).default(0),
   stockMinimo: z.coerce.number().int().min(0).default(5),
   locationCode: z.string().trim().max(60).default('MALOCA-PRINCIPAL'),
@@ -571,7 +574,46 @@ export const updateProductSchema = z.object({
   exposeStoreName: z.boolean().optional(),
   exposeStorePhone: z.boolean().optional(),
   exposeStoreAddress: z.boolean().optional(),
+  exposeStoreSocialLinks: z.boolean().optional(),
+  specialCommissionPercent: z.coerce.number().min(0).max(100).optional().nullable(),
+  specialDurationDays: z.coerce.number().int().min(1).max(365).optional().nullable(),
   images: z.array(productImageInputSchema).optional(),
+});
+
+export const createProductPermissionRequestSchema = z
+  .object({
+    requestBrand: z.boolean().default(false),
+    requestContact: z.boolean().default(false),
+    requestAddress: z.boolean().default(false),
+    requestSocialLinks: z.boolean().default(false),
+    requestFeatured: z.boolean().default(false),
+    justification: z.string().trim().max(1500).optional().or(z.literal('')),
+  })
+  .refine(
+    (d) =>
+      d.requestBrand ||
+      d.requestContact ||
+      d.requestAddress ||
+      d.requestSocialLinks ||
+      d.requestFeatured,
+    { message: 'Debes seleccionar al menos un permiso especial para solicitar.' },
+  );
+
+export const reviewProductPermissionRequestSchema = z.object({
+  decision: z.enum(['aprobada', 'rechazada']),
+  approvedCommissionPercent: z.coerce.number().min(0).max(100).optional().nullable(),
+  durationDays: z.coerce.number().int().min(1).max(365).default(30),
+  reviewNotes: z.string().trim().max(1500).optional().or(z.literal('')),
+});
+
+export const extendProductSpecialPermissionsSchema = z.object({
+  extraDays: z.coerce.number().int().min(1).max(365).default(30),
+  commissionPercent: z.coerce.number().min(0).max(100).optional().nullable(),
+  notes: z.string().trim().max(1000).optional().or(z.literal('')),
+});
+
+export const revokeProductSpecialPermissionsSchema = z.object({
+  reason: z.string().trim().max(1000).optional().or(z.literal('')),
 });
 
 export const adjustInventorySchema = z.object({
@@ -671,6 +713,18 @@ export type CreateCategoryInput = z.infer<typeof createCategorySchema>;
 export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;
 export type CreateProductInput = z.infer<typeof createProductSchema>;
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;
+export type CreateProductPermissionRequestInput = z.infer<
+  typeof createProductPermissionRequestSchema
+>;
+export type ReviewProductPermissionRequestInput = z.infer<
+  typeof reviewProductPermissionRequestSchema
+>;
+export type ExtendProductSpecialPermissionsInput = z.infer<
+  typeof extendProductSpecialPermissionsSchema
+>;
+export type RevokeProductSpecialPermissionsInput = z.infer<
+  typeof revokeProductSpecialPermissionsSchema
+>;
 export type AdjustInventoryInput = z.infer<typeof adjustInventorySchema>;
 export type TransferInventoryInput = z.infer<typeof transferInventorySchema>;
 export type AddCartItemInput = z.infer<typeof addCartItemSchema>;
@@ -1097,6 +1151,24 @@ export const reviewModerationModeEnum = z.enum([
   'revision_manual',
 ]);
 
+export const storeCapabilitiesSchema = z.object({
+  canManageBranding: z.boolean(),
+  canManageProducts: z.boolean(),
+  canManageInventory: z.boolean(),
+  canManageOrders: z.boolean(),
+  canManageSuppliers: z.boolean(),
+  canViewFinancialSummary: z.boolean(),
+  canExportExcel: z.boolean().optional().default(false),
+});
+
+export const storeDefaultPermissionsSchema = z.object({
+  showBrandPublicly: z.boolean().default(false),
+  showContactPublicly: z.boolean().default(false),
+  showAddressPublicly: z.boolean().default(false),
+  showSocialLinksPublicly: z.boolean().default(false),
+  capabilities: storeCapabilitiesSchema,
+});
+
 export const updateGlobalTariffsSchema = z.object({
   storeDefaultCommissionPercent: z.coerce.number().min(0).max(100),
   storeDefaultFixedFee: z.coerce.number().min(0).max(10_000_000),
@@ -1104,6 +1176,14 @@ export const updateGlobalTariffsSchema = z.object({
   cabinDefaultFixedFee: z.coerce.number().min(0).max(10_000_000),
   requireStoreApproval: z.boolean().default(true),
   requireCabinHostApproval: z.boolean().default(true),
+  storeDefaultPermissions: storeDefaultPermissionsSchema.optional(),
+  productSpecialCommissionSurchargePercent: z.coerce.number().min(0).max(50).optional(),
+  productSpecialDefaultDurationDays: z.coerce.number().int().min(1).max(365).optional(),
+});
+
+export const syncStoresGlobalPermissionsSchema = z.object({
+  dryRun: z.boolean().default(true),
+  includeCustomTariffStores: z.boolean().default(false),
 });
 
 export const createMarketplaceAddonSchema = z.object({
@@ -1133,16 +1213,6 @@ export const createMarketplaceAddonSchema = z.object({
 export const updateMarketplaceAddonSchema = createMarketplaceAddonSchema
   .omit({ code: true })
   .partial();
-
-export const storeCapabilitiesSchema = z.object({
-  canManageBranding: z.boolean(),
-  canManageProducts: z.boolean(),
-  canManageInventory: z.boolean(),
-  canManageOrders: z.boolean(),
-  canManageSuppliers: z.boolean(),
-  canViewFinancialSummary: z.boolean(),
-  canExportExcel: z.boolean().optional().default(false),
-});
 
 export const cabinHostCapabilitiesSchema = z.object({
   canManageBranding: z.boolean(),
@@ -1232,6 +1302,7 @@ export const updateCabinHostGovernanceSchema = z.object({
 });
 
 export type UpdateGlobalTariffsInput = z.infer<typeof updateGlobalTariffsSchema>;
+export type SyncStoresGlobalPermissionsInput = z.infer<typeof syncStoresGlobalPermissionsSchema>;
 export type CreateMarketplaceAddonInput = z.infer<typeof createMarketplaceAddonSchema>;
 export type UpdateMarketplaceAddonInput = z.infer<typeof updateMarketplaceAddonSchema>;
 export type EntityAddonGovernanceItemInput = z.infer<typeof entityAddonGovernanceItemSchema>;

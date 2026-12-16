@@ -165,6 +165,7 @@ export class StoresService {
     }
 
     const tariffs = await this.tariffsService.getGlobalTariffConfig();
+    const defaultPerms = tariffs.storeDefaultPermissions;
     const initialApprovalStatus =
       canManageAll && !tariffs.requireStoreApproval
         ? ApprovalStatus.aprobada
@@ -197,10 +198,12 @@ export class StoresService {
         defaultShippingFee: input.defaultShippingFee ?? 18000,
         approvalStatus: initialApprovalStatus,
         useGlobalCommission: true,
-        showBrandPublicly: false,
-        showContactPublicly: false,
-        showAddressPublicly: false,
-        capabilities: DEFAULT_STORE_CAPABILITIES as unknown as Prisma.InputJsonValue,
+        showBrandPublicly: defaultPerms?.showBrandPublicly ?? false,
+        showContactPublicly: defaultPerms?.showContactPublicly ?? false,
+        showAddressPublicly: defaultPerms?.showAddressPublicly ?? false,
+        showSocialLinksPublicly: defaultPerms?.showSocialLinksPublicly ?? false,
+        capabilities: (defaultPerms?.capabilities ??
+          DEFAULT_STORE_CAPABILITIES) as unknown as Prisma.InputJsonValue,
         isActive: input.isActive ?? true,
       },
       include: STORE_ADMIN_INCLUDE,
@@ -642,14 +645,25 @@ export class StoresService {
     }
 
     const socialMap = store.showSocialLinksPublicly ? normalizeSocialLinks(store.socialLinks) : null;
+    const rawSocialMap = normalizeSocialLinks(store.socialLinks);
+    const now = new Date();
 
     const products: ProductItem[] = store.products.map((p) => {
       const baseInventory = p.inventories.find((inv) => inv.variantId === null);
       const totalStock = p.inventories.reduce((acc, inv) => acc + inv.stockActual, 0);
       const price = Number(p.price);
       const promoPrice = p.promoPrice !== null ? Number(p.promoPrice) : null;
-      const showContact = Boolean(store.showContactPublicly || p.exposeStorePhone);
-      const showAddress = Boolean(store.showAddressPublicly || p.exposeStoreAddress);
+      const specialActive = Boolean(
+        p.specialPermissionsActive &&
+          (!p.specialPermissionsExpiresAt || p.specialPermissionsExpiresAt > now),
+      );
+      const showContact = Boolean(store.showContactPublicly || (specialActive && p.exposeStorePhone));
+      const showAddress = Boolean(
+        store.showAddressPublicly || (specialActive && p.exposeStoreAddress),
+      );
+      const showSocial = Boolean(
+        store.showSocialLinksPublicly || (specialActive && p.exposeStoreSocialLinks),
+      );
 
       return {
         id: p.id,
@@ -661,7 +675,7 @@ export class StoresService {
         publicContactPhone: showContact ? store.contactPhone : null,
         publicContactWhatsapp: showContact ? store.contactWhatsapp : null,
         publicAddress: showAddress ? store.address : null,
-        publicSocialLinks: socialMap,
+        publicSocialLinks: showSocial ? (rawSocialMap ?? socialMap) : null,
         ratingAvg: Number(p.ratingAvg),
         ratingCount: p.ratingCount,
         categoryId: p.categoryId,

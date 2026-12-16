@@ -16,6 +16,7 @@ import {
   createMarketplaceAddonSchema,
   createStoreSchema,
   requestEntityAddonsSchema,
+  syncStoresGlobalPermissionsSchema,
   updateGlobalTariffsSchema,
   updateMarketplaceAddonSchema,
   updateStoreGovernanceSchema,
@@ -23,6 +24,7 @@ import {
   type CreateMarketplaceAddonInput,
   type CreateStoreInput,
   type RequestEntityAddonsInput,
+  type SyncStoresGlobalPermissionsInput,
   type UpdateGlobalTariffsInput,
   type UpdateMarketplaceAddonInput,
   type UpdateStoreGovernanceInput,
@@ -76,6 +78,26 @@ export class MarketplaceTariffsController {
     @Req() req: RequestWithAuth,
   ) {
     return this.tariffsService.updateGlobalTariffs(body, actor, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      requestId: req.id ? String(req.id) : undefined,
+    });
+  }
+
+  @Post('tariffs/sync-stores')
+  @ApiBearerAuth()
+  @RequirePermissions(PERMISSIONS.TARIFFS_MANAGE)
+  @ApiOperation({
+    summary:
+      'Sincroniza los permisos globales iniciales con tiendas existentes sin interferir en tiendas oficiales o con planes activos',
+  })
+  syncStoresGlobalPermissions(
+    @Body(new ZodValidationPipe(syncStoresGlobalPermissionsSchema))
+    body: SyncStoresGlobalPermissionsInput,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.tariffsService.syncExistingStoresWithGlobalDefaults(body, actor, {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
       requestId: req.id ? String(req.id) : undefined,

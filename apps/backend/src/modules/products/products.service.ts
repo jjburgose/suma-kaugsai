@@ -5,16 +5,30 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ApprovalStatus, InventoryMovementType, Prisma, ProductStatus } from '@prisma/client';
+import {
+  ApprovalStatus,
+  InventoryMovementType,
+  Prisma,
+  ProductPermissionRequestStatus,
+  ProductStatus,
+} from '@prisma/client';
 import {
   PERMISSIONS,
   type CategoryItem,
+  type GlobalTariffConfig,
   type PaginatedResult,
   type ProductItem,
+  type ProductPermissionRequestItem,
+  type ProductPermissionRequestStatus as SharedProductPermissionRequestStatus,
+  type ProductPermissionsSummary,
 } from '@suma-kaugsai/shared-types';
 import type {
   CreateCategoryInput,
   CreateProductInput,
+  CreateProductPermissionRequestInput,
+  ExtendProductSpecialPermissionsInput,
+  ReviewProductPermissionRequestInput,
+  RevokeProductSpecialPermissionsInput,
   UpdateCategoryInput,
   UpdateProductInput,
 } from '@suma-kaugsai/shared-validation';
@@ -22,6 +36,8 @@ import { AuditService } from '../../common/audit/audit.service';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { RequestMeta } from '../auth/auth.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { TariffsService } from '../stores/tariffs.service';
 
 function slugify(value: string): string {
   return value
@@ -60,6 +76,10 @@ const PRODUCT_STORE_SELECT = {
   contactPhone: true,
   contactWhatsapp: true,
   socialLinks: true,
+  isOfficial: true,
+  useGlobalCommission: true,
+  commissionPercent: true,
+  fixedFeeAmount: true,
   showBrandPublicly: true,
   showContactPublicly: true,
   showAddressPublicly: true,
@@ -69,6 +89,42 @@ const PRODUCT_STORE_SELECT = {
   capabilities: true,
 } satisfies Prisma.StoreSelect;
 
+const PERMISSION_REQUEST_INCLUDE = {
+  product: { select: { id: true, name: true, sku: true } },
+  store: { select: { id: true, name: true, userId: true } },
+  requestedBy: {
+    select: {
+      email: true,
+      profile: { select: { firstName: true, lastName: true } },
+    },
+  },
+} satisfies Prisma.ProductPermissionRequestInclude;
+
+type PermissionRequestWithRelations = Prisma.ProductPermissionRequestGetPayload<{
+  include: typeof PERMISSION_REQUEST_INCLUDE;
+}>;
+
+function addDays(date: Date, days: number): Date {
+  return new Date(date.getTime() + days * 24 * 60 * 60 * 1000);
+}
+
+function round2(n: number): number {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+function isSpecialPermissionsActiveNow(
+  p: {
+    specialPermissionsActive: boolean;
+    specialPermissionsExpiresAt: Date | null;
+  },
+  now = new Date(),
+): boolean {
+  return Boolean(
+    p.specialPermissionsActive &&
+      (!p.specialPermissionsExpiresAt || p.specialPermissionsExpiresAt > now),
+  );
+}
+
 function canManageProductsCapability(raw: Prisma.JsonValue | null): boolean {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return true;
   const obj = raw as Record<string, unknown>;
@@ -77,10 +133,99 @@ function canManageProductsCapability(raw: Prisma.JsonValue | null): boolean {
 
 @Injectable()
 export class ProductsService {
+  private lastExpirySweepAt = 0;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
+    private readonly tariffsService: TariffsService,
+    private readonly notificationsService: NotificationsService,
   ) {}
+
+  /**
+   * Desactiva automáticamente los permisos especiales de productos cuya vigencia expiró,
+   * regresándolos a la herencia de su tienda y a su comisión estándar.
+   */
+  async expireOverdueSpecialPermissions(now = new Date(), force = false): Promise<number> {
+    if (!force && now.getTime() - this.lastExpirySweepAt < 60_000) {
+      return 0;
+    }
+    this.lastExpirySweepAt = now.getTime();
+
+    const expiredProducts = await this.prisma.product.findMany({
+      where: {
+        deletedAt: null,
+        specialPermissionsActive: true,
+        specialPermissionsExpiresAt: { lte: now },
+      },
+      select: {
+        id: true,
+        name: true,
+        sku: true,
+        specialCommissionPercent: true,
+        specialPermissionsExpiresAt: true,
+        store: { select: { id: true, userId: true, name: true } },
+      },
+    });
+
+    if (expiredProducts.length === 0) return 0;
+
+    const expiredIds = expiredProducts.map((p) => p.id);
+
+    await this.prisma.$transaction([
+      this.prisma.product.updateMany({
+        where: { id: { in: expiredIds } },
+        data: {
+          specialPermissionsActive: false,
+          exposeStoreName: false,
+          exposeStorePhone: false,
+          exposeStoreAddress: false,
+          exposeStoreSocialLinks: false,
+          isFeatured: false,
+          specialCommissionPercent: null,
+        },
+      }),
+      this.prisma.productPermissionRequest.updateMany({
+        where: {
+          productId: { in: expiredIds },
+          status: ProductPermissionRequestStatus.aprobada,
+          expiresAt: { lte: now },
+        },
+        data: {
+          status: ProductPermissionRequestStatus.expirada,
+        },
+      }),
+    ]);
+
+    for (const prod of expiredProducts) {
+      await this.auditService.record({
+        module: 'products',
+        action: 'PRODUCT_SPECIAL_PERMISSIONS_EXPIRED',
+        entityName: 'Product',
+        entityId: prod.id,
+        outcome: 'success',
+        before: {
+          specialCommissionPercent:
+            prod.specialCommissionPercent !== null ? Number(prod.specialCommissionPercent) : null,
+          expiresAt: prod.specialPermissionsExpiresAt?.toISOString() ?? null,
+        },
+        after: {
+          specialPermissionsActive: false,
+        },
+      });
+
+      if (prod.store?.userId) {
+        await this.notificationsService.notifyInternal({
+          userId: prod.store.userId,
+          eventType: 'PRODUCT_SPECIAL_PERMISSIONS_EXPIRED',
+          subject: `Vigencia vencida de permisos especiales: ${prod.name}`,
+          bodyRendered: `Los permisos especiales del producto "${prod.name}" (${prod.sku}) expiraron automáticamente. El producto volvió a heredar los permisos y la comisión estándar de tu tienda "${prod.store.name}".`,
+        });
+      }
+    }
+
+    return expiredProducts.length;
+  }
 
   // ============================================================================
   // CATEGORÍAS
@@ -283,6 +428,7 @@ export class ProductsService {
     publicOnly: boolean,
     actor?: AuthenticatedUser,
   ): Promise<PaginatedResult<ProductItem>> {
+    await this.expireOverdueSpecialPermissions();
     const canReadAll = !publicOnly && Boolean(actor?.permissionSet.has(PERMISSIONS.PRODUCTS_READ));
 
     const where: Prisma.ProductWhereInput = {
@@ -353,7 +499,8 @@ export class ProductsService {
 
     const skip = (query.page - 1) * query.limit;
 
-    const [total, rows] = await this.prisma.$transaction([
+    const [tariffs, total, rows] = await Promise.all([
+      this.tariffsService.getGlobalTariffConfig(),
       this.prisma.product.count({ where }),
       this.prisma.product.findMany({
         where,
@@ -374,8 +521,36 @@ export class ProductsService {
       }),
     ]);
 
+    let pendingByProductId = new Map<string, PermissionRequestWithRelations>();
+    if (!publicOnly && rows.length > 0) {
+      const pendingReqs = await this.prisma.productPermissionRequest.findMany({
+        where: {
+          productId: { in: rows.map((r) => r.id) },
+          status: ProductPermissionRequestStatus.pendiente_revision,
+        },
+        orderBy: { createdAt: 'desc' },
+        include: PERMISSION_REQUEST_INCLUDE,
+      });
+      for (const req of pendingReqs) {
+        if (!pendingByProductId.has(req.productId)) {
+          pendingByProductId.set(req.productId, req);
+        }
+      }
+    }
+
     return {
-      items: rows.map((p) => this.mapProduct(p, publicOnly)),
+      items: rows.map((p) =>
+        this.mapProduct(
+          {
+            ...p,
+            permissionRequests: pendingByProductId.has(p.id)
+              ? [pendingByProductId.get(p.id)!]
+              : [],
+          },
+          publicOnly,
+          tariffs,
+        ),
+      ),
       pagination: {
         page: query.page,
         limit: query.limit,
@@ -386,6 +561,7 @@ export class ProductsService {
   }
 
   async findProductPublic(slugOrId: string): Promise<ProductItem> {
+    await this.expireOverdueSpecialPermissions();
     const where: Prisma.ProductWhereInput = {
       deletedAt: null,
       isVisible: true,
@@ -506,6 +682,43 @@ export class ProductsService {
       });
     }
 
+    const tariffs = await this.tariffsService.getGlobalTariffConfig();
+    const nowCreate = new Date();
+    const defaultDurationDays = tariffs.productSpecialDefaultDurationDays ?? 30;
+    const surcharge = tariffs.productSpecialCommissionSurchargePercent ?? 3;
+
+    const targetStoreInfo = resolvedStoreId
+      ? await this.prisma.store.findFirst({
+          where: { id: resolvedStoreId, deletedAt: null },
+          select: {
+            isOfficial: true,
+            useGlobalCommission: true,
+            commissionPercent: true,
+          },
+        })
+      : null;
+
+    const storeBasePct =
+      !targetStoreInfo || targetStoreInfo.isOfficial
+        ? 0
+        : targetStoreInfo.useGlobalCommission
+          ? tariffs.storeDefaultCommissionPercent
+          : Number(targetStoreInfo.commissionPercent ?? tariffs.storeDefaultCommissionPercent);
+
+    const adminRequestedSpecial =
+      isGlobalAdmin &&
+      Boolean(
+        input.isFeatured ||
+          input.exposeStoreName ||
+          input.exposeStorePhone ||
+          input.exposeStoreAddress ||
+          input.exposeStoreSocialLinks,
+      );
+    const createDuration = input.specialDurationDays ?? defaultDurationDays;
+    const createSpecialPct = adminRequestedSpecial
+      ? (input.specialCommissionPercent ?? Math.min(100, round2(storeBasePct + surcharge)))
+      : null;
+
     const createdId = await this.prisma.$transaction(async (tx) => {
       const product = await tx.product.create({
         data: {
@@ -528,6 +741,13 @@ export class ProductsService {
           exposeStoreName: isGlobalAdmin ? Boolean(input.exposeStoreName) : false,
           exposeStorePhone: isGlobalAdmin ? Boolean(input.exposeStorePhone) : false,
           exposeStoreAddress: isGlobalAdmin ? Boolean(input.exposeStoreAddress) : false,
+          exposeStoreSocialLinks: isGlobalAdmin ? Boolean(input.exposeStoreSocialLinks) : false,
+          specialPermissionsActive: adminRequestedSpecial,
+          specialCommissionPercent: createSpecialPct,
+          specialPermissionsStartsAt: adminRequestedSpecial ? nowCreate : null,
+          specialPermissionsExpiresAt: adminRequestedSpecial
+            ? addDays(nowCreate, createDuration)
+            : null,
           images: {
             create: input.images.map((img, idx) => {
               const hasExplicitPrimary = input.images.some((i) => i.isPrimary);
@@ -635,20 +855,30 @@ export class ProductsService {
   }
 
   async findProductByIdAdmin(id: string, actor?: AuthenticatedUser): Promise<ProductItem> {
-    const product = await this.prisma.product.findFirst({
-      where: { id, deletedAt: null },
-      include: {
-        store: { select: PRODUCT_STORE_SELECT },
-        category: { select: { name: true, slug: true } },
-        images: { orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }] },
-        variants: {
-          where: { deletedAt: null },
-          include: { inventory: true },
-          orderBy: { name: 'asc' },
+    await this.expireOverdueSpecialPermissions();
+    const [tariffs, product] = await Promise.all([
+      this.tariffsService.getGlobalTariffConfig(),
+      this.prisma.product.findFirst({
+        where: { id, deletedAt: null },
+        include: {
+          store: { select: PRODUCT_STORE_SELECT },
+          category: { select: { name: true, slug: true } },
+          images: { orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }] },
+          variants: {
+            where: { deletedAt: null },
+            include: { inventory: true },
+            orderBy: { name: 'asc' },
+          },
+          inventories: true,
+          permissionRequests: {
+            where: { status: ProductPermissionRequestStatus.pendiente_revision },
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            include: PERMISSION_REQUEST_INCLUDE,
+          },
         },
-        inventories: true,
-      },
-    });
+      }),
+    ]);
 
     if (!product) {
       throw new NotFoundException({
@@ -657,7 +887,13 @@ export class ProductsService {
       });
     }
 
-    if (actor && !actor.permissionSet.has(PERMISSIONS.PRODUCTS_READ)) {
+    if (
+      actor &&
+      !actor.permissionSet.has(PERMISSIONS.PRODUCTS_READ) &&
+      !actor.permissionSet.has(PERMISSIONS.STORES_APPROVE) &&
+      !actor.permissionSet.has(PERMISSIONS.PRODUCTS_UPDATE) &&
+      !actor.permissionSet.has(PERMISSIONS.STORES_MANAGE_ALL)
+    ) {
       if (!product.store || product.store.userId !== actor.id) {
         throw new ForbiddenException({
           code: 'STORE_OWNERSHIP_REQUIRED',
@@ -666,7 +902,7 @@ export class ProductsService {
       }
     }
 
-    return this.mapProduct(product, false);
+    return this.mapProduct(product, false, tariffs);
   }
 
   async updateProduct(
@@ -681,7 +917,18 @@ export class ProductsService {
 
     const existing = await this.prisma.product.findFirst({
       where: { id, deletedAt: null },
-      include: { store: { select: { id: true, userId: true, capabilities: true } } },
+      include: {
+        store: {
+          select: {
+            id: true,
+            userId: true,
+            capabilities: true,
+            isOfficial: true,
+            useGlobalCommission: true,
+            commissionPercent: true,
+          },
+        },
+      },
     });
     if (!existing) {
       throw new NotFoundException({
@@ -703,6 +950,68 @@ export class ProductsService {
           message:
             'El administrador de Suma Kaugsai deshabilitó la edición de productos para esta tienda.',
         });
+      }
+    }
+
+    let adminSpecialData: Prisma.ProductUncheckedUpdateInput = {};
+    if (isGlobalAdmin) {
+      const touchesSpecial =
+        input.isFeatured !== undefined ||
+        input.exposeStoreName !== undefined ||
+        input.exposeStorePhone !== undefined ||
+        input.exposeStoreAddress !== undefined ||
+        input.exposeStoreSocialLinks !== undefined ||
+        input.specialCommissionPercent !== undefined ||
+        input.specialDurationDays !== undefined;
+
+      if (touchesSpecial) {
+        const nextBrand = input.exposeStoreName ?? existing.exposeStoreName;
+        const nextPhone = input.exposeStorePhone ?? existing.exposeStorePhone;
+        const nextAddress = input.exposeStoreAddress ?? existing.exposeStoreAddress;
+        const nextSocial = input.exposeStoreSocialLinks ?? existing.exposeStoreSocialLinks;
+        const nextFeatured = input.isFeatured ?? existing.isFeatured;
+        const anySpecialOn = nextBrand || nextPhone || nextAddress || nextSocial || nextFeatured;
+
+        if (anySpecialOn) {
+          const tariffs = await this.tariffsService.getGlobalTariffConfig();
+          const nowUpd = new Date();
+          const defaultDays = tariffs.productSpecialDefaultDurationDays ?? 30;
+          const surcharge = tariffs.productSpecialCommissionSurchargePercent ?? 3;
+          const storeBasePct =
+            !existing.store || existing.store.isOfficial
+              ? 0
+              : existing.store.useGlobalCommission
+                ? tariffs.storeDefaultCommissionPercent
+                : Number(existing.store.commissionPercent ?? tariffs.storeDefaultCommissionPercent);
+
+          const nextCommission =
+            input.specialCommissionPercent !== undefined
+              ? input.specialCommissionPercent
+              : existing.specialCommissionPercent !== null
+                ? Number(existing.specialCommissionPercent)
+                : Math.min(100, round2(storeBasePct + surcharge));
+
+          const nextExpiresAt =
+            input.specialDurationDays !== undefined && input.specialDurationDays !== null
+              ? addDays(nowUpd, input.specialDurationDays)
+              : existing.specialPermissionsExpiresAt && existing.specialPermissionsExpiresAt > nowUpd
+                ? existing.specialPermissionsExpiresAt
+                : addDays(nowUpd, defaultDays);
+
+          adminSpecialData = {
+            specialPermissionsActive: true,
+            specialCommissionPercent: nextCommission,
+            specialPermissionsStartsAt: existing.specialPermissionsStartsAt ?? nowUpd,
+            specialPermissionsExpiresAt: nextExpiresAt,
+          };
+        } else {
+          adminSpecialData = {
+            specialPermissionsActive: false,
+            specialCommissionPercent: null,
+            specialPermissionsStartsAt: null,
+            specialPermissionsExpiresAt: null,
+          };
+        }
       }
     }
 
@@ -755,6 +1064,10 @@ export class ProductsService {
           ...(isGlobalAdmin && input.exposeStoreAddress !== undefined
             ? { exposeStoreAddress: input.exposeStoreAddress }
             : {}),
+          ...(isGlobalAdmin && input.exposeStoreSocialLinks !== undefined
+            ? { exposeStoreSocialLinks: input.exposeStoreSocialLinks }
+            : {}),
+          ...adminSpecialData,
         },
       });
     });
@@ -839,6 +1152,542 @@ export class ProductsService {
     return { message: 'Producto archivado correctamente.' };
   }
 
+  // ============================================================================
+  // SOLICITUDES DE PERMISOS ESPECIALES, VIGENCIA 30 DÍAS Y COMISIÓN DIFERENCIAL
+  // ============================================================================
+
+  async listPermissionRequests(actor: AuthenticatedUser): Promise<ProductPermissionRequestItem[]> {
+    await this.expireOverdueSpecialPermissions();
+    const isAdmin =
+      actor.permissionSet.has(PERMISSIONS.STORES_APPROVE) ||
+      actor.permissionSet.has(PERMISSIONS.PRODUCTS_UPDATE) ||
+      actor.permissionSet.has(PERMISSIONS.PRODUCTS_READ);
+
+    const rows = await this.prisma.productPermissionRequest.findMany({
+      where: isAdmin ? {} : { store: { userId: actor.id, deletedAt: null } },
+      include: PERMISSION_REQUEST_INCLUDE,
+      orderBy: [{ createdAt: 'desc' }],
+      take: 150,
+    });
+
+    return rows.map((r) => this.mapPermissionRequest(r));
+  }
+
+  async createPermissionRequest(
+    productId: string,
+    input: CreateProductPermissionRequestInput,
+    actor: AuthenticatedUser,
+    meta: RequestMeta,
+  ): Promise<ProductPermissionRequestItem> {
+    await this.expireOverdueSpecialPermissions();
+    const isAdmin =
+      actor.permissionSet.has(PERMISSIONS.PRODUCTS_UPDATE) ||
+      actor.permissionSet.has(PERMISSIONS.STORES_MANAGE_ALL);
+
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, deletedAt: null },
+      include: { store: { select: PRODUCT_STORE_SELECT } },
+    });
+
+    if (!product || !product.store) {
+      throw new NotFoundException({
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Producto o tienda asociada no encontrada.',
+      });
+    }
+
+    if (!isAdmin && product.store.userId !== actor.id) {
+      throw new ForbiddenException({
+        code: 'STORE_OWNERSHIP_REQUIRED',
+        message: 'Solo puedes solicitar permisos especiales para productos de tus propias tiendas.',
+      });
+    }
+
+    const store = product.store;
+    // Anti-doble cobro: solo solicitar permisos que la tienda NO tiene activos
+    const requestBrand = Boolean(input.requestBrand && !store.showBrandPublicly);
+    const requestContact = Boolean(input.requestContact && !store.showContactPublicly);
+    const requestAddress = Boolean(input.requestAddress && !store.showAddressPublicly);
+    const requestSocialLinks = Boolean(input.requestSocialLinks && !store.showSocialLinksPublicly);
+    const requestFeatured = Boolean(input.requestFeatured);
+
+    if (
+      !requestBrand &&
+      !requestContact &&
+      !requestAddress &&
+      !requestSocialLinks &&
+      !requestFeatured
+    ) {
+      throw new BadRequestException({
+        code: 'PERMISSIONS_ALREADY_INHERITED',
+        message:
+          'Los permisos seleccionados ya están activos en tu tienda y este producto los hereda automáticamente sin tarifa adicional.',
+      });
+    }
+
+    const existingPending = await this.prisma.productPermissionRequest.findFirst({
+      where: {
+        productId: product.id,
+        status: ProductPermissionRequestStatus.pendiente_revision,
+      },
+      select: { id: true },
+    });
+    if (existingPending) {
+      throw new ConflictException({
+        code: 'PENDING_PERMISSION_REQUEST_EXISTS',
+        message:
+          'Este producto ya tiene una solicitud de permisos especiales pendiente de revisión.',
+      });
+    }
+
+    const tariffs = await this.tariffsService.getGlobalTariffConfig();
+    const storeBasePct = store.isOfficial
+      ? 0
+      : store.useGlobalCommission
+        ? tariffs.storeDefaultCommissionPercent
+        : Number(store.commissionPercent ?? tariffs.storeDefaultCommissionPercent);
+    const surcharge = tariffs.productSpecialCommissionSurchargePercent ?? 3;
+    const proposedCommissionPercent = Math.min(100, round2(storeBasePct + surcharge));
+    const durationDays = tariffs.productSpecialDefaultDurationDays ?? 30;
+
+    const created = await this.prisma.productPermissionRequest.create({
+      data: {
+        productId: product.id,
+        storeId: store.id,
+        requestedById: actor.id,
+        requestBrand,
+        requestContact,
+        requestAddress,
+        requestSocialLinks,
+        requestFeatured,
+        justification: input.justification?.trim() || null,
+        status: ProductPermissionRequestStatus.pendiente_revision,
+        proposedCommissionPercent: new Prisma.Decimal(proposedCommissionPercent),
+        durationDays,
+      },
+      include: PERMISSION_REQUEST_INCLUDE,
+    });
+
+    await this.auditService.record({
+      userId: actor.id,
+      module: 'products',
+      action: 'PRODUCT_PERMISSION_REQUEST_CREATED',
+      entityName: 'ProductPermissionRequest',
+      entityId: created.id,
+      outcome: 'success',
+      after: {
+        productId: product.id,
+        sku: product.sku,
+        proposedCommissionPercent,
+        durationDays,
+      },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+
+    await this.notificationsService.notifyUsersWithPermissions(
+      [PERMISSIONS.STORES_APPROVE, PERMISSIONS.PRODUCTS_UPDATE],
+      {
+        eventType: 'PRODUCT_PERMISSION_REQUEST_CREATED',
+        subject: `Nueva solicitud de permisos especiales: ${product.name}`,
+        bodyRendered: `La tienda "${store.name}" solicitó permisos especiales por ${durationDays} días para el producto "${product.name}" (${product.sku}) con comisión propuesta del ${proposedCommissionPercent}%.`,
+      },
+    );
+
+    return this.mapPermissionRequest(created);
+  }
+
+  async reviewPermissionRequest(
+    requestId: string,
+    input: ReviewProductPermissionRequestInput,
+    actor: AuthenticatedUser,
+    meta: RequestMeta,
+  ): Promise<ProductPermissionRequestItem> {
+    const req = await this.prisma.productPermissionRequest.findUnique({
+      where: { id: requestId },
+      include: {
+        product: true,
+        store: { select: { id: true, userId: true, name: true } },
+      },
+    });
+    if (!req) {
+      throw new NotFoundException({
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Solicitud de permisos especiales no encontrada.',
+      });
+    }
+    if (req.status !== ProductPermissionRequestStatus.pendiente_revision) {
+      throw new ConflictException({
+        code: 'REQUEST_ALREADY_REVIEWED',
+        message: 'Esta solicitud ya fue revisada previamente.',
+      });
+    }
+
+    const now = new Date();
+
+    if (input.decision === 'rechazada') {
+      const rejected = await this.prisma.productPermissionRequest.update({
+        where: { id: req.id },
+        data: {
+          status: ProductPermissionRequestStatus.rechazada,
+          reviewedById: actor.id,
+          reviewedAt: now,
+          reviewNotes: input.reviewNotes?.trim() || null,
+        },
+        include: PERMISSION_REQUEST_INCLUDE,
+      });
+
+      await this.auditService.record({
+        userId: actor.id,
+        module: 'products',
+        action: 'PRODUCT_PERMISSION_REQUEST_REJECTED',
+        entityName: 'ProductPermissionRequest',
+        entityId: req.id,
+        outcome: 'success',
+        after: { productId: req.productId, reviewNotes: rejected.reviewNotes },
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+        requestId: meta.requestId,
+      });
+
+      await this.notificationsService.notifyInternal({
+        userId: req.requestedById,
+        eventType: 'PRODUCT_PERMISSION_REQUEST_REVIEWED',
+        subject: `Solicitud de permisos rechazada: ${req.product.name}`,
+        bodyRendered: `La solicitud de permisos especiales para "${req.product.name}" fue rechazada.${rejected.reviewNotes ? ` Nota: ${rejected.reviewNotes}` : ''}`,
+      });
+
+      return this.mapPermissionRequest(rejected);
+    }
+
+    const durationDays = input.durationDays ?? req.durationDays ?? 30;
+    const approvedPct =
+      input.approvedCommissionPercent !== undefined && input.approvedCommissionPercent !== null
+        ? input.approvedCommissionPercent
+        : Number(req.proposedCommissionPercent);
+    const startsAt = now;
+    const expiresAt = addDays(now, durationDays);
+
+    const approved = await this.prisma.$transaction(async (tx) => {
+      const updatedReq = await tx.productPermissionRequest.update({
+        where: { id: req.id },
+        data: {
+          status: ProductPermissionRequestStatus.aprobada,
+          approvedCommissionPercent: new Prisma.Decimal(approvedPct),
+          durationDays,
+          startsAt,
+          expiresAt,
+          reviewedById: actor.id,
+          reviewedAt: now,
+          reviewNotes: input.reviewNotes?.trim() || null,
+        },
+        include: PERMISSION_REQUEST_INCLUDE,
+      });
+
+      const currentActive = isSpecialPermissionsActiveNow(req.product, now);
+      await tx.product.update({
+        where: { id: req.productId },
+        data: {
+          specialPermissionsActive: true,
+          specialCommissionPercent: new Prisma.Decimal(approvedPct),
+          specialPermissionsStartsAt: startsAt,
+          specialPermissionsExpiresAt: expiresAt,
+          exposeStoreName: req.requestBrand || (currentActive && req.product.exposeStoreName),
+          exposeStorePhone: req.requestContact || (currentActive && req.product.exposeStorePhone),
+          exposeStoreAddress:
+            req.requestAddress || (currentActive && req.product.exposeStoreAddress),
+          exposeStoreSocialLinks:
+            req.requestSocialLinks || (currentActive && req.product.exposeStoreSocialLinks),
+          isFeatured: req.requestFeatured || (currentActive && req.product.isFeatured),
+        },
+      });
+
+      return updatedReq;
+    });
+
+    await this.auditService.record({
+      userId: actor.id,
+      module: 'products',
+      action: 'PRODUCT_PERMISSION_REQUEST_APPROVED',
+      entityName: 'ProductPermissionRequest',
+      entityId: req.id,
+      outcome: 'success',
+      after: {
+        productId: req.productId,
+        approvedCommissionPercent: approvedPct,
+        durationDays,
+        expiresAt: expiresAt.toISOString(),
+      },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+
+    await this.notificationsService.notifyInternal({
+      userId: req.requestedById,
+      eventType: 'PRODUCT_PERMISSION_REQUEST_REVIEWED',
+      subject: `Permisos especiales aprobados: ${req.product.name}`,
+      bodyRendered: `Se aprobaron los permisos especiales para "${req.product.name}" con comisión diferencial del ${approvedPct}% y vigencia de ${durationDays} días (hasta ${expiresAt.toLocaleDateString('es-CO')}).`,
+    });
+
+    return this.mapPermissionRequest(approved);
+  }
+
+  async extendSpecialPermissions(
+    productId: string,
+    input: ExtendProductSpecialPermissionsInput,
+    actor: AuthenticatedUser,
+    meta: RequestMeta,
+  ): Promise<ProductItem> {
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, deletedAt: null },
+      include: { store: { select: PRODUCT_STORE_SELECT } },
+    });
+    if (!product) {
+      throw new NotFoundException({
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Producto no encontrado.',
+      });
+    }
+
+    const lastApprovedOrExpired = await this.prisma.productPermissionRequest.findFirst({
+      where: {
+        productId,
+        status: {
+          in: [
+            ProductPermissionRequestStatus.aprobada,
+            ProductPermissionRequestStatus.expirada,
+          ],
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const hasCurrentFlags =
+      product.specialPermissionsActive ||
+      product.exposeStoreName ||
+      product.exposeStorePhone ||
+      product.exposeStoreAddress ||
+      product.exposeStoreSocialLinks ||
+      product.isFeatured;
+
+    if (!hasCurrentFlags && !lastApprovedOrExpired) {
+      throw new BadRequestException({
+        code: 'NO_SPECIAL_PERMISSIONS_TO_EXTEND',
+        message: 'Este producto no tiene permisos especiales previos ni activos para extender.',
+      });
+    }
+
+    const now = new Date();
+    const baseDate =
+      product.specialPermissionsExpiresAt && product.specialPermissionsExpiresAt > now
+        ? product.specialPermissionsExpiresAt
+        : now;
+    const nextExpiresAt = addDays(baseDate, input.extraDays);
+    const tariffs = await this.tariffsService.getGlobalTariffConfig();
+
+    const storeBasePct =
+      !product.store || product.store.isOfficial
+        ? 0
+        : product.store.useGlobalCommission
+          ? tariffs.storeDefaultCommissionPercent
+          : Number(product.store.commissionPercent ?? tariffs.storeDefaultCommissionPercent);
+    const fallbackPct = Math.min(
+      100,
+      round2(storeBasePct + (tariffs.productSpecialCommissionSurchargePercent ?? 3)),
+    );
+
+    const nextPct =
+      input.commissionPercent !== undefined && input.commissionPercent !== null
+        ? input.commissionPercent
+        : product.specialCommissionPercent !== null
+          ? Number(product.specialCommissionPercent)
+          : lastApprovedOrExpired?.approvedCommissionPercent !== null &&
+              lastApprovedOrExpired?.approvedCommissionPercent !== undefined
+            ? Number(lastApprovedOrExpired.approvedCommissionPercent)
+            : fallbackPct;
+
+    const restoreFromLast =
+      !product.specialPermissionsActive && Boolean(lastApprovedOrExpired);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.product.update({
+        where: { id: productId },
+        data: {
+          specialPermissionsActive: true,
+          specialCommissionPercent: new Prisma.Decimal(nextPct),
+          specialPermissionsStartsAt: product.specialPermissionsStartsAt ?? now,
+          specialPermissionsExpiresAt: nextExpiresAt,
+          ...(restoreFromLast && lastApprovedOrExpired
+            ? {
+                exposeStoreName: lastApprovedOrExpired.requestBrand || product.exposeStoreName,
+                exposeStorePhone: lastApprovedOrExpired.requestContact || product.exposeStorePhone,
+                exposeStoreAddress:
+                  lastApprovedOrExpired.requestAddress || product.exposeStoreAddress,
+                exposeStoreSocialLinks:
+                  lastApprovedOrExpired.requestSocialLinks || product.exposeStoreSocialLinks,
+                isFeatured: lastApprovedOrExpired.requestFeatured || product.isFeatured,
+              }
+            : {}),
+        },
+      });
+
+      if (lastApprovedOrExpired) {
+        await tx.productPermissionRequest.update({
+          where: { id: lastApprovedOrExpired.id },
+          data: {
+            status: ProductPermissionRequestStatus.aprobada,
+            approvedCommissionPercent: new Prisma.Decimal(nextPct),
+            durationDays: lastApprovedOrExpired.durationDays + input.extraDays,
+            expiresAt: nextExpiresAt,
+            reviewNotes: input.notes?.trim()
+              ? `${lastApprovedOrExpired.reviewNotes ? `${lastApprovedOrExpired.reviewNotes}\n` : ''}Extensión (+${input.extraDays} días): ${input.notes.trim()}`
+              : lastApprovedOrExpired.reviewNotes,
+          },
+        });
+      }
+    });
+
+    await this.auditService.record({
+      userId: actor.id,
+      module: 'products',
+      action: 'PRODUCT_SPECIAL_PERMISSIONS_EXTENDED',
+      entityName: 'Product',
+      entityId: productId,
+      outcome: 'success',
+      after: {
+        extraDays: input.extraDays,
+        commissionPercent: nextPct,
+        expiresAt: nextExpiresAt.toISOString(),
+      },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+
+    if (product.store?.userId) {
+      await this.notificationsService.notifyInternal({
+        userId: product.store.userId,
+        eventType: 'PRODUCT_SPECIAL_PERMISSIONS_EXTENDED',
+        subject: `Vigencia extendida: ${product.name}`,
+        bodyRendered: `Los permisos especiales de "${product.name}" se extendieron por +${input.extraDays} días (vigentes hasta ${nextExpiresAt.toLocaleDateString('es-CO')}) con comisión del ${nextPct}%.`,
+      });
+    }
+
+    return this.findProductByIdAdmin(productId, actor);
+  }
+
+  async revokeSpecialPermissions(
+    productId: string,
+    input: RevokeProductSpecialPermissionsInput,
+    actor: AuthenticatedUser,
+    meta: RequestMeta,
+  ): Promise<ProductItem> {
+    const isAdmin =
+      actor.permissionSet.has(PERMISSIONS.STORES_APPROVE) ||
+      actor.permissionSet.has(PERMISSIONS.PRODUCTS_UPDATE);
+
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, deletedAt: null },
+      include: { store: { select: PRODUCT_STORE_SELECT } },
+    });
+    if (!product) {
+      throw new NotFoundException({
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Producto no encontrado.',
+      });
+    }
+
+    if (!isAdmin && (!product.store || product.store.userId !== actor.id)) {
+      throw new ForbiddenException({
+        code: 'STORE_OWNERSHIP_REQUIRED',
+        message: 'Solo puedes desactivar permisos especiales en productos de tus tiendas.',
+      });
+    }
+
+    await this.prisma.$transaction([
+      this.prisma.product.update({
+        where: { id: productId },
+        data: {
+          specialPermissionsActive: false,
+          exposeStoreName: false,
+          exposeStorePhone: false,
+          exposeStoreAddress: false,
+          exposeStoreSocialLinks: false,
+          isFeatured: false,
+          specialCommissionPercent: null,
+        },
+      }),
+      this.prisma.productPermissionRequest.updateMany({
+        where: {
+          productId,
+          status: ProductPermissionRequestStatus.aprobada,
+        },
+        data: {
+          status: ProductPermissionRequestStatus.revocada,
+          ...(input.reason?.trim() ? { reviewNotes: input.reason.trim() } : {}),
+        },
+      }),
+    ]);
+
+    await this.auditService.record({
+      userId: actor.id,
+      module: 'products',
+      action: 'PRODUCT_SPECIAL_PERMISSIONS_REVOKED',
+      entityName: 'Product',
+      entityId: productId,
+      outcome: 'success',
+      after: { reason: input.reason?.trim() || null },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+
+    if (product.store?.userId && product.store.userId !== actor.id) {
+      await this.notificationsService.notifyInternal({
+        userId: product.store.userId,
+        eventType: 'PRODUCT_SPECIAL_PERMISSIONS_REVOKED',
+        subject: `Permisos especiales desactivados: ${product.name}`,
+        bodyRendered: `Se desactivaron los permisos especiales de "${product.name}". El producto volvió a heredar los permisos y comisión estándar de tu tienda.`,
+      });
+    }
+
+    return this.findProductByIdAdmin(productId, actor);
+  }
+
+  private mapPermissionRequest(r: PermissionRequestWithRelations): ProductPermissionRequestItem {
+    const profileName = r.requestedBy.profile
+      ? `${r.requestedBy.profile.firstName} ${r.requestedBy.profile.lastName}`.trim()
+      : r.requestedBy.email;
+    return {
+      id: r.id,
+      productId: r.productId,
+      productName: r.product.name,
+      productSku: r.product.sku,
+      storeId: r.storeId,
+      storeName: r.store.name,
+      requestedByName: profileName || r.requestedBy.email,
+      requestedByEmail: r.requestedBy.email,
+      requestBrand: r.requestBrand,
+      requestContact: r.requestContact,
+      requestAddress: r.requestAddress,
+      requestSocialLinks: r.requestSocialLinks,
+      requestFeatured: r.requestFeatured,
+      justification: r.justification,
+      status: r.status as SharedProductPermissionRequestStatus,
+      proposedCommissionPercent: Number(r.proposedCommissionPercent),
+      approvedCommissionPercent:
+        r.approvedCommissionPercent !== null ? Number(r.approvedCommissionPercent) : null,
+      durationDays: r.durationDays,
+      startsAt: r.startsAt ? r.startsAt.toISOString() : null,
+      expiresAt: r.expiresAt ? r.expiresAt.toISOString() : null,
+      reviewNotes: r.reviewNotes,
+      reviewedAt: r.reviewedAt ? r.reviewedAt.toISOString() : null,
+      createdAt: r.createdAt.toISOString(),
+    };
+  }
+
   private mapProduct(
     p: {
       id: string;
@@ -863,6 +1712,11 @@ export class ProductsService {
       exposeStoreName: boolean;
       exposeStorePhone: boolean;
       exposeStoreAddress: boolean;
+      exposeStoreSocialLinks: boolean;
+      specialPermissionsActive: boolean;
+      specialCommissionPercent: Prisma.Decimal | null;
+      specialPermissionsStartsAt: Date | null;
+      specialPermissionsExpiresAt: Date | null;
       createdAt: Date;
       updatedAt: Date;
       store: {
@@ -875,6 +1729,9 @@ export class ProductsService {
         contactPhone: string | null;
         contactWhatsapp: string | null;
         socialLinks: Prisma.JsonValue | null;
+        isOfficial?: boolean;
+        useGlobalCommission?: boolean;
+        commissionPercent?: Prisma.Decimal | null;
         showBrandPublicly: boolean;
         showContactPublicly: boolean;
         showAddressPublicly: boolean;
@@ -898,24 +1755,108 @@ export class ProductsService {
         inventory: { id: string; stockActual: number } | null;
       }>;
       inventories: Array<{ id: string; variantId: string | null; stockActual: number }>;
+      permissionRequests?: PermissionRequestWithRelations[];
     },
     publicOnly: boolean,
+    tariffs?: GlobalTariffConfig,
   ): ProductItem {
+    const now = new Date();
     const baseInventory = p.inventories.find((inv) => inv.variantId === null);
     const totalStock = p.inventories.reduce((acc, inv) => acc + inv.stockActual, 0);
     const price = Number(p.price);
     const promoPrice = p.promoPrice !== null ? Number(p.promoPrice) : null;
 
-    const showBrand = !publicOnly || Boolean(p.store?.showBrandPublicly || p.exposeStoreName);
-    const showContact = !publicOnly || Boolean(p.store?.showContactPublicly || p.exposeStorePhone);
-    const showAddress = !publicOnly || Boolean(p.store?.showAddressPublicly || p.exposeStoreAddress);
-    const showSocial = !publicOnly || Boolean(p.store?.showSocialLinksPublicly);
+    const specialActive = isSpecialPermissionsActiveNow(p, now);
+    const specialExpired = Boolean(
+      p.specialPermissionsActive &&
+        p.specialPermissionsExpiresAt &&
+        p.specialPermissionsExpiresAt <= now,
+    );
+
+    const inheritedBrand = Boolean(p.store?.showBrandPublicly);
+    const inheritedContact = Boolean(p.store?.showContactPublicly);
+    const inheritedAddress = Boolean(p.store?.showAddressPublicly);
+    const inheritedSocial = Boolean(p.store?.showSocialLinksPublicly);
+
+    const effBrand = inheritedBrand || Boolean(specialActive && p.exposeStoreName);
+    const effContact = inheritedContact || Boolean(specialActive && p.exposeStorePhone);
+    const effAddress = inheritedAddress || Boolean(specialActive && p.exposeStoreAddress);
+    const effSocial = inheritedSocial || Boolean(specialActive && p.exposeStoreSocialLinks);
+    const effFeatured = Boolean(p.isFeatured && (!p.specialPermissionsExpiresAt || specialActive));
+
+    const showBrand = !publicOnly || effBrand;
+    const showContact = !publicOnly || effContact;
+    const showAddress = !publicOnly || effAddress;
+    const showSocial = !publicOnly || effSocial;
+
     const parsedSocial =
       p.store?.socialLinks &&
       typeof p.store.socialLinks === 'object' &&
       !Array.isArray(p.store.socialLinks)
         ? (p.store.socialLinks as Record<string, string>)
         : null;
+
+    const defaultGlobalPct = tariffs?.storeDefaultCommissionPercent ?? 10;
+    const storeBasePct =
+      !p.store || p.store.isOfficial
+        ? 0
+        : p.store.useGlobalCommission
+          ? defaultGlobalPct
+          : Number(p.store.commissionPercent ?? defaultGlobalPct);
+    const specialPct =
+      p.specialCommissionPercent !== null ? Number(p.specialCommissionPercent) : null;
+    const effectiveCommissionPct =
+      specialActive && specialPct !== null ? specialPct : storeBasePct;
+
+    const daysRemaining =
+      specialActive && p.specialPermissionsExpiresAt
+        ? Math.max(
+            0,
+            Math.ceil((p.specialPermissionsExpiresAt.getTime() - now.getTime()) / 86_400_000),
+          )
+        : null;
+
+    const pendingReq = p.permissionRequests?.[0]
+      ? this.mapPermissionRequest(p.permissionRequests[0])
+      : null;
+
+    const permissionsSummary: ProductPermissionsSummary | undefined = !publicOnly
+      ? {
+          storeBaseCommissionPercent: storeBasePct,
+          effectiveCommissionPercent: effectiveCommissionPct,
+          inheritedFromStore: {
+            showBrandPublicly: inheritedBrand,
+            showContactPublicly: inheritedContact,
+            showAddressPublicly: inheritedAddress,
+            showSocialLinksPublicly: inheritedSocial,
+          },
+          specialPermissions: {
+            active: specialActive,
+            isExpired: specialExpired,
+            exposeStoreName: p.exposeStoreName,
+            exposeStorePhone: p.exposeStorePhone,
+            exposeStoreAddress: p.exposeStoreAddress,
+            exposeStoreSocialLinks: p.exposeStoreSocialLinks,
+            isFeatured: p.isFeatured,
+            commissionPercent: specialPct,
+            startsAt: p.specialPermissionsStartsAt
+              ? p.specialPermissionsStartsAt.toISOString()
+              : null,
+            expiresAt: p.specialPermissionsExpiresAt
+              ? p.specialPermissionsExpiresAt.toISOString()
+              : null,
+            daysRemaining,
+          },
+          effective: {
+            showBrandPublicly: effBrand,
+            showContactPublicly: effContact,
+            showAddressPublicly: effAddress,
+            showSocialLinksPublicly: effSocial,
+            isFeatured: effFeatured,
+          },
+          pendingRequest: pendingReq,
+        }
+      : undefined;
 
     return {
       id: p.id,
@@ -933,6 +1874,16 @@ export class ProductsService {
             exposeStoreName: p.exposeStoreName,
             exposeStorePhone: p.exposeStorePhone,
             exposeStoreAddress: p.exposeStoreAddress,
+            exposeStoreSocialLinks: p.exposeStoreSocialLinks,
+            specialPermissionsActive: specialActive,
+            specialCommissionPercent: specialPct,
+            specialPermissionsStartsAt: p.specialPermissionsStartsAt
+              ? p.specialPermissionsStartsAt.toISOString()
+              : null,
+            specialPermissionsExpiresAt: p.specialPermissionsExpiresAt
+              ? p.specialPermissionsExpiresAt.toISOString()
+              : null,
+            permissionsSummary,
           }
         : {}),
       ratingAvg: Number(p.ratingAvg),
@@ -954,7 +1905,7 @@ export class ProductsService {
       regulatoryNote: p.regulatoryNote,
       status: p.status,
       isVisible: p.isVisible,
-      isFeatured: p.isFeatured,
+      isFeatured: publicOnly ? effFeatured : p.isFeatured,
       totalStock,
       baseInventoryId: baseInventory?.id ?? null,
       images: p.images,

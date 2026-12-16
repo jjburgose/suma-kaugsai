@@ -176,6 +176,7 @@ export class OrdersService {
           quantity: number;
           unitPrice: number;
           lineTotal: number;
+          commissionPercentSnapshot: number | null;
         }> = [];
 
         for (const item of consolidatedItems) {
@@ -233,6 +234,13 @@ export class OrdersService {
             inventoryId = baseInv.id;
           }
 
+          const nowSnap = new Date();
+          const hasActiveSpecialCommission = Boolean(
+            product.specialPermissionsActive &&
+              product.specialCommissionPercent !== null &&
+              (!product.specialPermissionsExpiresAt || product.specialPermissionsExpiresAt > nowSnap),
+          );
+
           resolvedLines.push({
             storeId: product.storeId ?? null,
             productId: product.id,
@@ -243,6 +251,9 @@ export class OrdersService {
             quantity: item.quantity,
             unitPrice,
             lineTotal: unitPrice * item.quantity,
+            commissionPercentSnapshot: hasActiveSpecialCommission
+              ? Number(product.specialCommissionPercent)
+              : null,
           });
         }
 
@@ -311,6 +322,7 @@ export class OrdersService {
                 quantity: l.quantity,
                 unitPrice: l.unitPrice,
                 lineTotal: l.lineTotal,
+                commissionPercentSnapshot: l.commissionPercentSnapshot,
               })),
             },
           },
@@ -450,6 +462,7 @@ export class OrdersService {
           quantity: number;
           unitPrice: number;
           lineTotal: number;
+          commissionPercentSnapshot: number | null;
         }> = [];
 
         for (const item of cart.items) {
@@ -508,6 +521,13 @@ export class OrdersService {
             inventoryId = baseInv.id;
           }
 
+          const nowSnap = new Date();
+          const hasActiveSpecialCommission = Boolean(
+            product.specialPermissionsActive &&
+              product.specialCommissionPercent !== null &&
+              (!product.specialPermissionsExpiresAt || product.specialPermissionsExpiresAt > nowSnap),
+          );
+
           resolvedLines.push({
             storeKey: product.storeId ?? 'official',
             storeId: product.storeId ?? null,
@@ -522,6 +542,9 @@ export class OrdersService {
             quantity: item.quantity,
             unitPrice,
             lineTotal: unitPrice * item.quantity,
+            commissionPercentSnapshot: hasActiveSpecialCommission
+              ? Number(product.specialCommissionPercent)
+              : null,
           });
         }
 
@@ -637,6 +660,7 @@ export class OrdersService {
                   quantity: l.quantity,
                   unitPrice: l.unitPrice,
                   lineTotal: l.lineTotal,
+                  commissionPercentSnapshot: l.commissionPercentSnapshot,
                 })),
               },
             },

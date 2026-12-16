@@ -5,11 +5,13 @@ import type {
   PublicStoreCard,
   PublicStoreDetail,
   StoreAdminItem,
+  SyncStoresGlobalPermissionsResult,
 } from '@suma-kaugsai/shared-types';
 import type {
   CreateMarketplaceAddonInput,
   CreateStoreInput,
   RequestEntityAddonsInput,
+  SyncStoresGlobalPermissionsInput,
   UpdateGlobalTariffsInput,
   UpdateMarketplaceAddonInput,
   UpdateStoreGovernanceInput,
@@ -43,6 +45,15 @@ export const storesApi = {
   updateGlobalTariffs(input: UpdateGlobalTariffsInput): Promise<GlobalTariffConfig> {
     return apiRequest<GlobalTariffConfig>('/marketplace/tariffs', {
       method: 'PUT',
+      body: JSON.stringify(input),
+    });
+  },
+
+  syncStoresGlobalPermissions(
+    input: SyncStoresGlobalPermissionsInput,
+  ): Promise<SyncStoresGlobalPermissionsResult> {
+    return apiRequest<SyncStoresGlobalPermissionsResult>('/marketplace/tariffs/sync-stores', {
+      method: 'POST',
       body: JSON.stringify(input),
     });
   },

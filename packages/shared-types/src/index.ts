@@ -831,6 +831,12 @@ export interface ProductItem {
   exposeStoreName?: boolean;
   exposeStorePhone?: boolean;
   exposeStoreAddress?: boolean;
+  exposeStoreSocialLinks?: boolean;
+  specialPermissionsActive?: boolean;
+  specialCommissionPercent?: number | null;
+  specialPermissionsStartsAt?: string | null;
+  specialPermissionsExpiresAt?: string | null;
+  permissionsSummary?: ProductPermissionsSummary;
   ratingAvg?: number;
   ratingCount?: number;
   categoryId: string;
@@ -1691,6 +1697,91 @@ export const ADDON_SUBSCRIPTION_STATUSES = [
 ] as const;
 export type AddonSubscriptionStatus = (typeof ADDON_SUBSCRIPTION_STATUSES)[number];
 
+export const PRODUCT_PERMISSION_REQUEST_STATUSES = [
+  'pendiente_revision',
+  'aprobada',
+  'rechazada',
+  'expirada',
+  'revocada',
+] as const;
+export type ProductPermissionRequestStatus =
+  (typeof PRODUCT_PERMISSION_REQUEST_STATUSES)[number];
+
+export interface StoreDefaultPermissionsConfig {
+  showBrandPublicly: boolean;
+  showContactPublicly: boolean;
+  showAddressPublicly: boolean;
+  showSocialLinksPublicly: boolean;
+  capabilities: StoreCapabilities;
+}
+
+export interface SyncStoresGlobalPermissionsResult {
+  dryRun: boolean;
+  totalEvaluated: number;
+  syncedCount: number;
+  skippedCount: number;
+  syncedStores: Array<{ id: string; name: string }>;
+  skippedStores: Array<{ id: string; name: string; reason: string }>;
+}
+
+export interface ProductPermissionRequestItem {
+  id: string;
+  productId: string;
+  productName: string;
+  productSku: string;
+  storeId: string;
+  storeName: string;
+  requestedByName: string;
+  requestedByEmail: string;
+  requestBrand: boolean;
+  requestContact: boolean;
+  requestAddress: boolean;
+  requestSocialLinks: boolean;
+  requestFeatured: boolean;
+  justification: string | null;
+  status: ProductPermissionRequestStatus;
+  proposedCommissionPercent: number;
+  approvedCommissionPercent: number | null;
+  durationDays: number;
+  startsAt: string | null;
+  expiresAt: string | null;
+  reviewNotes: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+}
+
+export interface ProductPermissionsSummary {
+  storeBaseCommissionPercent: number;
+  effectiveCommissionPercent: number;
+  inheritedFromStore: {
+    showBrandPublicly: boolean;
+    showContactPublicly: boolean;
+    showAddressPublicly: boolean;
+    showSocialLinksPublicly: boolean;
+  };
+  specialPermissions: {
+    active: boolean;
+    isExpired: boolean;
+    exposeStoreName: boolean;
+    exposeStorePhone: boolean;
+    exposeStoreAddress: boolean;
+    exposeStoreSocialLinks: boolean;
+    isFeatured: boolean;
+    commissionPercent: number | null;
+    startsAt: string | null;
+    expiresAt: string | null;
+    daysRemaining: number | null;
+  };
+  effective: {
+    showBrandPublicly: boolean;
+    showContactPublicly: boolean;
+    showAddressPublicly: boolean;
+    showSocialLinksPublicly: boolean;
+    isFeatured: boolean;
+  };
+  pendingRequest: ProductPermissionRequestItem | null;
+}
+
 export interface GlobalTariffConfig {
   currency: string;
   storeDefaultCommissionPercent: number;
@@ -1699,6 +1790,9 @@ export interface GlobalTariffConfig {
   cabinDefaultFixedFee: number;
   requireStoreApproval: boolean;
   requireCabinHostApproval: boolean;
+  storeDefaultPermissions?: StoreDefaultPermissionsConfig;
+  productSpecialCommissionSurchargePercent?: number;
+  productSpecialDefaultDurationDays?: number;
 }
 
 export interface MarketplaceAddonAdminItem {

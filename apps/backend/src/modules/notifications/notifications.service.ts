@@ -69,6 +69,11 @@ export function resolveNotificationActionUrl(
   const evt = (eventType || '').toUpperCase();
   const text = `${subject ?? ''} ${bodyRendered ?? ''}`.toUpperCase();
 
+  // Permisos especiales de productos
+  if (evt.includes('PRODUCT_PERMISSION') || evt.includes('PRODUCT_SPECIAL_PERMISSIONS')) {
+    return '/admin/productos';
+  }
+
   // Reseñas y moderación
   if (evt.includes('ADMIN_REVIEW') || evt.includes('REVIEW_PENDING') || evt.includes('REVIEW_MODERAT')) {
     return '/admin/resenas';

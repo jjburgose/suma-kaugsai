@@ -651,17 +651,28 @@ export class ReviewsService {
       salesAgg.map((row) => [row.productId, Number(row._sum.quantity ?? 0)]),
     );
 
+    const now = new Date();
     const mapped: HomeRankedProductItem[] = products.map((p) => {
       const baseInventory = p.inventories.find((inv) => inv.variantId === null);
       const totalStock = p.inventories.reduce((acc, inv) => acc + inv.stockActual, 0);
       const price = Number(p.price);
       const promoPrice = p.promoPrice !== null ? Number(p.promoPrice) : null;
 
-      // Privacidad estricta: solo exponer marca/contactos/redes si el admin de Suma Kaugsai lo autorizó
-      const showBrand = Boolean(p.store?.showBrandPublicly || p.exposeStoreName);
-      const showContact = Boolean(p.store?.showContactPublicly || p.exposeStorePhone);
-      const showAddress = Boolean(p.store?.showAddressPublicly || p.exposeStoreAddress);
-      const showSocial = Boolean(p.store?.showSocialLinksPublicly);
+      // Privacidad estricta: solo exponer marca/contactos/redes si el admin de Suma Kaugsai lo autorizó y sigue vigente
+      const specialActive = Boolean(
+        p.specialPermissionsActive &&
+          (!p.specialPermissionsExpiresAt || p.specialPermissionsExpiresAt > now),
+      );
+      const showBrand = Boolean(p.store?.showBrandPublicly || (specialActive && p.exposeStoreName));
+      const showContact = Boolean(
+        p.store?.showContactPublicly || (specialActive && p.exposeStorePhone),
+      );
+      const showAddress = Boolean(
+        p.store?.showAddressPublicly || (specialActive && p.exposeStoreAddress),
+      );
+      const showSocial = Boolean(
+        p.store?.showSocialLinksPublicly || (specialActive && p.exposeStoreSocialLinks),
+      );
 
       const item: ProductItem = {
         id: p.id,

@@ -493,11 +493,16 @@ sudo tee /etc/apache2/sites-available/suma-kaugsai.conf > /dev/null << 'EOF'
     ProxyTimeout 60
     LimitRequestBody 10485760
 
-    # Cabeceras de seguridad
+    # Cabeceras de seguridad (camera=(self) permite escáner QR en /admin/eventos-culturales)
     Header always set X-Frame-Options "SAMEORIGIN"
     Header always set X-Content-Type-Options "nosniff"
     Header always set Referrer-Policy "strict-origin-when-cross-origin"
-    Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+    Header always set Permissions-Policy "camera=(self), microphone=(), geolocation=()"
+
+    # Bloquear escaneos de bots a Server Actions (la app no usa Next-Action)
+    RewriteEngine On
+    RewriteCond %{HTTP:Next-Action} .+
+    RewriteRule ^ - [F,L]
 
     # Backend NestJS (/api/*) — DEBE ir antes que "/"
     ProxyPass /api/ http://127.0.0.1:4000/api/
@@ -638,6 +643,8 @@ pnpm --filter @suma-kaugsai/shared-validation build
 pnpm db:generate
 pnpm db:migrate:deploy
 pnpm db:seed
+# Opcional: cargar o actualizar los 6 datos de prueba idempotentes por servicio (usar clave fuerte)
+# DEMO_SEED_PASSWORD='TuPasswordDemoFuerte2026!' pnpm db:seed:demo
 
 pnpm --filter @suma-kaugsai/backend build
 pnpm --filter @suma-kaugsai/frontend build
@@ -678,7 +685,7 @@ pm2 status
 
 ## 16. Datos de Conexión SSH y Estado Actual del Servidor de Producción
 
-> **Fecha de última verificación:** 13 de diciembre de 2026  
+> **Fecha de última actualización del repositorio:** 16 de diciembre de 2026  
 > **Estado general:** En línea y verificado sobre **HTTPS** en **`https://sumakaugsai.nexuscloud.com.co`** (`HTTP/1.1 200 OK` y `/api/health` con `database: "connected"`).
 
 ### A. Ficha de Conexión SSH y Rutas del Servidor (para próximos despliegues)
@@ -702,7 +709,7 @@ pm2 status
 | **Certificado SSL (Let's Encrypt)** | `/etc/letsencrypt/live/sumakaugsai.nexuscloud.com.co/{fullchain.pem,privkey.pem}` |
 | **Vigencia actual del certificado SSL** | Hasta **2027-03-13** (emitido por desafío manual **DNS-01** con cuenta Certbot `64bcfb3e7b68f3ae68cf32e724d2eb97`) |
 | **Logs Apache** | `/var/log/apache2/suma-kaugsai-error.log` y `suma-kaugsai-access.log` |
-| **Base de datos** | MariaDB local (`127.0.0.1:3306`, BD `suma_kaugsai`, **7 migraciones Prisma aplicadas**) |
+| **Base de datos** | MariaDB local (`127.0.0.1:3306`, BD `suma_kaugsai`, **11 migraciones Prisma en `main`**) |
 
 **Conexión rápida desde Windows (PuTTY o terminal OpenSSH):**
 - **Con PuTTY:** Host `pioxii@185.240.88.10`, puerto `22`, *Connection → SSH → Auth → Credentials → Private key file*: seleccionar `PuttyPrivEdDsaKey.ppk`.
@@ -719,6 +726,7 @@ pm2 status
   pnpm db:seed
   pnpm --filter @suma-kaugsai/backend build
   pnpm --filter @suma-kaugsai/frontend build
+  rm -rf apps/frontend/.next/standalone/apps/frontend/.next/static
   cp -r apps/frontend/.next/static apps/frontend/.next/standalone/apps/frontend/.next/static
   cp -r apps/frontend/public apps/frontend/.next/standalone/apps/frontend/public
   pm2 reload ecosystem.config.cjs && pm2 save && pm2 status
@@ -726,7 +734,7 @@ pm2 status
 
 ### B. Estado de Infraestructura, Dominio y Seguridad
 
-La aplicación está actualizada con las **6 fases completas del Marketplace Multi-Tienda Artesanal y Cabañas**, las mejoras operativas de Ceremonias, Malocas, Pedidos y Privacidad, y la **paginación global configurable (6 por página por defecto) + visibilidad modular por servicio** (*Ceremonias, Cabañas, Taitas y Tienda Artesanal* sincronizados en menú, portada, carrito flotante y pie de página, más bloque paginado *Nuestros Taitas*) (**7 migraciones Prisma aplicadas**, 121 permisos, 7 roles, 43 rutas Next.js standalone, 8/8 suites y 36/36 pruebas unitarias aprobadas), con arranque automático (`mariadb`, `apache2`, `pm2-deploy`):
+La aplicación incluye el **Marketplace Multi-Tienda Artesanal y Cabañas**, la **expansión de Eventos Culturales, Limpias Espirituales y Memorias**, **códigos QR reales y check-in**, y el sistema **Global → Tienda → Producto de permisos especiales con vigencia automática de 30 días y comisión diferencial por ítem** (**11 migraciones Prisma**, 145 permisos, 8 roles, 12/12 suites y 57/57 pruebas unitarias aprobadas), con arranque automático (`mariadb`, `apache2`, `pm2-deploy`):
 
 - [x] **Registro DNS `A`** de `sumakaugsai.nexuscloud.com.co` apuntando a `185.240.88.10` verificado globalmente.
 - [x] **Certificado HTTPS Let's Encrypt emitido** y activo en `/etc/apache2/sites-available/sumakaugsai.nexuscloud.com.co-le-ssl.conf` (`:443`, `RequestHeader set X-Forwarded-Proto "https"` y cabeceras de seguridad).

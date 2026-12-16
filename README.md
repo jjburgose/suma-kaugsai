@@ -57,9 +57,21 @@ Plataforma web y móvil integral para la Maloca de sanación ancestral **Suma Ka
 - **Fase 4 — Memorias de Suma Kaugsai (`20261214130000_add_memories_module`):** Memorias vinculadas estrictamente (XOR) a una **Ceremonia** o a un **Evento Cultural**; la vista pública `/memorias` lista únicamente encuentros que tienen memorias publicadas; soporte multimedia con **fotos locales (lightbox 1:1)** e incrustaciones validadas anti-XSS de **Flickr**, **YouTube (`youtube-nocookie`)** y **SoundCloud**; gestión exclusiva para **Administradores, Colaboradores y Taitas** en `/admin/memorias`.
 - **Fase 5 — Validación Integral:** **11/11 suites unitarias (49/49 pruebas aprobadas)**, `typecheck` en `backend`, `frontend` y `mobile` y `ESLint` en verde.
 
+### Mejoras Operativas, Códigos QR y Permisos Jerárquicos de Productos (Completadas)
+- **Códigos QR Reales y Control de Ingreso/Entrega:**
+  - Tickets PNG y PDF de **Eventos Culturales** con código QR real (`SUMA:EVT:<CODE>`, sin datos sensibles ni médicos), confirmaciones en vivo en `/eventos-culturales/[slug]` y `/mi-cuenta`, y **check-in por QR** (`POST /cultural-events/admin/:id/check-in-qr`) con escáner por cámara o lector USB/manual.
+  - Códigos QR de llegada a Maloca para reservas confirmadas de **Ceremonias** (`SUMA:RES:<CODE>`), QR de recogida en Maloca para pedidos (`SUMA:ORD:<CODE>`) y descarga de **afiches QR** en `/admin/eventos-culturales` y `/admin/memorias`.
+- **Panel Operativo de Eventos Culturales y Limpias Espirituales:**
+  - KPIs en vivo (*Activos, Finalizados, Inscritos, Confirmados, Asistieron, Cancelados*), pestañas *Activos* / *Finalizados*, buscador, paginación, exportación Excel `.xlsx`, impresión limpia de listados de asistentes, cancelación/reactivación de asistencias y datos de contacto destacados.
+  - Tarjetas de **Limpias Espirituales** en `/admin/limpias-espirituales` y `/mi-cuenta` con franja destacada inferior del Taita asignado y enlaces clicables de teléfono y correo.
+- **Permisos Jerárquicos Global → Tienda → Producto (`20261216100000_product_permissions_and_vigency`):**
+  - Plantilla global de permisos iniciales para tiendas nuevas en `/admin/configuracion` (*Tarifas y Permisos*) con aplicación exclusiva a tiendas nuevas y botón **"Sincronizar tiendas existentes"** con vista previa (`dryRun`) y protección automática de tienda oficial, tiendas con planes mensuales activos y tarifas personalizadas (`POST /marketplace/tariffs/sync-stores`).
+  - Herencia automática Tienda → Producto y flujo de **solicitud de permisos especiales por producto** en `/admin/productos` (modal en 3 pestañas + bandeja de solicitudes), regla anti-doble cobro si el permiso ya existe en tienda, **comisión diferencial por línea (`OrderItem`)** liquidada en `PartnerLedgerEntry`, **vigencia estándar de 30 días** con desactivación automática y notificación al vencer, y extensión/revocación manual.
+  - Validación completa: **12/12 suites unitarias (57/57 pruebas aprobadas)**, `typecheck` en `backend`, `frontend` y `mobile`, `next lint` y `nest build` en verde.
+
 ### Estado de Producción
 - **Dominio oficial HTTPS:** `https://sumakaugsai.nexuscloud.com.co` (`200 OK`, certificado Let's Encrypt válido hasta **2027-03-13**) · API Health: `https://sumakaugsai.nexuscloud.com.co/api/health`.
-- **Servidor activo:** Ubuntu Server 26.04.1 LTS (`185.240.88.10`, IP interna `192.168.101.2`, `/var/www/suma-kaugsai`) con **Apache2 (`:443`) + PM2 (`pm2-deploy`) + MariaDB**, actualizado y verificado en producción (**7 migraciones aplicadas**, 121 permisos, 7 roles, 43 rutas Next.js standalone, `COOKIE_SECURE=true` y `CORS_ORIGINS` en HTTPS).
+- **Servidor activo:** Ubuntu Server 26.04.1 LTS (`185.240.88.10`, IP interna `192.168.101.2`, `/var/www/suma-kaugsai`) con **Apache2 (`:443`) + PM2 (`pm2-deploy`) + MariaDB** (**11 migraciones Prisma acumuladas en `main`**, **145 permisos**, **8 roles**, `COOKIE_SECURE=true` y `CORS_ORIGINS` en HTTPS).
 - **Conexión SSH y guía de despliegue:** Ver datos de conexión para futuros despliegues y lista de cierre en [`docs/MANUAL-DESPLIEGUE-UBUNTU-26.04.md`](./docs/MANUAL-DESPLIEGUE-UBUNTU-26.04.md).
 
 ## Instalación y Ejecución Local (Desarrollo)

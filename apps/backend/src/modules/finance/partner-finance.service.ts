@@ -78,20 +78,64 @@ export class PartnerFinanceService {
         where: { id: payment.orderId },
         include: {
           store: true,
+          items: {
+            select: {
+              productNameSnapshot: true,
+              lineTotal: true,
+              commissionPercentSnapshot: true,
+            },
+          },
         },
       });
       if (!order?.store || order.store.isOfficial) {
         return;
       }
 
-      const pct = order.store.useGlobalCommission
+      const storeBasePct = order.store.useGlobalCommission
         ? tariffs.storeDefaultCommissionPercent
         : Number(order.store.commissionPercent ?? tariffs.storeDefaultCommissionPercent);
       const fixedFee = order.store.useGlobalCommission
         ? tariffs.storeDefaultFixedFee
         : Number(order.store.fixedFeeAmount ?? tariffs.storeDefaultFixedFee);
 
-      const rawFee = round2((grossAmount * pct) / 100 + fixedFee);
+      const orderItems = order.items ?? [];
+      const hasSpecialLineRate = orderItems.some(
+        (item) => item.commissionPercentSnapshot !== null && item.commissionPercentSnapshot !== undefined,
+      );
+
+      let effectivePct = storeBasePct;
+      let rawVariableFee = round2((grossAmount * storeBasePct) / 100);
+      let extraNote = '';
+
+      if (hasSpecialLineRate && orderItems.length > 0) {
+        const itemsSubtotal = orderItems.reduce((sum, item) => sum + Number(item.lineTotal), 0);
+        const rawLinesCommission = orderItems.reduce((sum, item) => {
+          const itemPct =
+            item.commissionPercentSnapshot !== null && item.commissionPercentSnapshot !== undefined
+              ? Number(item.commissionPercentSnapshot)
+              : storeBasePct;
+          return sum + round2((Number(item.lineTotal) * itemPct) / 100);
+        }, 0);
+
+        const nonItemAmount = Math.max(0, round2(grossAmount - itemsSubtotal));
+        const nonItemFee = round2((nonItemAmount * storeBasePct) / 100);
+
+        // Si el pago fuera menor al subtotal (ej. descuento o pago parcial), escalamos proporcionalmente
+        const ratio =
+          itemsSubtotal > 0 && grossAmount < itemsSubtotal ? grossAmount / itemsSubtotal : 1;
+        rawVariableFee = round2(rawLinesCommission * ratio + nonItemFee);
+        effectivePct = grossAmount > 0 ? round2((rawVariableFee / grossAmount) * 100) : storeBasePct;
+
+        const specialItemsSummary = orderItems
+          .filter((i) => i.commissionPercentSnapshot !== null)
+          .map((i) => `${i.productNameSnapshot} (${Number(i.commissionPercentSnapshot)}%)`)
+          .join(', ');
+        if (specialItemsSummary) {
+          extraNote = ` · Comisión diferencial por producto: ${specialItemsSummary}`;
+        }
+      }
+
+      const rawFee = round2(rawVariableFee + fixedFee);
       const platformFeeAmount = Math.min(grossAmount, Math.max(0, rawFee));
       const netPartnerAmount = round2(Math.max(0, grossAmount - platformFeeAmount));
 
@@ -102,13 +146,13 @@ export class PartnerFinanceService {
           paymentId: payment.id,
           orderId: order.id,
           grossAmount: new Prisma.Decimal(grossAmount),
-          commissionPercentSnapshot: new Prisma.Decimal(pct),
+          commissionPercentSnapshot: new Prisma.Decimal(effectivePct),
           fixedFeeSnapshot: new Prisma.Decimal(fixedFee),
           platformFeeAmount: new Prisma.Decimal(platformFeeAmount),
           netPartnerAmount: new Prisma.Decimal(netPartnerAmount),
           currency: payment.currency,
           settlementStatus: SettlementStatus.pendiente_liquidacion,
-          notes: `Pedido ${order.code} · Pago ${payment.referenceCode}`,
+          notes: `Pedido ${order.code} · Pago ${payment.referenceCode}${extraNote}`,
         },
       });
       return;
