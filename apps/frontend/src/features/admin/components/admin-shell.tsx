@@ -161,6 +161,27 @@ const NAV_GROUPS: NavGroup[] = [
     icon: BedDouble,
     items: [
       {
+        label: 'Cabañas',
+        href: '/admin/cabanas',
+        icon: BedDouble,
+        anyPermissions: [
+          PERMISSIONS.CABINS_READ,
+          PERMISSIONS.CABINS_READ_OWN,
+          PERMISSIONS.CABINS_MANAGE_ALL,
+        ],
+      },
+      {
+        label: 'Reservas',
+        href: '/admin/cabanas/reservas',
+        icon: ClipboardList,
+        anyPermissions: [
+          PERMISSIONS.CABINS_READ,
+          PERMISSIONS.CABINS_READ_OWN,
+          PERMISSIONS.CABINS_BOOKINGS_READ_OWN,
+          PERMISSIONS.CABINS_MANAGE_ALL,
+        ],
+      },
+      {
         label: 'Entidades Anfitrionas',
         href: '/admin/cabanas/entidades',
         icon: Building2,
@@ -169,16 +190,6 @@ const NAV_GROUPS: NavGroup[] = [
           PERMISSIONS.CABINS_HOSTS_CREATE_OWN,
           PERMISSIONS.CABINS_HOSTS_UPDATE_OWN,
           PERMISSIONS.CABINS_READ_OWN,
-        ],
-      },
-      {
-        label: 'Cabañas',
-        href: '/admin/cabanas',
-        icon: BedDouble,
-        anyPermissions: [
-          PERMISSIONS.CABINS_READ,
-          PERMISSIONS.CABINS_READ_OWN,
-          PERMISSIONS.CABINS_MANAGE_ALL,
         ],
       },
       {
