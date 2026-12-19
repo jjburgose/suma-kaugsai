@@ -78,6 +78,10 @@ Plataforma web y móvil integral para la Maloca de sanación ancestral **Suma Ka
   - Tabla `EmailVerificationToken` (`tokens_verificacion_correo`) almacenando únicamente hashes **SHA-256** del enlace 1 clic y del código **OTP de 6 dígitos** (ideal para app móvil/WebView), con expiración configurable, enfriamiento de 60s y bloqueo tras 5 intentos fallidos.
   - Política global `auth.email_verification_mode` (`opcional | progresiva | estricta`) gestionable en `/admin/configuracion` → **Correo y Verificación** junto con diagnóstico SMTP y envío de correo de prueba (`GET /settings/mail-status`, `POST /settings/mail-test`).
   - Guard declarativo `EmailVerificationGuard` (`@RequireVerifiedEmail`) y verificación obligatoria de cuenta aliada al aprobar tiendas, entidades de cabañas y organizadores culturales en modos `progresiva`/`estricta`, más pantalla `/auth/verify-email` y banner inline con OTP en `/mi-cuenta` y `/admin`.
+- **Fase 8 — Calidad, Pruebas E2E (Playwright) y CI/CD (Completada):**
+  - ESLint real con TypeScript en backend (`apps/backend/.eslintrc.cjs`, `--max-warnings=0`, 0 errores / 0 advertencias).
+  - Suite E2E con **Playwright** (`apps/frontend/playwright.config.ts`, `apps/frontend/e2e/public-smoke.spec.ts` y `auth-and-security.spec.ts`, **18 pruebas**: humo de todas las rutas públicas, verificación de privacidad R-01 sin JWT/salud en `localStorage`, healthcheck API, formularios auth + verificación híbrida OTP/enlace y bloqueo RBAC por rol).
+  - Pipeline **CI/CD en GitHub Actions** (`.github/workflows/ci.yml`) con 3 jobs automatizados: `quality-and-unit` (lint, typecheck, unitarias y build de backend/frontend/móvil), `backend-integration` (7 suites contra MariaDB 11.4 real) y `e2e-playwright` (ejecución punta a punta sobre el stack compilado).
 
 ### Estado de Producción
 - **Dominio oficial HTTPS:** `https://sumakaugsai.nexuscloud.com.co` (`200 OK`, certificado Let's Encrypt válido hasta **2027-03-13**) · API Health: `https://sumakaugsai.nexuscloud.com.co/api/health`.
@@ -129,13 +133,19 @@ pnpm dev
 
 ### 7. Ejecutar pruebas
 ```powershell
-# Pruebas unitarias (sin requerir BD)
-pnpm --filter @suma-kaugsai/backend exec jest --testPathIgnorePatterns=integration.spec.ts
+# Pruebas unitarias backend (sin requerir BD)
+pnpm test:unit
 
-# Suite completa (incluyendo pruebas de integración contra MariaDB)
-pnpm --filter @suma-kaugsai/backend test
+# Pruebas de integración, concurrencia y seguridad contra MariaDB
+pnpm test:integration
 
-# Verificación de tipos y lint
+# Pruebas E2E Playwright (requiere frontend y backend corriendo o E2E_BASE_URL)
+pnpm --filter @suma-kaugsai/frontend exec playwright install chromium
+pnpm test:e2e
+
+# Verificación de tipos y lint en todo el monorepo
+pnpm --filter @suma-kaugsai/backend lint
+pnpm --filter @suma-kaugsai/backend typecheck
 pnpm --filter @suma-kaugsai/frontend typecheck
 pnpm --filter @suma-kaugsai/frontend lint
 pnpm --filter @suma-kaugsai/mobile typecheck

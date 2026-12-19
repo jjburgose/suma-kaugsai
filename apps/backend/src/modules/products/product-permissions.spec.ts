@@ -1,7 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import {
   AddonSubscriptionStatus,
-  ApprovalStatus,
   PartnerEntityType,
   ProductPermissionRequestStatus,
   SettlementStatus,

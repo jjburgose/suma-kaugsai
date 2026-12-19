@@ -521,7 +521,7 @@ export class ProductsService {
       }),
     ]);
 
-    let pendingByProductId = new Map<string, PermissionRequestWithRelations>();
+    const pendingByProductId = new Map<string, PermissionRequestWithRelations>();
     if (!publicOnly && rows.length > 0) {
       const pendingReqs = await this.prisma.productPermissionRequest.findMany({
         where: {

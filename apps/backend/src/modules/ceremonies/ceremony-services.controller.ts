@@ -23,7 +23,7 @@ import {
   type UpdateServiceCatalogInput,
 } from '@suma-kaugsai/shared-validation';
 import { AuditService } from '../../common/audit/audit.service';
-import { CurrentUser, RequireAnyPermission, RequirePermissions } from '../../common/auth/auth.decorators';
+import { CurrentUser, RequireAnyPermission } from '../../common/auth/auth.decorators';
 import type { AuthenticatedUser, RequestWithAuth } from '../../common/auth/auth.types';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { PrismaService } from '../../common/prisma/prisma.service';

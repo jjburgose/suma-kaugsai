@@ -1,0 +1,258 @@
+name: CI — Calidad, Seguridad, Integración y E2E
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '22'
+  CI_DB_PASSWORD: ci_suma_kaugsai_root_2026
+  CI_DB_NAME: suma_kaugsai
+  CI_DEMO_PASSWORD: SumaCiDemo2026!
+  CI_HEALTH_KEK_V1: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+  CI_JWT_ACCESS_SECRET: ci_suma_kaugsai_jwt_access_secret_2026_0123456789abcdef
+  CI_JWT_REFRESH_SECRET: ci_suma_kaugsai_jwt_refresh_secret_2026_0123456789abcdef
+  CI_WEBHOOK_HMAC_SECRET: ci_suma_kaugsai_webhook_hmac_secret_2026_0123456789
+
+jobs:
+  quality-and-unit:
+    name: Lint, Typecheck, Build y Pruebas Unitarias
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Configurar Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      - name: Compilar paquetes compartidos
+        run: |
+          pnpm --filter @suma-kaugsai/shared-types build
+          pnpm --filter @suma-kaugsai/shared-validation build
+
+      - name: Generar cliente Prisma
+        run: pnpm db:generate
+
+      - name: ESLint Backend
+        run: pnpm --filter @suma-kaugsai/backend lint
+
+      - name: Typecheck Backend
+        run: pnpm --filter @suma-kaugsai/backend typecheck
+
+      - name: Pruebas unitarias Backend (Jest)
+        run: pnpm --filter @suma-kaugsai/backend test:unit
+
+      - name: Build Backend
+        run: pnpm --filter @suma-kaugsai/backend build
+
+      - name: Typecheck y ESLint Frontend
+        run: |
+          pnpm --filter @suma-kaugsai/frontend typecheck
+          pnpm --filter @suma-kaugsai/frontend lint
+
+      - name: Build Frontend (Next.js standalone)
+        env:
+          NEXT_PUBLIC_API_URL: http://127.0.0.1:4000/api
+          NEXT_PUBLIC_SITE_NAME: Suma Kaugsai
+          NEXT_PUBLIC_SITE_MOTTO: Vivir Bonito
+        run: pnpm --filter @suma-kaugsai/frontend build
+
+      - name: Typecheck App Móvil (Expo)
+        run: pnpm --filter @suma-kaugsai/mobile typecheck
+
+  backend-integration:
+    name: Integración, Concurrencia y Seguridad (MariaDB 11)
+    runs-on: ubuntu-latest
+    needs: quality-and-unit
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: ${{ env.CI_DB_PASSWORD }}
+          MARIADB_DATABASE: ${{ env.CI_DB_NAME }}
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: mysql://root:${{ env.CI_DB_PASSWORD }}@127.0.0.1:3306/${{ env.CI_DB_NAME }}
+      BACKEND_PORT: '4000'
+      API_PREFIX: api
+      CORS_ORIGINS: http://127.0.0.1:3000,http://localhost:3000
+      SWAGGER_ENABLED: 'false'
+      LOG_LEVEL: error
+      JWT_ACCESS_SECRET: ${{ env.CI_JWT_ACCESS_SECRET }}
+      JWT_REFRESH_SECRET: ${{ env.CI_JWT_REFRESH_SECRET }}
+      COOKIE_SECURE: 'false'
+      HEALTH_DATA_KEK_VERSION: v1
+      HEALTH_DATA_KEK_V1: ${{ env.CI_HEALTH_KEK_V1 }}
+      PRIVATE_STORAGE_PATH: /tmp/suma-kaugsai-ci-storage/private
+      WEBHOOK_HMAC_SECRET: ${{ env.CI_WEBHOOK_HMAC_SECRET }}
+      EMAIL_PROVIDER: mock
+      WHATSAPP_PROVIDER: mock
+
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Configurar Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      - name: Compilar paquetes compartidos y generar Prisma
+        run: |
+          pnpm --filter @suma-kaugsai/shared-types build
+          pnpm --filter @suma-kaugsai/shared-validation build
+          pnpm db:generate
+
+      - name: Aplicar migraciones y seed base
+        run: |
+          mkdir -p /tmp/suma-kaugsai-ci-storage/private/proofs /tmp/suma-kaugsai-ci-storage/public
+          pnpm db:migrate:deploy
+          pnpm db:seed
+
+      - name: Ejecutar suites de integración, concurrencia y seguridad
+        run: pnpm --filter @suma-kaugsai/backend test:integration
+
+  e2e-playwright:
+    name: E2E Playwright (Sitio Público, Auth, Verificación y RBAC)
+    runs-on: ubuntu-latest
+    needs: quality-and-unit
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: ${{ env.CI_DB_PASSWORD }}
+          MARIADB_DATABASE: ${{ env.CI_DB_NAME }}
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      NODE_ENV: production
+      DATABASE_URL: mysql://root:${{ env.CI_DB_PASSWORD }}@127.0.0.1:3306/${{ env.CI_DB_NAME }}
+      BACKEND_PORT: '4000'
+      API_PREFIX: api
+      CORS_ORIGINS: http://127.0.0.1:3000,http://localhost:3000
+      APP_PUBLIC_URL: http://127.0.0.1:3000
+      SWAGGER_ENABLED: 'false'
+      LOG_LEVEL: warn
+      JWT_ACCESS_SECRET: ${{ env.CI_JWT_ACCESS_SECRET }}
+      JWT_REFRESH_SECRET: ${{ env.CI_JWT_REFRESH_SECRET }}
+      COOKIE_SECURE: 'false'
+      HEALTH_DATA_KEK_VERSION: v1
+      HEALTH_DATA_KEK_V1: ${{ env.CI_HEALTH_KEK_V1 }}
+      PRIVATE_STORAGE_PATH: /tmp/suma-kaugsai-e2e-storage/private
+      WEBHOOK_HMAC_SECRET: ${{ env.CI_WEBHOOK_HMAC_SECRET }}
+      EMAIL_PROVIDER: mock
+      WHATSAPP_PROVIDER: mock
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:4000/api
+      NEXT_PUBLIC_SITE_NAME: Suma Kaugsai
+      NEXT_PUBLIC_SITE_MOTTO: Vivir Bonito
+
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Configurar Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      - name: Compilar paquetes compartidos, backend y frontend
+        run: |
+          pnpm --filter @suma-kaugsai/shared-types build
+          pnpm --filter @suma-kaugsai/shared-validation build
+          pnpm db:generate
+          pnpm --filter @suma-kaugsai/backend build
+          pnpm --filter @suma-kaugsai/frontend build
+          cp -r apps/frontend/.next/static apps/frontend/.next/standalone/apps/frontend/.next/static
+          cp -r apps/frontend/public apps/frontend/.next/standalone/apps/frontend/public
+
+      - name: Migrar BD y cargar datos demo de prueba
+        env:
+          DEMO_SEED_PASSWORD: ${{ env.CI_DEMO_PASSWORD }}
+        run: |
+          mkdir -p /tmp/suma-kaugsai-e2e-storage/private/proofs /tmp/suma-kaugsai-e2e-storage/public
+          pnpm db:migrate:deploy
+          pnpm db:seed
+          pnpm db:seed:demo
+
+      - name: Instalar navegador Chromium de Playwright
+        run: pnpm --filter @suma-kaugsai/frontend exec playwright install --with-deps chromium
+
+      - name: Levantar Backend + Frontend y ejecutar pruebas E2E
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3000
+          E2E_API_URL: http://127.0.0.1:4000/api
+          E2E_ADMIN_EMAIL: superadmin.demo@sumakaugsai.org
+          E2E_ADMIN_PASSWORD: ${{ env.CI_DEMO_PASSWORD }}
+          E2E_CLIENT_EMAIL: participante.demo@sumakaugsai.org
+          E2E_CLIENT_PASSWORD: ${{ env.CI_DEMO_PASSWORD }}
+        run: |
+          node apps/backend/dist/main.js > /tmp/backend-e2e.log 2>&1 &
+          BACKEND_PID=$!
+
+          PORT=3000 HOSTNAME=127.0.0.1 node apps/frontend/.next/standalone/apps/frontend/server.js > /tmp/frontend-e2e.log 2>&1 &
+          FRONTEND_PID=$!
+
+          trap 'kill $BACKEND_PID $FRONTEND_PID 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:4000/api/health > /dev/null && curl -sf http://127.0.0.1:3000 > /dev/null; then
+              echo "Backend y Frontend listos."
+              break
+            fi
+            sleep 1
+          done
+
+          curl -sf http://127.0.0.1:4000/api/health
+          pnpm --filter @suma-kaugsai/frontend test:e2e
+
+      - name: Subir reporte Playwright en caso de fallo
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: apps/frontend/playwright-report/
+          retention-days: 7
