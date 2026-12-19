@@ -29,6 +29,7 @@ import {
   Public,
   RequireAnyPermission,
   RequirePermissions,
+  RequireVerifiedEmail,
 } from '../../common/auth/auth.decorators';
 import type { AuthenticatedUser, RequestWithAuth } from '../../common/auth/auth.types';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -242,6 +243,7 @@ export class CulturalEventsController {
     PERMISSIONS.CULTURAL_EVENTS_MANAGE_ALL,
     PERMISSIONS.CULTURAL_EVENTS_CREATE_OWN,
   )
+  @RequireVerifiedEmail('partner_operation')
   @ApiOperation({ summary: 'Crea un evento cultural en categoría curada' })
   createEvent(
     @Body(new ZodValidationPipe(createCulturalEventSchema)) body: CreateCulturalEventInput,

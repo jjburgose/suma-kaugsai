@@ -73,10 +73,15 @@ Plataforma web y móvil integral para la Maloca de sanación ancestral **Suma Ka
   - Columnas y acciones directas de **Pagos y Comprobante** en `/admin/pagos`, `/admin/reservas`, `/admin/pedidos` y `/admin/cabanas/reservas` con vista previa de documentos y aprobación/rechazo inmediato (`QuickVerifyPaymentModal`).
   - Consistencia `scope=mine` en `/mi-cuenta` para `GET /api/reservations`, `GET /api/cabins/bookings`, `GET /api/orders` y `GET /api/payments`, evitando mezcla con registros de otros clientes cuando opera un administrador.
   - Menú **Alojamiento y Cabañas** desacoplado en rutas independientes ordenadas: **Cabañas** (`/admin/cabanas`), **Reservas** (`/admin/cabanas/reservas`), **Entidades Anfitrionas** (`/admin/cabanas/entidades`) y **Servicios** (`/admin/cabanas/servicios`), además de alertas explícitas de error en `/admin/productos`.
+- **Correo Transaccional SMTP y Verificación Híbrida de Correo (`20261219130000_add_email_verification_tokens`):**
+  - Servicio global `MailModule` / `MailService` con transporte SMTP real (`nodemailer`, soporte STARTTLS/SSL) y respaldo seguro en modo `mock`, conectado al envío de notificaciones por correo (`NotificationsService`), recuperación de contraseña (`forgotPassword`), verificación híbrida e invitaciones de equipo interno (`POST /users/:id/send-invitation`).
+  - Tabla `EmailVerificationToken` (`tokens_verificacion_correo`) almacenando únicamente hashes **SHA-256** del enlace 1 clic y del código **OTP de 6 dígitos** (ideal para app móvil/WebView), con expiración configurable, enfriamiento de 60s y bloqueo tras 5 intentos fallidos.
+  - Política global `auth.email_verification_mode` (`opcional | progresiva | estricta`) gestionable en `/admin/configuracion` → **Correo y Verificación** junto con diagnóstico SMTP y envío de correo de prueba (`GET /settings/mail-status`, `POST /settings/mail-test`).
+  - Guard declarativo `EmailVerificationGuard` (`@RequireVerifiedEmail`) y verificación obligatoria de cuenta aliada al aprobar tiendas, entidades de cabañas y organizadores culturales en modos `progresiva`/`estricta`, más pantalla `/auth/verify-email` y banner inline con OTP en `/mi-cuenta` y `/admin`.
 
 ### Estado de Producción
 - **Dominio oficial HTTPS:** `https://sumakaugsai.nexuscloud.com.co` (`200 OK`, certificado Let's Encrypt válido hasta **2027-03-13**) · API Health: `https://sumakaugsai.nexuscloud.com.co/api/health`.
-- **Servidor activo:** Ubuntu Server 26.04.1 LTS (`185.240.88.10`, IP interna `192.168.101.2`, `/var/www/suma-kaugsai`) con **Apache2 (`:443`) + PM2 (`pm2-deploy`) + MariaDB** (**11 migraciones Prisma acumuladas en `main`**, **145 permisos**, **8 roles**, `COOKIE_SECURE=true` y `CORS_ORIGINS` en HTTPS).
+- **Servidor activo:** Ubuntu Server 26.04.1 LTS (`185.240.88.10`, IP interna `192.168.101.2`, `/var/www/suma-kaugsai`) con **Apache2 (`:443`) + PM2 (`pm2-deploy`) + MariaDB** (**12 migraciones Prisma acumuladas en `main`**, **145 permisos**, **8 roles**, `COOKIE_SECURE=true` y `CORS_ORIGINS` en HTTPS).
 - **Conexión SSH y guía de despliegue:** Ver datos de conexión para futuros despliegues y lista de cierre en [`docs/MANUAL-DESPLIEGUE-UBUNTU-26.04.md`](./docs/MANUAL-DESPLIEGUE-UBUNTU-26.04.md).
 
 ## Instalación y Ejecución Local (Desarrollo)

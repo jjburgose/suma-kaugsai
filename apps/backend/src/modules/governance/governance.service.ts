@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import {
   CeremonyStatus,
   FinancialEntryStatus,
@@ -8,20 +8,25 @@ import {
   ReservationStatus,
 } from '@prisma/client';
 import {
+  EMAIL_VERIFICATION_MODES,
   RESERVATION_CAPACITY_CONSUMING_STATUSES,
   type AuditLogItem,
   type ContactMessageItem,
+  type EmailTransportStatus,
+  type EmailVerificationMode,
   type FaqAdminItem,
   type PaginatedResult,
   type ReportsSummary,
   type SensitiveAccessLogItem,
   type SettingItem,
+  type TestSmtpResponse,
   type TestimonialAdminItem,
 } from '@suma-kaugsai/shared-types';
 import type {
   CreateContactMessageInput,
   CreateFaqInput,
   CreateTestimonialInput,
+  TestSmtpEmailInput,
   UpdateContactMessageStatusInput,
   UpdateFaqInput,
   UpdateSettingBatchInput,
@@ -29,6 +34,8 @@ import type {
 } from '@suma-kaugsai/shared-validation';
 import { AuditService } from '../../common/audit/audit.service';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
+import { invalidateEmailVerificationModeCache } from '../../common/auth/email-verification.guard';
+import { MailService } from '../../common/mail/mail.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { RequestMeta } from '../auth/auth.service';
 
@@ -46,6 +53,7 @@ export class GovernanceService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
+    @Optional() private readonly mailService?: MailService,
   ) {}
 
   // ============================================================================
@@ -190,7 +198,87 @@ export class GovernanceService {
       requestId: meta.requestId,
     });
 
+    if (input.settings.some((s) => s.key === 'auth.email_verification_mode')) {
+      invalidateEmailVerificationModeCache();
+    }
+
     return this.listAllSettings();
+  }
+
+  async getMailStatus(): Promise<EmailTransportStatus> {
+    const snapshot = this.mailService?.getConfigSnapshot() ?? {
+      provider: 'mock' as const,
+      configured: true,
+      smtpHost: null,
+      smtpPort: 587,
+      smtpSecure: false,
+      emailFrom: 'Suma Kaugsai <no-reply@sumakaugsai.local>',
+      appPublicUrl: 'http://localhost:3000',
+    };
+
+    const settings = await this.prisma.setting.findMany({
+      where: {
+        key: {
+          in: ['auth.email_verification_mode', 'auth.email_verification_token_ttl_minutes'],
+        },
+      },
+      select: { key: true, value: true },
+    });
+    const map = Object.fromEntries(settings.map((s) => [s.key, s.value]));
+
+    const rawMode = typeof map['auth.email_verification_mode'] === 'string'
+      ? map['auth.email_verification_mode']
+      : 'opcional';
+    const verificationMode: EmailVerificationMode = (
+      EMAIL_VERIFICATION_MODES as readonly string[]
+    ).includes(rawMode)
+      ? (rawMode as EmailVerificationMode)
+      : 'opcional';
+
+    const rawTtl = Number(map['auth.email_verification_token_ttl_minutes']);
+    const tokenTtlMinutes =
+      Number.isFinite(rawTtl) && rawTtl >= 5 && rawTtl <= 1440 ? Math.round(rawTtl) : 15;
+
+    return {
+      ...snapshot,
+      verificationMode,
+      tokenTtlMinutes,
+    };
+  }
+
+  async sendTestSmtpEmail(
+    input: TestSmtpEmailInput,
+    actor: AuthenticatedUser,
+    meta: RequestMeta,
+  ): Promise<TestSmtpResponse> {
+    if (!this.mailService) {
+      return {
+        ok: false,
+        provider: 'mock',
+        message: 'El servicio de correo no está inicializado en el servidor.',
+      };
+    }
+
+    const result = await this.mailService.sendTestEmail(input.toEmail);
+
+    await this.auditService.record({
+      userId: actor.id,
+      module: 'settings',
+      action: 'SMTP_TEST_EMAIL',
+      entityName: 'MailTransport',
+      entityId: result.provider,
+      outcome: result.ok ? 'success' : 'failure',
+      after: {
+        toEmail: input.toEmail,
+        provider: result.provider,
+        ok: result.ok,
+      },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+
+    return result;
   }
 
   // ============================================================================

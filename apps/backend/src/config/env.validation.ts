@@ -26,7 +26,21 @@ export const envSchema = z.object({
   MAX_UPLOAD_SIZE_MB: z.coerce.number().int().min(1).max(25).default(5),
   PAYMENT_GATEWAY_MODE: z.enum(['sandbox', 'production']).default('sandbox'),
   WEBHOOK_HMAC_SECRET: z.string().min(16).default('dev_suma_kaugsai_webhook_hmac_secret_2026'),
+  APP_PUBLIC_URL: z.string().trim().optional().default(''),
   EMAIL_PROVIDER: z.enum(['mock', 'smtp']).default('mock'),
+  SMTP_HOST: z.string().trim().optional().default(''),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  SMTP_SECURE: z
+    .string()
+    .optional()
+    .transform((v) => v === 'true'),
+  SMTP_USER: z.string().trim().optional().default(''),
+  SMTP_PASSWORD: z.string().optional().default(''),
+  EMAIL_FROM: z
+    .string()
+    .trim()
+    .optional()
+    .default('Suma Kaugsai <no-reply@sumakaugsai.local>'),
   WHATSAPP_PROVIDER: z.enum(['mock', 'cloud_api']).default('mock'),
 });
 

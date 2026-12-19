@@ -12,6 +12,7 @@ import {
   LayoutTemplate,
   Leaf,
   Loader2,
+  Mail,
   MapPin,
   Percent,
   Save,
@@ -29,6 +30,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { adminAdvancedApi } from '@/features/admin-advanced/services/admin-advanced-api';
 import { CeremonyGuidanceConfigPanel } from '@/features/admin/components/ceremony-guidance-config-panel';
+import { EmailConfigPanel } from '@/features/admin/components/email-config-panel';
 import { HomepageConfigPanel } from '@/features/admin/components/homepage-config-panel';
 import { ReviewModerationConfigPanel } from '@/features/admin/components/review-moderation-config-panel';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
@@ -46,6 +48,7 @@ type ConfigTab =
   | 'ceremonies'
   | 'reviews'
   | 'tariffs'
+  | 'email'
   | 'system';
 
 const VALID_CONFIG_TABS: readonly ConfigTab[] = [
@@ -57,6 +60,7 @@ const VALID_CONFIG_TABS: readonly ConfigTab[] = [
   'ceremonies',
   'reviews',
   'tariffs',
+  'email',
   'system',
 ];
 
@@ -357,7 +361,8 @@ function AdminSettingsContent() {
           !key.startsWith('home.') &&
           !key.startsWith('ceremonies.') &&
           !key.startsWith('reviews.') &&
-          !key.startsWith('marketplace.'),
+          !key.startsWith('marketplace.') &&
+          !key.startsWith('auth.email_verification_'),
       );
 
       const defaultPageSize = clampPageSize(
@@ -425,7 +430,8 @@ function AdminSettingsContent() {
       !s.key.startsWith('home.') &&
       !s.key.startsWith('ceremonies.') &&
       !s.key.startsWith('reviews.') &&
-      !s.key.startsWith('marketplace.'),
+      !s.key.startsWith('marketplace.') &&
+      !s.key.startsWith('auth.email_verification_'),
   );
 
   const previewLogo = resolveMediaUrl(drafts['site.logo_url']) ?? '/images/logo-icon.jpg';
@@ -450,7 +456,8 @@ function AdminSettingsContent() {
           tab !== 'tariffs' &&
           tab !== 'homepage' &&
           tab !== 'ceremonies' &&
-          tab !== 'reviews' && (
+          tab !== 'reviews' &&
+          tab !== 'email' && (
           <Button disabled={saveMutation.isPending} onClick={() => saveMutation.mutate()}>
             {saveMutation.isPending ? (
               <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
@@ -476,6 +483,7 @@ function AdminSettingsContent() {
             ['ceremonies', 'Ceremonias y Malocas', ScrollText],
             ['reviews', 'Moderación de Reseñas', Star],
             ['tariffs', 'Tarifas y Servicios', Percent],
+            ['email', 'Correo y Verificación', Mail],
             ['system', 'Sistema y Políticas', Sliders],
           ] as const
         ).map(([key, label, Icon]) => (
@@ -886,6 +894,8 @@ function AdminSettingsContent() {
           {tab === 'reviews' && <ReviewModerationConfigPanel />}
 
           {tab === 'tariffs' && <TariffsAndAddonsPanel />}
+
+          {tab === 'email' && <EmailConfigPanel />}
 
           {tab === 'system' && (
             <Card>

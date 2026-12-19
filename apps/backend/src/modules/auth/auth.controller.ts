@@ -17,17 +17,25 @@ import {
   forgotPasswordSchema,
   loginSchema,
   registerSchema,
+  resendEmailVerificationSchema,
   resetPasswordSchema,
   updateOwnProfileSchema,
+  verifyEmailSchema,
   type ActivatePartnerRoleInput,
   type ForgotPasswordInput,
   type LoginInput,
   type RegisterInput,
+  type ResendEmailVerificationInput,
   type ResetPasswordInput,
   type UpdateOwnProfileInput,
+  type VerifyEmailInput,
 } from '@suma-kaugsai/shared-validation';
 import type { CookieOptions, Response } from 'express';
-import { CurrentUser, Public } from '../../common/auth/auth.decorators';
+import {
+  CurrentUser,
+  Public,
+  RequireVerifiedEmail,
+} from '../../common/auth/auth.decorators';
 import type { AuthenticatedUser, RequestWithAuth } from '../../common/auth/auth.types';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { AuthService } from './auth.service';
@@ -169,8 +177,63 @@ export class AuthController {
     return this.authService.updateOwnProfile(user.id, body, this.extractMeta(req));
   }
 
+  @Get('verification-status')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Consulta estado de verificación de correo y política activa (opcional, progresiva o estricta)',
+  })
+  getVerificationStatus(@CurrentUser() user: AuthenticatedUser) {
+    return this.authService.getVerificationStatus(user.id);
+  }
+
+  @Post('resend-verification')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @ApiOperation({
+    summary:
+      'Reenvía correo híbrido de verificación (código OTP de 6 dígitos + enlace de 1 clic) con cooldown',
+  })
+  resendVerification(@CurrentUser() user: AuthenticatedUser, @Req() req: RequestWithAuth) {
+    return this.authService.resendVerificationForUser(user.id, this.extractMeta(req));
+  }
+
+  @Public()
+  @Post('request-verification')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @ApiOperation({
+    summary:
+      'Solicita envío de verificación de correo sin sesión activa (respuesta uniforme anti-enumeración)',
+  })
+  requestVerification(
+    @Body(new ZodValidationPipe(resendEmailVerificationSchema)) body: ResendEmailVerificationInput,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.authService.requestVerificationByEmail(body, this.extractMeta(req));
+  }
+
+  @Public()
+  @Post('verify-email')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @ApiOperation({
+    summary: 'Confirma el correo electrónico mediante enlace seguro (?token) o código OTP de 6 dígitos',
+  })
+  async verifyEmail(
+    @Body(new ZodValidationPipe(verifyEmailSchema)) body: VerifyEmailInput,
+    @Req() req: RequestWithAuth,
+  ) {
+    const optionalUserId = await this.authService.resolveUserIdFromOptionalAuthHeader(
+      req.headers.authorization,
+    );
+    return this.authService.verifyEmail(body, optionalUserId, this.extractMeta(req));
+  }
+
   @Post('me/activate-partner')
   @ApiBearerAuth()
+  @RequireVerifiedEmail('client_action')
   @ApiOperation({
     summary:
       'Activa perfil de vendedor de tienda artesanal y/o anfitrión de cabañas para un usuario ya registrado',

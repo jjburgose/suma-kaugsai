@@ -12,8 +12,8 @@ Aplicación móvil híbrida nativa construida con **React Native + Expo** que em
 
 ## 1. Configuración de URL
 
-Por defecto apunta a tu servidor activo en `http://185.240.88.10:8080`.  
-Cuando actives el dominio con HTTPS, crea `apps/mobile/.env` (copiando `.env.example`) o edita `eas.json` con:
+Por defecto apunta a tu servidor oficial en HTTPS: `https://sumakaugsai.nexuscloud.com.co` (v1.0.1).  
+Si necesitas probar contra otro entorno (staging o local), crea `apps/mobile/.env` (copiando `.env.example`) o edita `eas.json` con:
 
 ```env
 EXPO_PUBLIC_APP_URL=https://sumakaugsai.nexuscloud.com.co

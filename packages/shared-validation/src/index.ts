@@ -246,6 +246,7 @@ export const createUserAdminSchema = z.object({
   avatarUrl: imageUrlSchema.optional().nullable(),
   isActive: z.boolean().default(true),
   roleIds: z.array(z.string().uuid('ID de rol inválido')).min(1, 'Asigna al menos un rol'),
+  sendInvitationEmail: z.boolean().optional().default(false),
 });
 
 export const updateUserAdminSchema = z.object({
@@ -256,6 +257,7 @@ export const updateUserAdminSchema = z.object({
   documentNumber: z.string().trim().max(50).optional().or(z.literal('')),
   avatarUrl: imageUrlSchema.optional().nullable(),
   isActive: z.boolean().optional(),
+  emailVerified: z.boolean().optional(),
   roleIds: z.array(z.string().uuid('ID de rol inválido')).min(1, 'Asigna al menos un rol').optional(),
 });
 
@@ -1799,3 +1801,39 @@ export type CreateCleansingTaitaNoteInput = z.infer<typeof createCleansingTaitaN
 export type MemoryMediaItemInput = z.infer<typeof memoryMediaItemInputSchema>;
 export type CreateMemoryInput = z.infer<typeof createMemorySchema>;
 export type UpdateMemoryInput = z.infer<typeof updateMemorySchema>;
+
+// ============================================================================
+// CORREO TRANSACCIONAL SMTP Y VERIFICACIÓN HÍBRIDA DE CORREO
+// ============================================================================
+
+export const verifyEmailSchema = z
+  .object({
+    token: z.string().trim().min(20, 'Enlace o token de verificación inválido').max(256).optional(),
+    code: z
+      .string()
+      .trim()
+      .regex(/^\d{6}$/, 'El código de verificación debe tener 6 dígitos numéricos')
+      .optional(),
+    email: z.string().trim().toLowerCase().email('Correo electrónico inválido').optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (!data.token && !data.code) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['code'],
+        message: 'Ingresa el código de 6 dígitos o abre el enlace de verificación enviado a tu correo',
+      });
+    }
+  });
+
+export const resendEmailVerificationSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Correo electrónico inválido').optional(),
+});
+
+export const testSmtpEmailSchema = z.object({
+  toEmail: z.string().trim().toLowerCase().email('Ingresa un correo destino válido'),
+});
+
+export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
+export type ResendEmailVerificationInput = z.infer<typeof resendEmailVerificationSchema>;
+export type TestSmtpEmailInput = z.infer<typeof testSmtpEmailSchema>;

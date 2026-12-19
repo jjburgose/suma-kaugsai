@@ -20,6 +20,7 @@ import {
   Public,
   RequireAnyPermission,
   RequirePermissions,
+  RequireVerifiedEmail,
 } from '../../common/auth/auth.decorators';
 import type { AuthenticatedUser, RequestWithAuth } from '../../common/auth/auth.types';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -63,6 +64,7 @@ export class SpiritualCleansingsController {
   @ApiBearerAuth()
   @Post('requests')
   @RequirePermissions(PERMISSIONS.CLEANSINGS_CREATE_OWN)
+  @RequireVerifiedEmail('client_action')
   @ApiOperation({
     summary: 'Crea solicitud de limpia espiritual con el Taita seleccionado (motivo cifrado)',
   })

@@ -48,6 +48,7 @@ import type {
 import * as crypto from 'crypto';
 import { AuditService } from '../../common/audit/audit.service';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
+import { assertPartnerOwnerEmailVerifiedForApproval } from '../../common/auth/email-verification.guard';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { RequestMeta } from '../auth/auth.service';
 import { TariffsService } from '../stores/tariffs.service';
@@ -492,6 +493,14 @@ export class CabinsService {
         code: 'CUSTOM_COMMISSION_REQUIRED',
         message: 'Debes indicar el porcentaje de comisión personalizado o usar la tarifa global.',
       });
+    }
+
+    if (input.approvalStatus === 'aprobada') {
+      await assertPartnerOwnerEmailVerifiedForApproval(
+        this.prisma,
+        existing.userId,
+        `la entidad anfitriona "${existing.name}"`,
+      );
     }
 
     const now = new Date();

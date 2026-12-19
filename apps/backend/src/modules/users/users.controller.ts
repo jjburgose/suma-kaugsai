@@ -86,6 +86,23 @@ export class UsersController {
     });
   }
 
+  @Post(':id/send-invitation')
+  @RequirePermissions(PERMISSIONS.USERS_UPDATE)
+  @ApiOperation({
+    summary: 'Envía correo de invitación con enlace seguro de activación/contraseña (48h)',
+  })
+  sendInvitation(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.usersService.sendInvitationEmail(id, actor.id, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      requestId: req.id ? String(req.id) : undefined,
+    });
+  }
+
   @Delete(':id')
   @RequirePermissions(PERMISSIONS.USERS_DELETE)
   @ApiOperation({ summary: 'Eliminación lógica de usuario y revocación de sesiones' })

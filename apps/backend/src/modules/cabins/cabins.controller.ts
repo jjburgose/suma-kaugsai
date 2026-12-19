@@ -38,6 +38,7 @@ import {
   Public,
   RequireAnyPermission,
   RequirePermissions,
+  RequireVerifiedEmail,
 } from '../../common/auth/auth.decorators';
 import type { AuthenticatedUser, RequestWithAuth } from '../../common/auth/auth.types';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -195,6 +196,7 @@ export class CabinsController {
   @Post('bookings')
   @ApiBearerAuth()
   @RequireAnyPermission(PERMISSIONS.CABINS_BOOKINGS_CREATE, PERMISSIONS.CABINS_MANAGE_ALL)
+  @RequireVerifiedEmail('client_action')
   @ApiOperation({ summary: 'Crea una reserva de cabaña por fechas en estado pendiente_pago' })
   createBooking(
     @Body(new ZodValidationPipe(createCabinBookingSchema)) body: CreateCabinBookingInput,
@@ -236,6 +238,7 @@ export class CabinsController {
   @Post()
   @ApiBearerAuth()
   @RequireAnyPermission(PERMISSIONS.CABINS_CREATE, PERMISSIONS.CABINS_MANAGE_ALL)
+  @RequireVerifiedEmail('partner_operation')
   @ApiOperation({ summary: 'Crea una cabaña con fotografías, tarifa y servicios clasificados' })
   create(
     @Body(new ZodValidationPipe(createCabinSchema)) body: CreateCabinInput,

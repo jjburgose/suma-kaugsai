@@ -7,8 +7,10 @@ import * as crypto from 'crypto';
 import { validateEnv } from './config/env.validation';
 import { PrismaModule } from './common/prisma/prisma.module';
 import { AuditModule } from './common/audit/audit.module';
+import { MailModule } from './common/mail/mail.module';
 import { JwtAuthGuard } from './common/auth/jwt-auth.guard';
 import { PermissionsGuard } from './common/auth/permissions.guard';
+import { EmailVerificationGuard } from './common/auth/email-verification.guard';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { ResponseEnvelopeInterceptor } from './common/interceptors/response-envelope.interceptor';
 import { HealthCryptoService } from './common/crypto/health-crypto.service';
@@ -64,6 +66,7 @@ import { MemoriesModule } from './modules/memories/memories.module';
               'req.body.currentPassword',
               'req.body.newPassword',
               'req.body.token',
+              'req.body.code',
               'req.body.medicalHistory',
               'req.body.allergies',
               'req.body.medications',
@@ -89,6 +92,7 @@ import { MemoriesModule } from './modules/memories/memories.module';
     ]),
     PrismaModule,
     AuditModule,
+    MailModule,
     HealthModule,
     AuthModule,
     UsersModule,
@@ -132,6 +136,10 @@ import { MemoriesModule } from './modules/memories/memories.module';
     {
       provide: APP_GUARD,
       useClass: PermissionsGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: EmailVerificationGuard,
     },
     {
       provide: APP_FILTER,

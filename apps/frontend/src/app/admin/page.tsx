@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { adminApi } from '@/features/admin/services/admin-api';
+import { EmailVerificationBanner } from '@/features/auth/components/email-verification-banner';
 import { useAuthStore } from '@/features/auth/store/auth-store';
 import { PartnerOnboardingAndPlanPanel } from '@/features/stores/components/partner-onboarding-plan-panel';
 
@@ -58,6 +59,8 @@ export default function AdminDashboardPage() {
           )}
         </div>
       </div>
+
+      <EmailVerificationBanner />
 
       {isPartner && <PartnerOnboardingAndPlanPanel />}
 

@@ -4,6 +4,7 @@ import type {
   CrmNoteItem,
   CrmParticipantItem,
   CrmSegmentsSummary,
+  EmailTransportStatus,
   FaqAdminItem,
   PaginatedResult,
   PurchaseOrderView,
@@ -14,6 +15,7 @@ import type {
   TaitaObservationView,
   TaitaPanelCeremonyItem,
   TaitaPanelParticipantItem,
+  TestSmtpResponse,
   TestimonialAdminItem,
 } from '@suma-kaugsai/shared-types';
 import type {
@@ -25,6 +27,7 @@ import type {
   CreateTaitaObservationInput,
   CreateTestimonialInput,
   ReceivePurchaseOrderInput,
+  TestSmtpEmailInput,
   UpdateContactMessageStatusInput,
   UpdateFaqInput,
   UpdateSettingBatchInput,
@@ -173,6 +176,15 @@ export const adminAdvancedApi = {
   updateSettingsBatch(input: UpdateSettingBatchInput): Promise<SettingItem[]> {
     return apiRequest<SettingItem[]>('/settings', {
       method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+  getMailStatus(): Promise<EmailTransportStatus> {
+    return apiRequest<EmailTransportStatus>('/settings/mail-status');
+  },
+  sendTestSmtpEmail(input: TestSmtpEmailInput): Promise<TestSmtpResponse> {
+    return apiRequest<TestSmtpResponse>('/settings/mail-test', {
+      method: 'POST',
       body: JSON.stringify(input),
     });
   },

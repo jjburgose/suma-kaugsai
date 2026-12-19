@@ -38,6 +38,7 @@ import {
   Public,
   RequireAnyPermission,
   RequirePermissions,
+  RequireVerifiedEmail,
 } from '../../common/auth/auth.decorators';
 import type { AuthenticatedUser, RequestWithAuth } from '../../common/auth/auth.types';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -197,6 +198,7 @@ export class ProductsController {
   @Post('products')
   @ApiBearerAuth()
   @RequireAnyPermission(PERMISSIONS.PRODUCTS_CREATE, PERMISSIONS.PRODUCTS_CREATE_OWN)
+  @RequireVerifiedEmail('partner_operation')
   @ApiOperation({ summary: 'Crea un producto, sus imágenes/variantes y registros de inventario' })
   createProduct(
     @Body(new ZodValidationPipe(createProductSchema)) body: CreateProductInput,
@@ -222,6 +224,7 @@ export class ProductsController {
   @Post('products/:id/permission-requests')
   @ApiBearerAuth()
   @RequireAnyPermission(PERMISSIONS.PRODUCTS_UPDATE, PERMISSIONS.PRODUCTS_UPDATE_OWN)
+  @RequireVerifiedEmail('partner_operation')
   @ApiOperation({
     summary: 'Solicita permisos especiales puntuales para un producto específico (tarifa diferencial)',
   })

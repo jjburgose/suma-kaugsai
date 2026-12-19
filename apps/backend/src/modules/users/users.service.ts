@@ -2,12 +2,15 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { NotificationChannel, NotificationStatus, Prisma } from '@prisma/client';
 import {
   PaginatedResult,
   ROLE_CODES,
+  SendEmailVerificationResponse,
   UserDetail,
   UserListItem,
 } from '@suma-kaugsai/shared-types';
@@ -15,10 +18,14 @@ import type {
   CreateUserAdminInput,
   UpdateUserAdminInput,
 } from '@suma-kaugsai/shared-validation';
+import * as crypto from 'crypto';
 import { AuditService } from '../../common/audit/audit.service';
+import { MailService } from '../../common/mail/mail.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { RequestMeta } from '../auth/auth.service';
 import { PasswordService } from '../auth/password.service';
+
+const INVITATION_LINK_TTL_HOURS = 48;
 
 export interface ListUsersQuery {
   page: number;
@@ -34,10 +41,13 @@ const ALLOWED_SORT_FIELDS = new Set(['createdAt', 'email', 'lastLoginAt']);
 
 @Injectable()
 export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly passwordService: PasswordService,
     private readonly auditService: AuditService,
+    @Optional() private readonly mailService?: MailService,
   ) {}
 
   async list(query: ListUsersQuery): Promise<PaginatedResult<UserListItem>> {
@@ -260,11 +270,22 @@ export class UsersService {
         email,
         isActive: input.isActive,
         roles: roles.map((r) => r.code),
+        sendInvitationEmail: Boolean(input.sendInvitationEmail),
       },
       ipAddress: meta.ipAddress,
       userAgent: meta.userAgent,
       requestId: meta.requestId,
     });
+
+    if (input.sendInvitationEmail) {
+      try {
+        await this.sendInvitationEmail(created.id, actorUserId, meta);
+      } catch (err) {
+        this.logger.warn(
+          `Usuario ${email} creado, pero falló envío de correo de invitación: ${(err as Error).message}`,
+        );
+      }
+    }
 
     return this.findById(created.id);
   }
@@ -324,13 +345,16 @@ export class UsersService {
     }
 
     await this.prisma.$transaction(async (tx) => {
-      if (input.isActive !== undefined) {
+      if (input.isActive !== undefined || input.emailVerified !== undefined) {
         await tx.user.update({
           where: { id },
-          data: { isActive: input.isActive },
+          data: {
+            ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+            ...(input.emailVerified !== undefined ? { emailVerified: input.emailVerified } : {}),
+          },
         });
 
-        if (!input.isActive) {
+        if (input.isActive === false) {
           await tx.refreshToken.updateMany({
             where: { userId: id, revokedAt: null },
             data: { revokedAt: new Date() },
@@ -389,10 +413,13 @@ export class UsersService {
       outcome: 'success',
       before: {
         isActive: existing.isActive,
+        emailVerified: existing.emailVerified,
         roles: existing.userRoles.map((ur) => ur.role.code),
       },
       after: {
         isActive: willBeActive,
+        emailVerified:
+          input.emailVerified !== undefined ? input.emailVerified : existing.emailVerified,
         roles: nextRoles
           ? nextRoles.map((r) => r.code)
           : existing.userRoles.map((ur) => ur.role.code),
@@ -466,6 +493,126 @@ export class UsersService {
     });
 
     return { message: 'Usuario desactivado y eliminado lógicamente.' };
+  }
+
+  async sendInvitationEmail(
+    id: string,
+    actorUserId: string,
+    meta: RequestMeta,
+  ): Promise<SendEmailVerificationResponse> {
+    const target = await this.prisma.user.findFirst({
+      where: { id, deletedAt: null },
+      select: {
+        id: true,
+        email: true,
+        isActive: true,
+        profile: { select: { firstName: true } },
+        userRoles: { select: { role: { select: { name: true } } } },
+      },
+    });
+
+    if (!target || !target.isActive) {
+      throw new NotFoundException({
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Usuario activo no encontrado.',
+      });
+    }
+
+    const now = new Date();
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const expiresAt = new Date(now.getTime() + INVITATION_LINK_TTL_HOURS * 60 * 60 * 1000);
+    const appPublicUrl = this.mailService?.getPublicAppUrl() ?? 'http://localhost:3000';
+    const setupUrl = `${appPublicUrl}/auth/reset-password?token=${rawToken}`;
+    const firstName = target.profile?.firstName ?? 'Hola';
+    const roleNames = target.userRoles.map((ur) => ur.role.name).join(', ') || 'Equipo Suma Kaugsai';
+    const subject = 'Invitación de acceso a Suma Kaugsai — Vivir Bonito';
+
+    let delivered = true;
+    let provider: 'mock' | 'smtp' = this.mailService?.getProvider() ?? 'mock';
+    let deliveryError: string | null = null;
+
+    if (this.mailService) {
+      const res = await this.mailService.sendMail({
+        to: target.email,
+        subject,
+        text: [
+          `Hola ${firstName},`,
+          '',
+          `Has sido invitado a Suma Kaugsai — Vivir Bonito con rol(es): ${roleNames}.`,
+          `Usa este enlace seguro (válido por ${INVITATION_LINK_TTL_HOURS} horas) para definir tu contraseña personal e iniciar sesión:`,
+          setupUrl,
+        ].join('\n'),
+        html: this.mailService.renderBrandedHtml({
+          eyebrow: 'Invitación Oficial de Equipo',
+          title: 'Bienvenido a Suma Kaugsai',
+          greeting: `Hola ${firstName},`,
+          paragraphs: [
+            `Se ha habilitado tu acceso en la plataforma Suma Kaugsai — Vivir Bonito con el perfil: ${roleNames}.`,
+            `Por seguridad, define tu contraseña personal haciendo clic en el botón inferior (enlace válido por ${INVITATION_LINK_TTL_HOURS} horas).`,
+          ],
+          ctaLabel: 'Definir mi contraseña e ingresar',
+          ctaUrl: setupUrl,
+          footnote:
+            'Si ya conoces tus credenciales, también puedes iniciar sesión directamente en la plataforma.',
+        }),
+        tag: 'STAFF_INVITATION_EMAIL',
+      });
+      delivered = res.delivered;
+      provider = res.provider;
+      deliveryError = res.error ?? null;
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.passwordResetToken.updateMany({
+        where: { userId: target.id, usedAt: null },
+        data: { usedAt: now },
+      });
+
+      await tx.passwordResetToken.create({
+        data: {
+          userId: target.id,
+          tokenHash,
+          expiresAt,
+        },
+      });
+
+      await tx.notification.create({
+        data: {
+          userId: target.id,
+          channel: NotificationChannel.email,
+          eventType: 'STAFF_INVITATION_EMAIL',
+          status: delivered ? NotificationStatus.enviada : NotificationStatus.fallida,
+          recipientAddress: target.email,
+          subject,
+          bodyRendered: `Invitación de acceso enviada (vigencia ${INVITATION_LINK_TTL_HOURS} horas).`,
+          errorMessage: deliveryError?.slice(0, 480) ?? null,
+          sentAt: delivered ? now : null,
+        },
+      });
+    });
+
+    await this.auditService.record({
+      userId: actorUserId,
+      module: 'users',
+      action: 'USER_INVITATION_SENT',
+      entityName: 'User',
+      entityId: target.id,
+      outcome: delivered ? 'success' : 'failure',
+      after: { targetEmail: target.email, provider, delivered },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+
+    return {
+      message: delivered
+        ? `Invitación enviada a ${target.email} (enlace válido por ${INVITATION_LINK_TTL_HOURS} horas).`
+        : `Se generó el enlace de invitación, pero el servidor SMTP reportó un error: ${deliveryError ?? 'desconocido'}.`,
+      delivered,
+      provider,
+      expiresAt: expiresAt.toISOString(),
+    };
   }
 
   private async assertAnotherActiveSuperAdminExists(excludeUserId: string): Promise<void> {

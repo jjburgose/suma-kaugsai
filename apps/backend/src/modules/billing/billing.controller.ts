@@ -33,6 +33,7 @@ import {
   CurrentUser,
   RequireAnyPermission,
   RequirePermissions,
+  RequireVerifiedEmail,
 } from '../../common/auth/auth.decorators';
 import type { AuthenticatedUser, RequestWithAuth } from '../../common/auth/auth.types';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -60,6 +61,7 @@ export class BillingController {
   @Post('profiles')
   @ApiBearerAuth()
   @RequireAnyPermission(PERMISSIONS.BILLING_MANAGE_OWN, PERMISSIONS.BILLING_VERIFY)
+  @RequireVerifiedEmail('partner_operation')
   @ApiOperation({ summary: 'Crea un nuevo perfil de facturación reutilizable' })
   createProfile(
     @Body(new ZodValidationPipe(createBillingProfileSchema)) body: CreateBillingProfileInput,
@@ -152,6 +154,7 @@ export class BillingController {
   @Post('profiles/:id/bank-accounts')
   @ApiBearerAuth()
   @RequireAnyPermission(PERMISSIONS.BILLING_MANAGE_OWN, PERMISSIONS.BILLING_VERIFY)
+  @RequireVerifiedEmail('partner_operation')
   @ApiOperation({
     summary: 'Registra una cuenta bancaria o billetera con cifrado AES-256-GCM en reposo',
   })

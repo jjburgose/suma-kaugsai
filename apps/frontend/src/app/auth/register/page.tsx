@@ -152,6 +152,15 @@ export default function RegisterPage() {
     try {
       const session = await authApi.register(parsed.data as RegisterInput);
       setSession(session.accessToken, session.user);
+      try {
+        const verification = await authApi.getVerificationStatus();
+        if (verification.requiresImmediateVerification) {
+          router.replace('/auth/verify-email?from=register');
+          return;
+        }
+      } catch {
+        // continuar a Mi Cuenta si no se puede consultar estado de verificación
+      }
       router.replace(isPartner ? '/mi-cuenta?registro=aliado' : '/mi-cuenta');
     } catch (err) {
       setErrorMessage(

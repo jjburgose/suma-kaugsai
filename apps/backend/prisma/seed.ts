@@ -448,6 +448,22 @@ async function main() {
       bodyTemplate:
         'Hola {{firstName}}, registramos tu pedido {{orderCode}} por un total de {{totalFormatted}}.',
     },
+    {
+      code: 'EMAIL_VERIFICATION',
+      name: 'Verificación de correo electrónico (híbrida OTP + enlace)',
+      channel: NotificationChannel.email,
+      subject: 'Confirma tu correo electrónico — Suma Kaugsai',
+      bodyTemplate:
+        'Hola {{firstName}}, confirma tu correo en Suma Kaugsai ingresando tu código de verificación o haciendo clic en el enlace seguro.',
+    },
+    {
+      code: 'STAFF_INVITATION_EMAIL',
+      name: 'Invitación de acceso para equipo interno',
+      channel: NotificationChannel.email,
+      subject: 'Invitación a Suma Kaugsai — Configura tu acceso',
+      bodyTemplate:
+        'Hola {{firstName}}, has sido invitado al equipo de Suma Kaugsai. Usa el enlace seguro enviado para definir tu contraseña e ingresar.',
+    },
   ];
 
   for (const tpl of templates) {
@@ -635,6 +651,22 @@ async function main() {
       value: 365,
       groupName: 'security',
       description: 'Días de retención máxima de tamizajes cifrados antes de purga/anonimización',
+      isPublic: false,
+    },
+    {
+      key: 'auth.email_verification_mode',
+      value: 'opcional',
+      groupName: 'security',
+      description:
+        'Política de verificación de correo por tipo de usuario: opcional | progresiva | estricta',
+      isPublic: true,
+    },
+    {
+      key: 'auth.email_verification_token_ttl_minutes',
+      value: 15,
+      groupName: 'security',
+      description:
+        'Vigencia en minutos de los códigos OTP y enlaces de verificación de correo electrónico',
       isPublic: false,
     },
     {

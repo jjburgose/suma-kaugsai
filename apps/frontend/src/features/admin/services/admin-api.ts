@@ -3,6 +3,7 @@ import type {
   PaginatedResult,
   PermissionItem,
   RoleDetail,
+  SendEmailVerificationResponse,
   UserDetail,
   UserListItem,
 } from '@suma-kaugsai/shared-types';
@@ -57,6 +58,12 @@ export const adminApi = {
   deleteUser(id: string): Promise<{ message: string }> {
     return apiRequest<{ message: string }>(`/users/${id}`, {
       method: 'DELETE',
+    });
+  },
+
+  sendUserInvitation(id: string): Promise<SendEmailVerificationResponse> {
+    return apiRequest<SendEmailVerificationResponse>(`/users/${id}/send-invitation`, {
+      method: 'POST',
     });
   },
 

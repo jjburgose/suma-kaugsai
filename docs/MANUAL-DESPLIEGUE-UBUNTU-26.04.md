@@ -240,9 +240,11 @@ MERCADOPAGO_WEBHOOK_SECRET=
 STRIPE_SECRET_KEY=
 STRIPE_WEBHOOK_SECRET=
 
+APP_PUBLIC_URL=https://tudominio.com
 EMAIL_PROVIDER=mock
 SMTP_HOST=
 SMTP_PORT=587
+SMTP_SECURE=false
 SMTP_USER=
 SMTP_PASSWORD=
 EMAIL_FROM="Suma Kaugsai <no-reply@tudominio.com>"
@@ -709,7 +711,7 @@ pm2 status
 | **Certificado SSL (Let's Encrypt)** | `/etc/letsencrypt/live/sumakaugsai.nexuscloud.com.co/{fullchain.pem,privkey.pem}` |
 | **Vigencia actual del certificado SSL** | Hasta **2027-03-13** (emitido por desafío manual **DNS-01** con cuenta Certbot `64bcfb3e7b68f3ae68cf32e724d2eb97`) |
 | **Logs Apache** | `/var/log/apache2/suma-kaugsai-error.log` y `suma-kaugsai-access.log` |
-| **Base de datos** | MariaDB local (`127.0.0.1:3306`, BD `suma_kaugsai`, **11 migraciones Prisma en `main`**) |
+| **Base de datos** | MariaDB local (`127.0.0.1:3306`, BD `suma_kaugsai`, **12 migraciones Prisma en `main`**) |
 
 **Conexión rápida desde Windows (PuTTY o terminal OpenSSH):**
 - **Con PuTTY:** Host `pioxii@185.240.88.10`, puerto `22`, *Connection → SSH → Auth → Credentials → Private key file*: seleccionar `PuttyPrivEdDsaKey.ppk`.
@@ -734,7 +736,7 @@ pm2 status
 
 ### B. Estado de Infraestructura, Dominio y Seguridad
 
-La aplicación incluye el **Marketplace Multi-Tienda Artesanal y Cabañas** (con secciones independientes para `/admin/cabanas`, `/admin/cabanas/reservas`, `/admin/cabanas/entidades` y `/admin/cabanas/servicios`), la **expansión de Eventos Culturales, Limpias Espirituales y Memorias**, **códigos QR reales y check-in**, historial y previsualización de **pagos y comprobantes privados** en `/mi-cuenta` y paneles administrativos (`scope=mine` en consultas personales), y el sistema **Global → Tienda → Producto de permisos especiales con vigencia automática de 30 días y comisión diferencial por ítem** (**11 migraciones Prisma**, 145 permisos, 8 roles, 12/12 suites y 57/57 pruebas unitarias aprobadas), con arranque automático (`mariadb`, `apache2`, `pm2-deploy`):
+La aplicación incluye el **Marketplace Multi-Tienda Artesanal y Cabañas** (con secciones independientes para `/admin/cabanas`, `/admin/cabanas/reservas`, `/admin/cabanas/entidades` y `/admin/cabanas/servicios`), la **expansión de Eventos Culturales, Limpias Espirituales y Memorias**, **códigos QR reales y check-in**, historial y previsualización de **pagos y comprobantes privados** en `/mi-cuenta` y paneles administrativos (`scope=mine` en consultas personales), el sistema **Global → Tienda → Producto de permisos especiales con vigencia automática de 30 días y comisión diferencial por ítem**, y el **motor de correo transaccional SMTP + verificación híbrida (OTP 6 dígitos + enlace 1 clic) por tipo de usuario** (**12 migraciones Prisma**, 145 permisos, 8 roles, 13/13 suites y 68/68 pruebas unitarias aprobadas), con arranque automático (`mariadb`, `apache2`, `pm2-deploy`):
 
 - [x] **Registro DNS `A`** de `sumakaugsai.nexuscloud.com.co` apuntando a `185.240.88.10` verificado globalmente.
 - [x] **Certificado HTTPS Let's Encrypt emitido** y activo en `/etc/apache2/sites-available/sumakaugsai.nexuscloud.com.co-le-ssl.conf` (`:443`, `RequestHeader set X-Forwarded-Proto "https"` y cabeceras de seguridad).
@@ -747,7 +749,7 @@ La aplicación incluye el **Marketplace Multi-Tienda Artesanal y Cabañas** (con
 ### C. Integraciones Comerciales y Operativas Pendientes para Lanzamiento Comercial
 - [ ] **Pasarela de pagos en línea (Wompi / Mercado Pago / Stripe):** completar afiliación comercial, cambiar `PAYMENT_GATEWAY_MODE=production`, cargar las llaves productivas en `.env` / `apps/backend/.env`, configurar la URL del webhook (`https://sumakaugsai.nexuscloud.com.co/api/webhooks/<proveedor>`) y reiniciar el backend.
 - [ ] **Liquidaciones y dispersión de pagos a aliados:** activar el flujo bancario de giros a partir de los balances netos ya calculados en `/admin/finanzas` y las cuentas verificadas en `/admin/facturacion`.
-- [ ] **Correo transaccional real (SMTP):** crear cuenta de correo oficial (ej. `no-reply@sumakaugsai.nexuscloud.com.co` o dominio institucional) mediante proveedor transaccional (Resend, Brevo o Amazon SES) con registros DNS **SPF, DKIM y DMARC**, configurar `EMAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` y `EMAIL_FROM`.
-- [ ] **Verificación de correo electrónico por tipo de usuario (desarrollo siguiente):** implementar tabla `EmailVerificationToken` (hash SHA-256, expiración corta y rate limit) con correo híbrido (**código OTP de 6 dígitos** para app móvil/WebView + **enlace de 1 clic** para web), parámetro global `auth.email_verification_mode` (`opcional | progresiva | estricta`) en `/admin/configuracion` — aplicando verificación progresiva a Participantes (exigida antes de reservas/tamizaje/pagos) y obligatoria para operación y aprobación de Aliados (`STORE_ADMIN` / `CABIN_ADMIN`), más invitación por enlace para roles internos y OAuth2 de Google opcional para Participantes.
+- [ ] **Correo transaccional real (SMTP — credenciales de producción):** el transporte `nodemailer` y el envío de prueba ya están integrados (`/admin/configuracion` → **Correo y Verificación**). Solo resta crear la cuenta de correo oficial (ej. `no-reply@sumakaugsai.nexuscloud.com.co`) con proveedor transaccional (Resend, Brevo o Amazon SES) y registros DNS **SPF, DKIM y DMARC**, configurar `EMAIL_PROVIDER=smtp`, `APP_PUBLIC_URL=https://sumakaugsai.nexuscloud.com.co`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` y `EMAIL_FROM`, reiniciar backend y cambiar `auth.email_verification_mode` a `progresiva` o `estricta`.
+- [x] **Verificación de correo electrónico por tipo de usuario:** implementada tabla `EmailVerificationToken` (hashes SHA-256, TTL configurable, cooldown 60s y límite de 5 intentos), correo híbrido (**código OTP de 6 dígitos** para app móvil/WebView + **enlace de 1 clic** para web), parámetro global `auth.email_verification_mode` (`opcional | progresiva | estricta`) en `/admin/configuracion` → **Correo y Verificación**, bloqueo declarativo (`EmailVerificationGuard`) en acciones transaccionales de Clientes y operación/aprobación de Aliados, más invitaciones por enlace para roles internos en `/admin/usuarios`. *(Opcional futuro: OAuth2 de Google para Clientes.)*
 - [ ] **WhatsApp Business API (opcional):** configurar `WHATSAPP_PROVIDER`, `WHATSAPP_API_URL`, `WHATSAPP_API_TOKEN` y `WHATSAPP_PHONE_NUMBER_ID`.
 - [ ] **Validación legal y carga de contenidos definitivos:** revisar textos de privacidad Ley 1581 y políticas de cancelación/reembolso; configurar visibilidad de portada y moderación de reseñas en `/admin/configuracion`, cargar logos y fotografías definitivas de Malocas, Taitas, Ceremonias, Cabañas/Entidades Anfitrionas y Tiendas Artesanales.

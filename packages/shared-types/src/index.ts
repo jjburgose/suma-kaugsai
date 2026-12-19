@@ -2617,3 +2617,56 @@ export interface MemoryItem {
   };
   createdAt: string;
 }
+
+// ============================================================================
+// CORREO TRANSACCIONAL SMTP Y VERIFICACIÓN HÍBRIDA DE CORREO ELECTRÓNICO
+// ============================================================================
+
+export const EMAIL_VERIFICATION_MODES = ['opcional', 'progresiva', 'estricta'] as const;
+export type EmailVerificationMode = (typeof EMAIL_VERIFICATION_MODES)[number];
+
+export interface EmailTransportStatus {
+  provider: 'mock' | 'smtp';
+  configured: boolean;
+  smtpHost: string | null;
+  smtpPort: number;
+  smtpSecure: boolean;
+  emailFrom: string;
+  appPublicUrl: string;
+  verificationMode: EmailVerificationMode;
+  tokenTtlMinutes: number;
+}
+
+export interface EmailVerificationStatusResponse {
+  email: string;
+  emailVerified: boolean;
+  mode: EmailVerificationMode;
+  isInternalStaff: boolean;
+  isPartner: boolean;
+  requiresVerificationForClientActions: boolean;
+  requiresVerificationForPartnerActions: boolean;
+  requiresImmediateVerification: boolean;
+  canResendAt: string | null;
+  pendingExpiresAt: string | null;
+}
+
+export interface SendEmailVerificationResponse {
+  message: string;
+  delivered: boolean;
+  provider: 'mock' | 'smtp';
+  expiresAt?: string | null;
+  canResendAt?: string | null;
+}
+
+export interface VerifyEmailResponse {
+  message: string;
+  emailVerified: boolean;
+  user?: AuthUser;
+}
+
+export interface TestSmtpResponse {
+  ok: boolean;
+  provider: 'mock' | 'smtp';
+  message: string;
+  messageId?: string | null;
+}

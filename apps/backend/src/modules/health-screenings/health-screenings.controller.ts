@@ -22,6 +22,7 @@ import {
   CurrentUser,
   RequireAnyPermission,
   RequirePermissions,
+  RequireVerifiedEmail,
 } from '../../common/auth/auth.decorators';
 import type { AuthenticatedUser, RequestWithAuth } from '../../common/auth/auth.types';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -35,6 +36,7 @@ export class HealthScreeningsController {
 
   @Post()
   @RequirePermissions(PERMISSIONS.HEALTH_SCREENINGS_CREATE_OWN)
+  @RequireVerifiedEmail('client_action')
   @Header('Cache-Control', 'no-store, no-cache, must-revalidate, private')
   @Header('Pragma', 'no-cache')
   @Header('Expires', '0')

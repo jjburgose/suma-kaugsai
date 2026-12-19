@@ -16,12 +16,14 @@ import {
   createFaqSchema,
   createTestimonialSchema,
   paginationQuerySchema,
+  testSmtpEmailSchema,
   updateContactMessageStatusSchema,
   updateFaqSchema,
   updateSettingBatchSchema,
   updateTestimonialSchema,
   type CreateFaqInput,
   type CreateTestimonialInput,
+  type TestSmtpEmailInput,
   type UpdateContactMessageStatusInput,
   type UpdateFaqInput,
   type UpdateSettingBatchInput,
@@ -92,6 +94,32 @@ export class SettingsController {
     @Req() req: RequestWithAuth,
   ) {
     return this.governanceService.updateSettingsBatch(body, actor, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      requestId: req.id ? String(req.id) : undefined,
+    });
+  }
+
+  @Get('mail-status')
+  @ApiBearerAuth()
+  @RequirePermissions(PERMISSIONS.SETTINGS_READ)
+  @ApiOperation({
+    summary: 'Consulta estado del transporte SMTP y política global de verificación de correo',
+  })
+  getMailStatus() {
+    return this.governanceService.getMailStatus();
+  }
+
+  @Post('mail-test')
+  @ApiBearerAuth()
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  @ApiOperation({ summary: 'Envía un correo de prueba para verificar credenciales SMTP reales' })
+  sendTestMail(
+    @Body(new ZodValidationPipe(testSmtpEmailSchema)) body: TestSmtpEmailInput,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.governanceService.sendTestSmtpEmail(body, actor, {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
       requestId: req.id ? String(req.id) : undefined,

@@ -46,6 +46,7 @@ import { QrCodeInline } from '@/components/ui/qr-code-card';
 import { SocialLinksFields } from '@/components/ui/social-links-fields';
 import { ActivatePartnerCard } from '@/features/auth/components/activate-partner-card';
 import { AuthGuard } from '@/features/auth/components/auth-guard';
+import { EmailVerificationBanner } from '@/features/auth/components/email-verification-banner';
 import { authApi } from '@/features/auth/services/auth-api';
 import { useAuthStore } from '@/features/auth/store/auth-store';
 import { MyCabinBookingsPanel } from '@/features/cabins/components/my-cabin-bookings-panel';
@@ -412,6 +413,8 @@ function MyAccountContent() {
         </Alert>
       )}
 
+      <EmailVerificationBanner />
+
       {/* Layout con menú vertical izquierdo + área de contenido */}
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Menú lateral izquierdo */}
@@ -448,9 +451,14 @@ function MyAccountContent() {
                 ))}
               </div>
 
-              <div className="flex items-center gap-1.5 rounded-lg bg-brand-sand/50 px-2.5 py-1.5 text-xs font-medium text-brand-forest">
-                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-brand-earth" />
-                <span>Permisos activos: {user.permissions.length}</span>
+              <div className="flex items-center justify-between gap-1.5 rounded-lg bg-brand-sand/50 px-2.5 py-1.5 text-xs font-medium text-brand-forest">
+                <span className="inline-flex items-center gap-1.5">
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-brand-earth" />
+                  <span>Permisos: {user.permissions.length}</span>
+                </span>
+                <Badge variant={user.emailVerified ? 'success' : 'ochre'} className="text-[10px]">
+                  {user.emailVerified ? 'Correo verificado' : 'Sin verificar'}
+                </Badge>
               </div>
             </CardContent>
           </Card>

@@ -3,9 +3,11 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { NotificationChannel, NotificationStatus } from '@prisma/client';
 import type { NotificationItem, PermissionCode } from '@suma-kaugsai/shared-types';
+import { MailService } from '../../common/mail/mail.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 
 /**
@@ -97,7 +99,7 @@ export function resolveNotificationActionUrl(
 
   // Eventos culturales
   if (evt.includes('CULTURAL_ORGANIZER')) {
-    return '/admin/eventos-culturales/organizadores';
+    return '/admin/eventos-culturales';
   }
   if (evt.includes('CULTURAL_EVENT_APPROVAL') || evt.includes('CULTURAL_EVENT_NEW_REGISTRATION')) {
     return '/admin/eventos-culturales';
@@ -163,7 +165,7 @@ export function resolveNotificationActionUrl(
 
   // Pagos de usuario
   if (evt.includes('PAYMENT') || text.includes('PAGO')) {
-    return '/mi-cuenta?seccion=reservas';
+    return '/mi-cuenta?seccion=pagos';
   }
 
   return '/mi-cuenta?seccion=notificaciones';
@@ -173,7 +175,10 @@ export function resolveNotificationActionUrl(
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly mailService?: MailService,
+  ) {}
 
   assertNoMedicalVariables(variables: Record<string, unknown>): void {
     for (const key of Object.keys(variables)) {
@@ -205,19 +210,43 @@ export class NotificationsService {
     const subject = this.render(subjectRaw, input.variables);
     const bodyRendered = this.render(bodyRaw, input.variables);
     const now = new Date();
+    const channel = template?.channel ?? NotificationChannel.email;
+
+    let emailStatus: NotificationStatus = NotificationStatus.enviada;
+    let emailSentAt: Date | null = now;
+    let emailErrorMessage: string | null = null;
+
+    if (
+      channel === NotificationChannel.email &&
+      input.recipientEmail &&
+      this.mailService
+    ) {
+      const delivery = await this.mailService.sendMail({
+        to: input.recipientEmail,
+        subject,
+        text: bodyRendered,
+        tag: input.eventType,
+      });
+      if (!delivery.delivered) {
+        emailStatus = NotificationStatus.fallida;
+        emailSentAt = null;
+        emailErrorMessage = delivery.error?.slice(0, 480) ?? 'Error enviando correo SMTP';
+      }
+    }
 
     const creates = [
       this.prisma.notification.create({
         data: {
           userId: input.userId,
           templateId: template?.id ?? null,
-          channel: template?.channel ?? NotificationChannel.email,
+          channel,
           eventType: input.eventType,
-          status: NotificationStatus.enviada,
+          status: emailStatus,
           recipientAddress: input.recipientEmail ?? null,
           subject,
           bodyRendered,
-          sentAt: now,
+          errorMessage: emailErrorMessage,
+          sentAt: emailSentAt,
         },
       }),
     ];

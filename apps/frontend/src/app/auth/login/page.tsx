@@ -37,6 +37,18 @@ function LoginForm() {
       const session = await authApi.login(values);
       setSession(session.accessToken, session.user);
 
+      if (!session.user.emailVerified) {
+        try {
+          const verification = await authApi.getVerificationStatus();
+          if (verification.requiresImmediateVerification) {
+            router.replace('/auth/verify-email');
+            return;
+          }
+        } catch {
+          // continuar al flujo normal si falla consulta auxiliar
+        }
+      }
+
       const nextPath = searchParams.get('next');
       if (nextPath && nextPath.startsWith('/')) {
         router.replace(nextPath);

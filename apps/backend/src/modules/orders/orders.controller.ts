@@ -28,6 +28,7 @@ import {
   CurrentUser,
   RequireAnyPermission,
   RequirePermissions,
+  RequireVerifiedEmail,
 } from '../../common/auth/auth.decorators';
 import type { AuthenticatedUser, RequestWithAuth } from '../../common/auth/auth.types';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -66,6 +67,7 @@ export class OrdersController {
 
   @Post()
   @RequirePermissions(PERMISSIONS.ORDERS_CREATE_OWN)
+  @RequireVerifiedEmail('client_action')
   @ApiOperation({ summary: 'Checkout transaccional con descuento atómico de inventario (FOR UPDATE)' })
   checkout(
     @Body(new ZodValidationPipe(checkoutOrderSchema)) body: CheckoutOrderInput,
@@ -77,6 +79,7 @@ export class OrdersController {
 
   @Post('checkout-multi')
   @RequirePermissions(PERMISSIONS.ORDERS_CREATE_OWN)
+  @RequireVerifiedEmail('client_action')
   @ApiOperation({
     summary:
       'Checkout multi-tienda: genera atómicamente 1 pedido independiente por cada tienda del carrito con checkoutGroupCode compartido',

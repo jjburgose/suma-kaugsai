@@ -2,15 +2,20 @@ import type {
   ActivatePartnerRoleResponse,
   AuthSessionResponse,
   AuthUser,
+  EmailVerificationStatusResponse,
   PublicRegistrationCommercialInfo,
+  SendEmailVerificationResponse,
+  VerifyEmailResponse,
 } from '@suma-kaugsai/shared-types';
 import type {
   ActivatePartnerRoleInput,
   ForgotPasswordInput,
   LoginInput,
   RegisterInput,
+  ResendEmailVerificationInput,
   ResetPasswordInput,
   UpdateOwnProfileInput,
+  VerifyEmailInput,
 } from '@suma-kaugsai/shared-validation';
 import { apiRequest } from '@/services/api-client';
 
@@ -75,6 +80,32 @@ export const authApi = {
       method: 'POST',
       body: JSON.stringify(input),
       skipAuth: true,
+    });
+  },
+
+  getVerificationStatus(): Promise<EmailVerificationStatusResponse> {
+    return apiRequest<EmailVerificationStatusResponse>('/auth/verification-status');
+  },
+
+  resendVerification(): Promise<SendEmailVerificationResponse> {
+    return apiRequest<SendEmailVerificationResponse>('/auth/resend-verification', {
+      method: 'POST',
+    });
+  },
+
+  requestVerification(input: ResendEmailVerificationInput): Promise<SendEmailVerificationResponse> {
+    return apiRequest<SendEmailVerificationResponse>('/auth/request-verification', {
+      method: 'POST',
+      body: JSON.stringify(input),
+      skipAuth: true,
+    });
+  },
+
+  verifyEmail(input: VerifyEmailInput, authenticated = false): Promise<VerifyEmailResponse> {
+    return apiRequest<VerifyEmailResponse>('/auth/verify-email', {
+      method: 'POST',
+      body: JSON.stringify(input),
+      skipAuth: !authenticated,
     });
   },
 };

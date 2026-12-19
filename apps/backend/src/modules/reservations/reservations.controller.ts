@@ -30,6 +30,7 @@ import {
   CurrentUser,
   RequireAnyPermission,
   RequirePermissions,
+  RequireVerifiedEmail,
 } from '../../common/auth/auth.decorators';
 import type { AuthenticatedUser, RequestWithAuth } from '../../common/auth/auth.types';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -65,6 +66,7 @@ export class ReservationsController {
 
   @Post()
   @RequirePermissions(PERMISSIONS.RESERVATIONS_CREATE)
+  @RequireVerifiedEmail('client_action')
   @ApiOperation({ summary: 'Crea una reserva atómica con bloqueo FOR UPDATE sobre cupos' })
   create(
     @Body(new ZodValidationPipe(createReservationSchema)) body: CreateReservationInput,

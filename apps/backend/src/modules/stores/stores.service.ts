@@ -33,6 +33,7 @@ import type {
 } from '@suma-kaugsai/shared-validation';
 import { AuditService } from '../../common/audit/audit.service';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
+import { assertPartnerOwnerEmailVerifiedForApproval } from '../../common/auth/email-verification.guard';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { RequestMeta } from '../auth/auth.service';
 import { TariffsService } from './tariffs.service';
@@ -473,6 +474,14 @@ export class StoresService {
         code: 'CUSTOM_COMMISSION_REQUIRED',
         message: 'Debes indicar el porcentaje de comisión personalizado o usar la tarifa global.',
       });
+    }
+
+    if (input.approvalStatus === 'aprobada' && !existing.isOfficial) {
+      await assertPartnerOwnerEmailVerifiedForApproval(
+        this.prisma,
+        existing.userId,
+        `la tienda "${existing.name}"`,
+      );
     }
 
     const now = new Date();

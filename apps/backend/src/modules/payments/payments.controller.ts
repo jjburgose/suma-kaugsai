@@ -36,6 +36,7 @@ import {
   Public,
   RequireAnyPermission,
   RequirePermissions,
+  RequireVerifiedEmail,
 } from '../../common/auth/auth.decorators';
 import type { AuthenticatedUser, RequestWithAuth } from '../../common/auth/auth.types';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -83,6 +84,7 @@ export class PaymentsController {
 
   @Post()
   @RequireAnyPermission(PERMISSIONS.PAYMENTS_CREATE_OWN, PERMISSIONS.PAYMENTS_VERIFY)
+  @RequireVerifiedEmail('client_action')
   @ApiOperation({
     summary:
       'Crea intención o registro de pago (total o anticipo permitido) para reserva o pedido',
@@ -97,6 +99,7 @@ export class PaymentsController {
 
   @Post(':id/proof')
   @RequireAnyPermission(PERMISSIONS.PAYMENTS_UPLOAD_PROOF_OWN, PERMISSIONS.PAYMENTS_VERIFY)
+  @RequireVerifiedEmail('client_action')
   @ApiConsumes('multipart/form-data')
   @ApiOperation({
     summary:

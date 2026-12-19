@@ -4,6 +4,7 @@ import {
   Injectable,
   InternalServerErrorException,
   Logger,
+  Optional,
   UnauthorizedException,
   BadRequestException,
 } from '@nestjs/common';
@@ -26,9 +27,12 @@ import {
   DEFAULT_CABIN_HOST_CAPABILITIES,
   DEFAULT_CULTURAL_ORGANIZER_CAPABILITIES,
   DEFAULT_STORE_CAPABILITIES,
+  EmailVerificationStatusResponse,
   PartnerEntityCreationSummary,
   PermissionCode,
   ROLE_CODES,
+  SendEmailVerificationResponse,
+  VerifyEmailResponse,
 } from '@suma-kaugsai/shared-types';
 import type {
   ActivatePartnerRoleInput,
@@ -38,18 +42,29 @@ import type {
   InitialStoreRegistrationInput,
   LoginInput,
   RegisterInput,
+  ResendEmailVerificationInput,
   ResetPasswordInput,
   UpdateOwnProfileInput,
+  VerifyEmailInput,
 } from '@suma-kaugsai/shared-validation';
 import * as crypto from 'crypto';
 import { AuditService } from '../../common/audit/audit.service';
 import type { JwtAccessPayload } from '../../common/auth/auth.types';
+import {
+  INTERNAL_STAFF_ROLE_CODES,
+  PARTNER_ROLE_CODES,
+  resolveEmailVerificationMode,
+} from '../../common/auth/email-verification.guard';
+import { MailService } from '../../common/mail/mail.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { PasswordService } from './password.service';
 
 const MAX_FAILED_LOGIN_ATTEMPTS = 5;
 const ACCOUNT_LOCK_MINUTES = 15;
 const PASSWORD_RESET_TTL_MINUTES = 30;
+const DEFAULT_EMAIL_VERIFICATION_TTL_MINUTES = 15;
+const EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS = 60;
+const EMAIL_VERIFICATION_MAX_OTP_ATTEMPTS = 5;
 const TERMS_VERSION = '1.0.0';
 const TERMS_DOCUMENT_HASH = crypto
   .createHash('sha256')
@@ -87,6 +102,7 @@ export class AuthService {
     private readonly configService: ConfigService,
     private readonly passwordService: PasswordService,
     private readonly auditService: AuditService,
+    @Optional() private readonly mailService?: MailService,
   ) {}
 
   async register(input: RegisterInput, meta: RequestMeta): Promise<AuthSessionWithRefresh> {
@@ -235,6 +251,23 @@ export class AuthService {
       userAgent: meta.userAgent,
       requestId: meta.requestId,
     });
+
+    // Emite correo híbrido de verificación (código OTP 6 dígitos + enlace 1 clic) sin bloquear el registro
+    try {
+      await this.issueEmailVerificationForUser(
+        {
+          id: authUser.id,
+          email: authUser.email,
+          firstName: authUser.profile?.firstName ?? input.firstName,
+        },
+        meta,
+        { enforceCooldown: false },
+      );
+    } catch (err) {
+      this.logger.warn(
+        `No se pudo enviar verificación de correo inicial para ${authUser.email}: ${(err as Error).message}`,
+      );
+    }
 
     return session;
   }
@@ -921,7 +954,11 @@ export class AuthService {
 
     const user = await this.prisma.user.findFirst({
       where: { email, isActive: true, deletedAt: null },
-      select: { id: true, email: true },
+      select: {
+        id: true,
+        email: true,
+        profile: { select: { firstName: true } },
+      },
     });
 
     if (!user) {
@@ -931,6 +968,49 @@ export class AuthService {
     const rawToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = this.hashToken(rawToken);
     const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MINUTES * 60 * 1000);
+    const appPublicUrl = this.mailService?.getPublicAppUrl() ?? 'http://localhost:3000';
+    const resetUrl = `${appPublicUrl}/auth/reset-password?token=${rawToken}`;
+    const firstName = user.profile?.firstName ?? 'Hola';
+
+    let deliveryStatus: NotificationStatus = NotificationStatus.enviada;
+    let deliverySentAt: Date | null = new Date();
+    let deliveryError: string | null = null;
+
+    if (this.mailService) {
+      const delivery = await this.mailService.sendMail({
+        to: user.email,
+        subject: 'Recuperación de contraseña — Suma Kaugsai',
+        text: [
+          `Hola ${firstName},`,
+          '',
+          'Recibimos una solicitud para restablecer la contraseña de tu cuenta en Suma Kaugsai — Vivir Bonito.',
+          `Abre este enlace para definir tu nueva contraseña (válido por ${PASSWORD_RESET_TTL_MINUTES} minutos):`,
+          resetUrl,
+          '',
+          'Si no solicitaste este cambio, puedes ignorar este mensaje de forma segura.',
+        ].join('\n'),
+        html: this.mailService.renderBrandedHtml({
+          eyebrow: 'Seguridad de Cuenta',
+          title: 'Restablece tu contraseña',
+          greeting: `Hola ${firstName},`,
+          paragraphs: [
+            'Recibimos una solicitud para restablecer la contraseña de tu cuenta en Suma Kaugsai — Vivir Bonito.',
+            `El enlace seguro tiene una vigencia de ${PASSWORD_RESET_TTL_MINUTES} minutos y cierra tus sesiones anteriores al aplicarse.`,
+          ],
+          ctaLabel: 'Restablecer contraseña',
+          ctaUrl: resetUrl,
+          footnote:
+            'Si tú no realizaste esta solicitud, no necesitas hacer nada: tu contraseña actual seguirá intacta.',
+        }),
+        tag: 'PASSWORD_RESET',
+      });
+
+      if (!delivery.delivered) {
+        deliveryStatus = NotificationStatus.fallida;
+        deliverySentAt = null;
+        deliveryError = delivery.error?.slice(0, 480) ?? 'Error enviando correo de recuperación';
+      }
+    }
 
     await this.prisma.$transaction(async (tx) => {
       await tx.passwordResetToken.updateMany({
@@ -951,11 +1031,12 @@ export class AuthService {
           userId: user.id,
           channel: NotificationChannel.email,
           eventType: 'PASSWORD_RESET',
-          status: NotificationStatus.enviada,
+          status: deliveryStatus,
           recipientAddress: user.email,
           subject: 'Recuperación de contraseña — Suma Kaugsai',
           bodyRendered: `Solicitud de recuperación de contraseña válida por ${PASSWORD_RESET_TTL_MINUTES} minutos.`,
-          sentAt: new Date(),
+          errorMessage: deliveryError,
+          sentAt: deliverySentAt,
         },
       });
     });
@@ -1047,6 +1128,526 @@ export class AuthService {
     return {
       message:
         'Tu contraseña ha sido actualizada correctamente. Todas las sesiones anteriores fueron cerradas.',
+    };
+  }
+
+  // ============================================================================
+  // VERIFICACIÓN HÍBRIDA DE CORREO ELECTRÓNICO (OTP 6 DÍGITOS + ENLACE 1 CLIC)
+  // ============================================================================
+
+  async resolveUserIdFromOptionalAuthHeader(authHeader?: string): Promise<string | null> {
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return null;
+    }
+    const token = authHeader.slice(7).trim();
+    if (!token) return null;
+    try {
+      const payload = await this.jwtService.verifyAsync<JwtAccessPayload>(token, {
+        secret: this.configService.getOrThrow<string>('JWT_ACCESS_SECRET'),
+      });
+      return payload?.type === 'access' && payload.sub ? payload.sub : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async getVerificationStatus(userId: string): Promise<EmailVerificationStatusResponse> {
+    const authUser = await this.loadAuthUserOrThrow(userId);
+    const mode = await resolveEmailVerificationMode(this.prisma);
+    const roleCodes = authUser.roles.map((r) => r.code);
+    const isInternalStaff = roleCodes.some((c) => INTERNAL_STAFF_ROLE_CODES.has(c));
+    const isPartner = roleCodes.some((c) => PARTNER_ROLE_CODES.has(c));
+    const needsCheck = !authUser.emailVerified && !isInternalStaff;
+
+    let canResendAt: string | null = null;
+    let pendingExpiresAt: string | null = null;
+
+    if (!authUser.emailVerified) {
+      const latest = await this.prisma.emailVerificationToken.findFirst({
+        where: { userId, usedAt: null },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true, expiresAt: true },
+      });
+      if (latest) {
+        const nextAllowedMs =
+          latest.createdAt.getTime() + EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS * 1000;
+        if (nextAllowedMs > Date.now()) {
+          canResendAt = new Date(nextAllowedMs).toISOString();
+        }
+        if (latest.expiresAt.getTime() > Date.now()) {
+          pendingExpiresAt = latest.expiresAt.toISOString();
+        }
+      }
+    }
+
+    return {
+      email: authUser.email,
+      emailVerified: authUser.emailVerified,
+      mode,
+      isInternalStaff,
+      isPartner,
+      requiresVerificationForClientActions: needsCheck && mode !== 'opcional',
+      requiresVerificationForPartnerActions: needsCheck && isPartner && mode !== 'opcional',
+      requiresImmediateVerification: needsCheck && mode === 'estricta',
+      canResendAt,
+      pendingExpiresAt,
+    };
+  }
+
+  async resendVerificationForUser(
+    userId: string,
+    meta: RequestMeta,
+  ): Promise<SendEmailVerificationResponse> {
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, isActive: true, deletedAt: null },
+      select: {
+        id: true,
+        email: true,
+        emailVerified: true,
+        profile: { select: { firstName: true } },
+      },
+    });
+
+    if (!user) {
+      throw new UnauthorizedException({
+        code: 'UNAUTHORIZED',
+        message: 'Usuario no encontrado.',
+      });
+    }
+
+    if (user.emailVerified) {
+      return {
+        message: 'Tu correo electrónico ya se encuentra verificado.',
+        delivered: false,
+        provider: this.mailService?.getProvider() ?? 'mock',
+        expiresAt: null,
+        canResendAt: null,
+      };
+    }
+
+    return this.issueEmailVerificationForUser(
+      {
+        id: user.id,
+        email: user.email,
+        firstName: user.profile?.firstName ?? 'Hola',
+      },
+      meta,
+      { enforceCooldown: true },
+    );
+  }
+
+  async requestVerificationByEmail(
+    input: ResendEmailVerificationInput,
+    meta: RequestMeta,
+  ): Promise<SendEmailVerificationResponse> {
+    const provider = this.mailService?.getProvider() ?? 'mock';
+    const uniform: SendEmailVerificationResponse = {
+      message:
+        'Si el correo existe y aún está pendiente de verificación, enviamos un código de 6 dígitos y un enlace seguro a tu bandeja.',
+      delivered: true,
+      provider,
+    };
+
+    if (!input.email) {
+      return uniform;
+    }
+
+    const email = input.email.trim().toLowerCase();
+    const user = await this.prisma.user.findFirst({
+      where: { email, isActive: true, deletedAt: null },
+      select: {
+        id: true,
+        email: true,
+        emailVerified: true,
+        profile: { select: { firstName: true } },
+      },
+    });
+
+    if (!user || user.emailVerified) {
+      return uniform;
+    }
+
+    try {
+      await this.issueEmailVerificationForUser(
+        {
+          id: user.id,
+          email: user.email,
+          firstName: user.profile?.firstName ?? 'Hola',
+        },
+        meta,
+        { enforceCooldown: true },
+      );
+    } catch (err) {
+      if (err instanceof HttpException && err.getStatus() === 429) {
+        throw err;
+      }
+      this.logger.warn(
+        `No se pudo reenviar verificación por correo a ${email}: ${(err as Error).message}`,
+      );
+    }
+
+    return uniform;
+  }
+
+  async verifyEmail(
+    input: VerifyEmailInput,
+    authenticatedUserId: string | null,
+    meta: RequestMeta,
+  ): Promise<VerifyEmailResponse> {
+    const now = new Date();
+
+    // Ruta A: Verificación 1 clic por enlace seguro (?token=...)
+    if (input.token) {
+      const tokenHash = this.hashToken(input.token.trim());
+      const record = await this.prisma.emailVerificationToken.findUnique({
+        where: { tokenHash },
+        include: {
+          user: {
+            select: { id: true, email: true, isActive: true, deletedAt: true, emailVerified: true },
+          },
+        },
+      });
+
+      if (
+        !record ||
+        record.usedAt !== null ||
+        record.expiresAt <= now ||
+        !record.user ||
+        !record.user.isActive ||
+        record.user.deletedAt !== null
+      ) {
+        throw new BadRequestException({
+          code: 'INVALID_VERIFICATION_TOKEN',
+          message: 'El enlace de verificación es inválido o ha expirado. Solicita un nuevo código.',
+        });
+      }
+
+      await this.prisma.$transaction([
+        this.prisma.user.update({
+          where: { id: record.userId },
+          data: { emailVerified: true },
+        }),
+        this.prisma.emailVerificationToken.updateMany({
+          where: { userId: record.userId, usedAt: null },
+          data: { usedAt: now },
+        }),
+      ]);
+
+      await this.auditService.record({
+        userId: record.userId,
+        module: 'auth',
+        action: 'EMAIL_VERIFIED',
+        entityName: 'User',
+        entityId: record.userId,
+        outcome: 'success',
+        after: { method: 'link', email: record.user.email },
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+        requestId: meta.requestId,
+      });
+
+      const refreshedUser =
+        authenticatedUserId === record.userId
+          ? await this.loadAuthUserOrNull(record.userId)
+          : null;
+
+      return {
+        message: '¡Correo electrónico verificado correctamente! Ya puedes continuar en Suma Kaugsai.',
+        emailVerified: true,
+        ...(refreshedUser ? { user: refreshedUser } : {}),
+      };
+    }
+
+    // Ruta B: Verificación por código OTP de 6 dígitos (ideal para app móvil / WebView y web)
+    const rawCode = input.code?.trim() ?? '';
+    let targetUser:
+      | { id: string; email: string; isActive: boolean; deletedAt: Date | null; emailVerified: boolean }
+      | null = null;
+
+    if (authenticatedUserId) {
+      targetUser = await this.prisma.user.findFirst({
+        where: { id: authenticatedUserId, deletedAt: null },
+        select: { id: true, email: true, isActive: true, deletedAt: true, emailVerified: true },
+      });
+    } else if (input.email) {
+      targetUser = await this.prisma.user.findFirst({
+        where: { email: input.email.trim().toLowerCase(), deletedAt: null },
+        select: { id: true, email: true, isActive: true, deletedAt: true, emailVerified: true },
+      });
+    } else {
+      throw new BadRequestException({
+        code: 'VERIFICATION_EMAIL_REQUIRED',
+        message: 'Indica tu correo electrónico o inicia sesión para validar el código de 6 dígitos.',
+      });
+    }
+
+    if (!targetUser || !targetUser.isActive) {
+      throw new BadRequestException({
+        code: 'INVALID_VERIFICATION_CODE',
+        message: 'El código de verificación es inválido o ha expirado.',
+      });
+    }
+
+    if (targetUser.emailVerified) {
+      const refreshedUser =
+        authenticatedUserId === targetUser.id
+          ? await this.loadAuthUserOrNull(targetUser.id)
+          : null;
+      return {
+        message: 'Tu correo electrónico ya se encuentra verificado.',
+        emailVerified: true,
+        ...(refreshedUser ? { user: refreshedUser } : {}),
+      };
+    }
+
+    const latestToken = await this.prisma.emailVerificationToken.findFirst({
+      where: {
+        userId: targetUser.id,
+        usedAt: null,
+        expiresAt: { gt: now },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!latestToken || latestToken.otpAttempts >= latestToken.maxAttempts) {
+      throw new BadRequestException({
+        code: 'INVALID_VERIFICATION_CODE',
+        message:
+          'No hay un código activo o se agotaron los intentos permitidos. Solicita un nuevo código.',
+      });
+    }
+
+    const providedHash = this.hashToken(rawCode);
+    const providedBuf = Buffer.from(providedHash, 'hex');
+    const expectedBuf = Buffer.from(latestToken.otpHash, 'hex');
+    const isMatch =
+      providedBuf.length === expectedBuf.length &&
+      crypto.timingSafeEqual(providedBuf, expectedBuf);
+
+    if (!isMatch) {
+      const nextAttempts = latestToken.otpAttempts + 1;
+      const exhausted = nextAttempts >= latestToken.maxAttempts;
+      await this.prisma.emailVerificationToken.update({
+        where: { id: latestToken.id },
+        data: {
+          otpAttempts: nextAttempts,
+          ...(exhausted ? { usedAt: now } : {}),
+        },
+      });
+
+      await this.auditService.record({
+        userId: targetUser.id,
+        module: 'auth',
+        action: 'EMAIL_VERIFICATION_FAILED',
+        entityName: 'EmailVerificationToken',
+        entityId: latestToken.id,
+        outcome: 'failure',
+        after: { otpAttempts: nextAttempts, exhausted },
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+        requestId: meta.requestId,
+      });
+
+      const remaining = Math.max(0, latestToken.maxAttempts - nextAttempts);
+      throw new BadRequestException({
+        code: exhausted ? 'VERIFICATION_CODE_EXHAUSTED' : 'INVALID_VERIFICATION_CODE',
+        message: exhausted
+          ? 'Se agotaron los intentos para este código. Solicita un nuevo código de verificación.'
+          : `Código incorrecto. Te quedan ${remaining} intento(s).`,
+      });
+    }
+
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: targetUser.id },
+        data: { emailVerified: true },
+      }),
+      this.prisma.emailVerificationToken.updateMany({
+        where: { userId: targetUser.id, usedAt: null },
+        data: { usedAt: now },
+      }),
+    ]);
+
+    await this.auditService.record({
+      userId: targetUser.id,
+      module: 'auth',
+      action: 'EMAIL_VERIFIED',
+      entityName: 'User',
+      entityId: targetUser.id,
+      outcome: 'success',
+      after: { method: 'otp', email: targetUser.email },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+
+    const refreshedUser =
+      authenticatedUserId === targetUser.id
+        ? await this.loadAuthUserOrNull(targetUser.id)
+        : null;
+
+    return {
+      message: '¡Correo electrónico verificado correctamente!',
+      emailVerified: true,
+      ...(refreshedUser ? { user: refreshedUser } : {}),
+    };
+  }
+
+  private async issueEmailVerificationForUser(
+    user: { id: string; email: string; firstName: string },
+    meta: RequestMeta,
+    options: { enforceCooldown: boolean },
+  ): Promise<SendEmailVerificationResponse> {
+    const now = new Date();
+
+    if (options.enforceCooldown) {
+      const latest = await this.prisma.emailVerificationToken.findFirst({
+        where: { userId: user.id },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true },
+      });
+      if (latest) {
+        const elapsedMs = now.getTime() - latest.createdAt.getTime();
+        const cooldownMs = EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS * 1000;
+        if (elapsedMs < cooldownMs) {
+          const retryAfterSeconds = Math.max(1, Math.ceil((cooldownMs - elapsedMs) / 1000));
+          throw new HttpException(
+            {
+              code: 'VERIFICATION_COOLDOWN',
+              message: `Ya enviamos un código recientemente. Espera ${retryAfterSeconds} segundo(s) antes de solicitar otro.`,
+              details: { retryAfterSeconds },
+            },
+            429,
+          );
+        }
+      }
+    }
+
+    const ttlSetting = await this.prisma.setting.findUnique({
+      where: { key: 'auth.email_verification_token_ttl_minutes' },
+      select: { value: true },
+    });
+    const parsedTtl = Number(ttlSetting?.value);
+    const ttlMinutes =
+      Number.isFinite(parsedTtl) && parsedTtl >= 5 && parsedTtl <= 1440
+        ? Math.round(parsedTtl)
+        : DEFAULT_EMAIL_VERIFICATION_TTL_MINUTES;
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const rawOtp = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+    const tokenHash = this.hashToken(rawToken);
+    const otpHash = this.hashToken(rawOtp);
+    const expiresAt = new Date(now.getTime() + ttlMinutes * 60 * 1000);
+    const canResendAt = new Date(
+      now.getTime() + EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS * 1000,
+    );
+
+    const appPublicUrl = this.mailService?.getPublicAppUrl() ?? 'http://localhost:3000';
+    const verifyUrl = `${appPublicUrl}/auth/verify-email?token=${rawToken}`;
+    const subject = 'Confirma tu correo electrónico — Suma Kaugsai';
+
+    let delivered = true;
+    let provider: 'mock' | 'smtp' = this.mailService?.getProvider() ?? 'mock';
+    let deliveryError: string | null = null;
+
+    if (this.mailService) {
+      const res = await this.mailService.sendMail({
+        to: user.email,
+        subject,
+        text: [
+          `Hola ${user.firstName},`,
+          '',
+          'Gracias por registrarte en Suma Kaugsai — Vivir Bonito.',
+          `Tu código de verificación de 6 dígitos (útil en app móvil y web) es: ${rawOtp}`,
+          '',
+          'También puedes confirmar tu correo en 1 clic abriendo este enlace:',
+          verifyUrl,
+          '',
+          `Tanto el código como el enlace vencen en ${ttlMinutes} minutos.`,
+        ].join('\n'),
+        html: this.mailService.renderBrandedHtml({
+          eyebrow: 'Confirmación de Correo',
+          title: 'Verifica tu correo electrónico',
+          greeting: `Hola ${user.firstName},`,
+          paragraphs: [
+            'Confirma que este correo te pertenece para proteger tu cuenta, recibir comprobantes y habilitar reservas, compras o gestión como aliado en Suma Kaugsai.',
+            'Si estás en la aplicación móvil, ingresa el código de 6 dígitos. Si estás en navegador web, también puedes confirmar con el botón en 1 clic.',
+          ],
+          otpCode: rawOtp,
+          otpExpiresMinutes: ttlMinutes,
+          ctaLabel: 'Confirmar correo en 1 clic',
+          ctaUrl: verifyUrl,
+          footnote:
+            'Si no creaste una cuenta en Suma Kaugsai, puedes ignorar este mensaje con total tranquilidad.',
+        }),
+        tag: 'EMAIL_VERIFICATION',
+      });
+      delivered = res.delivered;
+      provider = res.provider;
+      deliveryError = res.error ?? null;
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.emailVerificationToken.updateMany({
+        where: { userId: user.id, usedAt: null },
+        data: { usedAt: now },
+      });
+
+      await tx.emailVerificationToken.create({
+        data: {
+          userId: user.id,
+          tokenHash,
+          otpHash,
+          otpAttempts: 0,
+          maxAttempts: EMAIL_VERIFICATION_MAX_OTP_ATTEMPTS,
+          expiresAt,
+          ipAddress: meta.ipAddress?.slice(0, 64) ?? null,
+        },
+      });
+
+      await tx.notification.create({
+        data: {
+          userId: user.id,
+          channel: NotificationChannel.email,
+          eventType: 'EMAIL_VERIFICATION',
+          status: delivered ? NotificationStatus.enviada : NotificationStatus.fallida,
+          recipientAddress: user.email,
+          subject,
+          bodyRendered: `Código OTP de 6 dígitos y enlace de verificación enviados (vigencia ${ttlMinutes} minutos).`,
+          errorMessage: deliveryError?.slice(0, 480) ?? null,
+          sentAt: delivered ? now : null,
+        },
+      });
+    });
+
+    const nodeEnv = this.configService.get<string>('NODE_ENV', 'development');
+    if (nodeEnv === 'development' && provider === 'mock') {
+      this.logger.warn(
+        `[MOCK EMAIL] Verificación para ${user.email} (válida ${ttlMinutes}m): OTP=${rawOtp} | Enlace=/auth/verify-email?token=${rawToken}`,
+      );
+    }
+
+    await this.auditService.record({
+      userId: user.id,
+      module: 'auth',
+      action: 'EMAIL_VERIFICATION_SENT',
+      entityName: 'User',
+      entityId: user.id,
+      outcome: delivered ? 'success' : 'failure',
+      after: { provider, delivered, ttlMinutes },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+
+    return {
+      message: delivered
+        ? 'Enviamos un código de 6 dígitos y un enlace de confirmación a tu correo electrónico.'
+        : 'Generamos tu código de verificación, pero el servidor de correo reportó un error temporal. Intenta nuevamente o contacta al administrador.',
+      delivered,
+      provider,
+      expiresAt: expiresAt.toISOString(),
+      canResendAt: canResendAt.toISOString(),
     };
   }
 

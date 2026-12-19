@@ -13,6 +13,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Edit3,
   Loader2,
+  Mail,
+  MailCheck,
   Plus,
   Search,
   Trash2,
@@ -70,6 +72,7 @@ function UsersManagementContent() {
     avatarUrl: '',
     isActive: true,
     roleIds: [] as string[],
+    sendInvitationEmail: true,
   });
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -80,6 +83,7 @@ function UsersManagementContent() {
     phone: '',
     avatarUrl: '',
     isActive: true,
+    emailVerified: true,
     roleIds: [] as string[],
   });
   const [editError, setEditError] = useState<string | null>(null);
@@ -124,6 +128,7 @@ function UsersManagementContent() {
         avatarUrl: '',
         isActive: true,
         roleIds: [],
+        sendInvitationEmail: true,
       });
       setFeedback({ type: 'success', message: 'Usuario creado exitosamente.' });
       void queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
@@ -172,6 +177,19 @@ function UsersManagementContent() {
     },
   });
 
+  const sendInviteMutation = useMutation({
+    mutationFn: (id: string) => adminApi.sendUserInvitation(id),
+    onSuccess: (res) => {
+      setFeedback({ type: res.delivered ? 'success' : 'error', message: res.message });
+    },
+    onError: (err) => {
+      setFeedback({
+        type: 'error',
+        message: err instanceof ApiClientError ? err.message : (err as Error).message,
+      });
+    },
+  });
+
   function openEditModal(user: UserListItem) {
     setEditError(null);
     setEditingUser(user);
@@ -181,6 +199,7 @@ function UsersManagementContent() {
       phone: user.profile?.phone ?? '',
       avatarUrl: user.profile?.avatarUrl ?? '',
       isActive: user.isActive,
+      emailVerified: user.emailVerified,
       roleIds: user.roles.map((r) => r.id),
     });
   }
@@ -353,7 +372,19 @@ function UsersManagementContent() {
                                   ? `${u.profile.firstName} ${u.profile.lastName}`
                                   : 'Sin perfil'}
                               </p>
-                              <p className="text-xs text-brand-ink/65">{u.email}</p>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="text-xs text-brand-ink/65">{u.email}</p>
+                                {u.emailVerified ? (
+                                  <Badge variant="success" className="gap-1 px-1.5 py-0 text-[10px]">
+                                    <MailCheck className="h-2.5 w-2.5" />
+                                    Verificado
+                                  </Badge>
+                                ) : (
+                                  <Badge variant="ochre" className="px-1.5 py-0 text-[10px]">
+                                    Correo pendiente
+                                  </Badge>
+                                )}
+                              </div>
                             </div>
                           </div>
                         </td>
@@ -386,6 +417,17 @@ function UsersManagementContent() {
                         </td>
                         <td className="py-3 text-right">
                           <div className="inline-flex items-center gap-1.5">
+                            {canUpdate && u.isActive && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={sendInviteMutation.isPending}
+                                onClick={() => sendInviteMutation.mutate(u.id)}
+                                title="Enviar enlace de invitación / acceso por correo"
+                              >
+                                <Mail className="h-4 w-4 text-brand-earth" />
+                              </Button>
+                            )}
                             {canUpdate && (
                               <Button
                                 variant="ghost"
@@ -514,6 +556,20 @@ function UsersManagementContent() {
               ))}
             </div>
           </div>
+          <label className="flex items-center gap-2 rounded-lg border border-brand-forest/15 bg-brand-sand/30 px-3 py-2 text-xs text-brand-forest">
+            <input
+              type="checkbox"
+              checked={createForm.sendInvitationEmail}
+              onChange={(e) =>
+                setCreateForm((f) => ({ ...f, sendInvitationEmail: e.target.checked }))
+              }
+              className="accent-brand-forest"
+            />
+            <span>
+              Enviar correo de invitación con enlace seguro (48h) para que el usuario defina su
+              propia contraseña
+            </span>
+          </label>
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" onClick={() => setCreateOpen(false)}>
               Cancelar
@@ -576,6 +632,15 @@ function UsersManagementContent() {
               className="accent-brand-forest"
             />
             <span>Cuenta activa (al desactivar se revocan las sesiones activas)</span>
+          </label>
+          <label className="flex items-center gap-2 text-sm text-brand-forest">
+            <input
+              type="checkbox"
+              checked={editForm.emailVerified}
+              onChange={(e) => setEditForm((f) => ({ ...f, emailVerified: e.target.checked }))}
+              className="accent-brand-forest"
+            />
+            <span>Correo electrónico verificado (habilita reservas, compras y aprobación de aliados)</span>
           </label>
           {canReadRoles && (
             <div className="space-y-2">

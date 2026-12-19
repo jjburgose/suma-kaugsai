@@ -41,6 +41,7 @@ import type {
 import * as crypto from 'crypto';
 import { AuditService } from '../../common/audit/audit.service';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
+import { assertPartnerOwnerEmailVerifiedForApproval } from '../../common/auth/email-verification.guard';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { RequestMeta } from '../auth/auth.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -453,6 +454,14 @@ export class CulturalEventsService {
         code: 'ORGANIZER_NOT_FOUND',
         message: 'Organizador cultural no encontrado.',
       });
+    }
+
+    if (input.approvalStatus === 'aprobada') {
+      await assertPartnerOwnerEmailVerifiedForApproval(
+        this.prisma,
+        existing.userId,
+        `el organizador cultural "${existing.name}"`,
+      );
     }
 
     const updated = await this.prisma.culturalOrganizer.update({
