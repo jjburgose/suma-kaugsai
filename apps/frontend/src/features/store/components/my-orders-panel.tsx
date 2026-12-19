@@ -168,6 +168,10 @@ export function MyOrdersPanel() {
             const pendingReviewsCount = reviewItems.filter((i) => !i.existingReview).length;
             const orderPayments = paymentsByOrder.get(order.id) ?? [];
             const hasPaymentInReview = orderPayments.some((p) => p.status === 'en_verificacion');
+            const coveredAmount = orderPayments
+              .filter((p) => p.status === 'verificado' || p.status === 'en_verificacion')
+              .reduce((sum, p) => sum + p.amount, 0);
+            const hasUncoveredBalance = coveredAmount < order.total - 0.01;
 
             return (
               <div
@@ -247,11 +251,16 @@ export function MyOrdersPanel() {
                     {canCancel && (
                       <Button
                         size="sm"
-                        className="bg-brand-ochre text-brand-ink hover:bg-brand-earth hover:text-white"
+                        variant={hasUncoveredBalance ? 'default' : 'outline'}
+                        className={
+                          hasUncoveredBalance
+                            ? 'bg-brand-ochre text-brand-ink hover:bg-brand-earth hover:text-white'
+                            : undefined
+                        }
                         onClick={() => setPayOrder(order)}
                       >
                         <CreditCard className="mr-1.5 h-4 w-4" />
-                        Pagar / Comprobante
+                        {hasUncoveredBalance ? 'Pagar / Comprobante' : 'Registrar otro pago'}
                       </Button>
                     )}
                     {canCancel && (

@@ -185,8 +185,11 @@ export class CabinsController {
     summary:
       'Lista reservas de cabañas (revela dirección exacta y contacto únicamente cuando el pago está confirmado)',
   })
-  listBookings(@CurrentUser() actor: AuthenticatedUser) {
-    return this.cabinsService.listBookings(actor);
+  listBookings(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query('scope') scope?: string,
+  ) {
+    return this.cabinsService.listBookings(actor, scope === 'mine' ? 'mine' : 'all');
   }
 
   @Post('bookings')

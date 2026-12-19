@@ -213,7 +213,7 @@ function MyAccountContent() {
   // Contadores en vivo (comparten caché con los paneles internos vía React Query)
   const reservationsQuery = useQuery({
     queryKey: ['my', 'reservations'],
-    queryFn: () => ceremoniesApi.listReservations({ page: 1, limit: 20 }),
+    queryFn: () => ceremoniesApi.listReservations({ page: 1, limit: 20, scope: 'mine' }),
     enabled: Boolean(user),
   });
 
@@ -225,7 +225,7 @@ function MyAccountContent() {
 
   const cabinBookingsQuery = useQuery({
     queryKey: ['my', 'cabin-bookings'],
-    queryFn: () => cabinsApi.listBookings(),
+    queryFn: () => cabinsApi.listBookings('mine'),
     enabled: Boolean(user),
   });
 

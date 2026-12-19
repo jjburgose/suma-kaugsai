@@ -51,6 +51,7 @@ export interface ListReservationsQuery {
   status?: ReservationStatus;
   ceremonyId?: string;
   search?: string;
+  scope?: 'mine' | 'all';
 }
 
 const ACTIVE_OR_WAITLIST_STATUSES: ReservationStatus[] = [
@@ -332,8 +333,10 @@ export class ReservationsService {
       ...(query.ceremonyId ? { ceremonyId: query.ceremonyId } : {}),
     };
 
-    const canReadAll = actor.permissionSet.has(PERMISSIONS.RESERVATIONS_READ);
-    const canReadAssigned = actor.permissionSet.has(PERMISSIONS.RESERVATIONS_READ_ASSIGNED);
+    const isPersonalScope = query.scope === 'mine';
+    const canReadAll = !isPersonalScope && actor.permissionSet.has(PERMISSIONS.RESERVATIONS_READ);
+    const canReadAssigned =
+      !isPersonalScope && actor.permissionSet.has(PERMISSIONS.RESERVATIONS_READ_ASSIGNED);
 
     if (!canReadAll) {
       if (canReadAssigned) {

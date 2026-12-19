@@ -137,8 +137,9 @@ export const cabinsApi = {
   },
 
   // --- Reservas de Cabañas (con desbloqueo post-pago) ---
-  listBookings(): Promise<CabinBookingItem[]> {
-    return apiRequest<CabinBookingItem[]>('/cabins/bookings');
+  listBookings(scope?: 'mine' | 'all'): Promise<CabinBookingItem[]> {
+    const qs = scope ? `?scope=${scope}` : '';
+    return apiRequest<CabinBookingItem[]>(`/cabins/bookings${qs}`);
   },
 
   createBooking(input: CreateCabinBookingInput): Promise<CabinBookingItem> {

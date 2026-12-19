@@ -51,7 +51,7 @@ export function MyCabinBookingsPanel() {
 
   const bookingsQuery = useQuery({
     queryKey: ['my', 'cabin-bookings'],
-    queryFn: () => cabinsApi.listBookings(),
+    queryFn: () => cabinsApi.listBookings('mine'),
   });
 
   const paymentsQuery = useQuery({

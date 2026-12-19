@@ -63,7 +63,7 @@ export function MyReservationsPanel({
 
   const reservationsQuery = useQuery({
     queryKey: ['my', 'reservations'],
-    queryFn: () => ceremoniesApi.listReservations({ page: 1, limit: 20 }),
+    queryFn: () => ceremoniesApi.listReservations({ page: 1, limit: 20, scope: 'mine' }),
   });
 
   const paymentsQuery = useQuery({
@@ -184,6 +184,10 @@ export function MyReservationsPanel({
                 ].includes(res.status);
                 const resPayments = paymentsByReservation.get(res.id) ?? [];
                 const hasPaymentInReview = resPayments.some((p) => p.status === 'en_verificacion');
+                const coveredAmount = resPayments
+                  .filter((p) => p.status === 'verificado' || p.status === 'en_verificacion')
+                  .reduce((sum, p) => sum + p.amount, 0);
+                const hasUncoveredBalance = res.balanceDue > 0 && coveredAmount < res.amount - 0.01;
                 return (
                   <div
                     key={res.id}
@@ -236,11 +240,20 @@ export function MyReservationsPanel({
                           (res.status === 'confirmada' && res.balanceDue > 0)) && (
                           <Button
                             size="sm"
-                            className="bg-brand-ochre text-brand-ink hover:bg-brand-earth hover:text-white"
+                            variant={hasUncoveredBalance ? 'default' : 'outline'}
+                            className={
+                              hasUncoveredBalance
+                                ? 'bg-brand-ochre text-brand-ink hover:bg-brand-earth hover:text-white'
+                                : undefined
+                            }
                             onClick={() => setPayTarget(res)}
                           >
                             <CreditCard className="mr-1.5 h-4 w-4" />
-                            {res.paidAmount > 0 ? 'Pagar saldo' : 'Pagar / Comprobante'}
+                            {!hasUncoveredBalance
+                              ? 'Registrar otro pago'
+                              : res.paidAmount > 0
+                                ? 'Pagar saldo'
+                                : 'Pagar / Comprobante'}
                           </Button>
                         )}
                         {!res.hasHealthScreening ? (

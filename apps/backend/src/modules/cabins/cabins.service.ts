@@ -1265,11 +1265,17 @@ export class CabinsService {
     return this.mapBooking(created, false);
   }
 
-  async listBookings(actor: AuthenticatedUser): Promise<CabinBookingItem[]> {
+  async listBookings(
+    actor: AuthenticatedUser,
+    scope: 'mine' | 'all' = 'all',
+  ): Promise<CabinBookingItem[]> {
+    const isPersonalScope = scope === 'mine';
     const canReadAll =
-      actor.permissionSet.has(PERMISSIONS.CABINS_MANAGE_ALL) ||
-      actor.permissionSet.has(PERMISSIONS.CABINS_READ);
-    const canReadHostBookings = actor.permissionSet.has(PERMISSIONS.CABINS_BOOKINGS_READ_OWN);
+      !isPersonalScope &&
+      (actor.permissionSet.has(PERMISSIONS.CABINS_MANAGE_ALL) ||
+        actor.permissionSet.has(PERMISSIONS.CABINS_READ));
+    const canReadHostBookings =
+      !isPersonalScope && actor.permissionSet.has(PERMISSIONS.CABINS_BOOKINGS_READ_OWN);
 
     const where: Prisma.CabinBookingWhereInput = canReadAll
       ? {}
@@ -1303,7 +1309,7 @@ export class CabinsService {
     });
 
     return rows.map((b) => {
-      const isHostOrAdmin = canReadAll || b.cabin.host.userId === actor.id;
+      const isHostOrAdmin = !isPersonalScope && (canReadAll || b.cabin.host.userId === actor.id);
       return this.mapBooking(b, isHostOrAdmin);
     });
   }

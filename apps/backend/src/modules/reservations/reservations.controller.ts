@@ -38,6 +38,7 @@ import { ReservationsService } from './reservations.service';
 const listReservationsQuerySchema = paginationQuerySchema.extend({
   status: z.nativeEnum(ReservationStatus).optional(),
   ceremonyId: z.string().uuid().optional(),
+  scope: z.enum(['mine', 'all']).optional(),
 });
 
 type ListReservationsQueryInput = z.infer<typeof listReservationsQuerySchema>;

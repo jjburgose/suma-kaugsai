@@ -174,6 +174,7 @@ export const ceremoniesApi = {
     status?: string;
     ceremonyId?: string;
     search?: string;
+    scope?: 'mine' | 'all';
   }): Promise<PaginatedResult<ReservationListItem>> {
     const sp = new URLSearchParams();
     if (params?.page) sp.set('page', String(params.page));
@@ -181,6 +182,7 @@ export const ceremoniesApi = {
     if (params?.status) sp.set('status', params.status);
     if (params?.ceremonyId) sp.set('ceremonyId', params.ceremonyId);
     if (params?.search?.trim()) sp.set('search', params.search.trim());
+    if (params?.scope) sp.set('scope', params.scope);
     const qs = sp.toString();
     return apiRequest<PaginatedResult<ReservationListItem>>(`/reservations${qs ? `?${qs}` : ''}`);
   },
