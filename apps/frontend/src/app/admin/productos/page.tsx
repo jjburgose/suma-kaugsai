@@ -228,15 +228,76 @@ function AdminProductsContent() {
     tariffsQuery.data?.tariffs.productSpecialCommissionSurchargePercent ?? 3;
   const globalDurationDays =
     tariffsQuery.data?.tariffs.productSpecialDefaultDurationDays ?? 30;
+  const globalStoreDefaults = tariffsQuery.data?.tariffs.storeDefaultPermissions;
+
+  const formInheritedGlobal = useMemo(
+    () => ({
+      showBrandPublicly: Boolean(
+        editing?.permissionsSummary?.inheritedFromGlobal?.showBrandPublicly ??
+          selectedStoreForForm?.inheritedFromGlobal?.showBrandPublicly ??
+          globalStoreDefaults?.showBrandPublicly,
+      ),
+      showContactPublicly: Boolean(
+        editing?.permissionsSummary?.inheritedFromGlobal?.showContactPublicly ??
+          selectedStoreForForm?.inheritedFromGlobal?.showContactPublicly ??
+          globalStoreDefaults?.showContactPublicly,
+      ),
+      showAddressPublicly: Boolean(
+        editing?.permissionsSummary?.inheritedFromGlobal?.showAddressPublicly ??
+          selectedStoreForForm?.inheritedFromGlobal?.showAddressPublicly ??
+          globalStoreDefaults?.showAddressPublicly,
+      ),
+      showSocialLinksPublicly: Boolean(
+        editing?.permissionsSummary?.inheritedFromGlobal?.showSocialLinksPublicly ??
+          selectedStoreForForm?.inheritedFromGlobal?.showSocialLinksPublicly ??
+          globalStoreDefaults?.showSocialLinksPublicly,
+      ),
+    }),
+    [editing, selectedStoreForForm, globalStoreDefaults],
+  );
+
+  const formInheritedEffective = useMemo(
+    () => ({
+      showBrandPublicly: Boolean(
+        formInheritedGlobal.showBrandPublicly ||
+          editing?.permissionsSummary?.inheritedFromStore.showBrandPublicly ||
+          selectedStoreForForm?.showBrandPublicly,
+      ),
+      showContactPublicly: Boolean(
+        formInheritedGlobal.showContactPublicly ||
+          editing?.permissionsSummary?.inheritedFromStore.showContactPublicly ||
+          selectedStoreForForm?.showContactPublicly,
+      ),
+      showAddressPublicly: Boolean(
+        formInheritedGlobal.showAddressPublicly ||
+          editing?.permissionsSummary?.inheritedFromStore.showAddressPublicly ||
+          selectedStoreForForm?.showAddressPublicly,
+      ),
+      showSocialLinksPublicly: Boolean(
+        formInheritedGlobal.showSocialLinksPublicly ||
+          editing?.permissionsSummary?.inheritedFromStore.showSocialLinksPublicly ||
+          selectedStoreForForm?.showSocialLinksPublicly,
+      ),
+    }),
+    [formInheritedGlobal, editing, selectedStoreForForm],
+  );
 
   const saveProductMutation = useMutation({
     mutationFn: () => {
       const adminOverrides = isGlobalAdmin
         ? {
-            exposeStoreName: form.exposeStoreName,
-            exposeStorePhone: form.exposeStorePhone,
-            exposeStoreAddress: form.exposeStoreAddress,
-            exposeStoreSocialLinks: form.exposeStoreSocialLinks,
+            exposeStoreName: formInheritedEffective.showBrandPublicly
+              ? false
+              : form.exposeStoreName,
+            exposeStorePhone: formInheritedEffective.showContactPublicly
+              ? false
+              : form.exposeStorePhone,
+            exposeStoreAddress: formInheritedEffective.showAddressPublicly
+              ? false
+              : form.exposeStoreAddress,
+            exposeStoreSocialLinks: formInheritedEffective.showSocialLinksPublicly
+              ? false
+              : form.exposeStoreSocialLinks,
             specialCommissionPercent: form.specialCommissionPercent
               ? Number(form.specialCommissionPercent)
               : null,
@@ -1219,7 +1280,7 @@ function AdminProductsContent() {
                 </div>
               </div>
 
-              {/* Matriz de herencia actual Tienda -> Producto */}
+              {/* Matriz de herencia actual Global -> Tienda -> Producto */}
               <div className="rounded-xl border border-brand-forest/15 bg-white p-3.5">
                 <p className="mb-2 font-semibold uppercase text-brand-earth">
                   Estado efectivo de permisos en este producto
@@ -1228,10 +1289,8 @@ function AdminProductsContent() {
                   {[
                     {
                       label: 'Mostrar nombre y logo de la tienda',
-                      inherited: Boolean(
-                        editingSummary?.inheritedFromStore.showBrandPublicly ??
-                          selectedStoreForForm?.showBrandPublicly,
-                      ),
+                      fromGlobal: formInheritedGlobal.showBrandPublicly,
+                      inherited: formInheritedEffective.showBrandPublicly,
                       special: Boolean(
                         editingSummary?.specialPermissions.active &&
                           editingSummary.specialPermissions.exposeStoreName,
@@ -1239,10 +1298,8 @@ function AdminProductsContent() {
                     },
                     {
                       label: 'Mostrar teléfono / WhatsApp',
-                      inherited: Boolean(
-                        editingSummary?.inheritedFromStore.showContactPublicly ??
-                          selectedStoreForForm?.showContactPublicly,
-                      ),
+                      fromGlobal: formInheritedGlobal.showContactPublicly,
+                      inherited: formInheritedEffective.showContactPublicly,
                       special: Boolean(
                         editingSummary?.specialPermissions.active &&
                           editingSummary.specialPermissions.exposeStorePhone,
@@ -1250,10 +1307,8 @@ function AdminProductsContent() {
                     },
                     {
                       label: 'Mostrar dirección física',
-                      inherited: Boolean(
-                        editingSummary?.inheritedFromStore.showAddressPublicly ??
-                          selectedStoreForForm?.showAddressPublicly,
-                      ),
+                      fromGlobal: formInheritedGlobal.showAddressPublicly,
+                      inherited: formInheritedEffective.showAddressPublicly,
                       special: Boolean(
                         editingSummary?.specialPermissions.active &&
                           editingSummary.specialPermissions.exposeStoreAddress,
@@ -1261,10 +1316,8 @@ function AdminProductsContent() {
                     },
                     {
                       label: 'Mostrar redes sociales',
-                      inherited: Boolean(
-                        editingSummary?.inheritedFromStore.showSocialLinksPublicly ??
-                          selectedStoreForForm?.showSocialLinksPublicly,
-                      ),
+                      fromGlobal: formInheritedGlobal.showSocialLinksPublicly,
+                      inherited: formInheritedEffective.showSocialLinksPublicly,
                       special: Boolean(
                         editingSummary?.specialPermissions.active &&
                           editingSummary.specialPermissions.exposeStoreSocialLinks,
@@ -1272,6 +1325,7 @@ function AdminProductsContent() {
                     },
                     {
                       label: 'Destacado en portada / catálogo',
+                      fromGlobal: false,
                       inherited: false,
                       special: Boolean(
                         editingSummary?.specialPermissions.active &&
@@ -1284,7 +1338,9 @@ function AdminProductsContent() {
                       className="flex items-center justify-between gap-2 rounded-lg bg-brand-cream/40 px-2.5 py-2"
                     >
                       <span className="font-medium text-brand-forest">{row.label}</span>
-                      {row.inherited ? (
+                      {row.fromGlobal ? (
+                        <Badge variant="success">Activo global</Badge>
+                      ) : row.inherited ? (
                         <Badge variant="success">Heredado tienda</Badge>
                       ) : row.special ? (
                         <Badge variant="ochre">Especial activo</Badge>
@@ -1299,55 +1355,81 @@ function AdminProductsContent() {
               {/* Controles directos para Administrador Global */}
               {isGlobalAdmin ? (
                 <div className="space-y-3 rounded-xl border border-brand-ochre/35 bg-brand-sand/30 p-4">
-                  <p className="font-semibold text-brand-forest">
-                    Configuración directa de permisos especiales (Administrador Suma Kaugsai)
-                  </p>
+                  <div className="space-y-1">
+                    <p className="font-semibold text-brand-forest">
+                      Configuración directa de permisos especiales (Administrador Suma Kaugsai)
+                    </p>
+                    <p className="text-[11px] text-brand-ink/70">
+                      Los permisos que ya aplican a nivel <strong>Global</strong> o de{' '}
+                      <strong>Tienda</strong> aparecen marcados y bloqueados automáticamente (no
+                      generan comisión diferencial ni vigencia de 30 días).
+                    </p>
+                  </div>
                   <div className="grid gap-2 sm:grid-cols-2">
-                    <label className="flex items-center gap-2 text-brand-forest">
-                      <input
-                        type="checkbox"
-                        checked={form.exposeStoreName}
-                        onChange={(e) =>
-                          setForm((f) => ({ ...f, exposeStoreName: e.target.checked }))
+                    {(
+                      [
+                        {
+                          key: 'exposeStoreName',
+                          label: 'Mostrar marca / tienda en este producto',
+                          fromGlobal: formInheritedGlobal.showBrandPublicly,
+                          inherited: formInheritedEffective.showBrandPublicly,
+                        },
+                        {
+                          key: 'exposeStorePhone',
+                          label: 'Mostrar teléfono / WhatsApp',
+                          fromGlobal: formInheritedGlobal.showContactPublicly,
+                          inherited: formInheritedEffective.showContactPublicly,
+                        },
+                        {
+                          key: 'exposeStoreAddress',
+                          label: 'Mostrar dirección física',
+                          fromGlobal: formInheritedGlobal.showAddressPublicly,
+                          inherited: formInheritedEffective.showAddressPublicly,
+                        },
+                        {
+                          key: 'exposeStoreSocialLinks',
+                          label: 'Mostrar redes sociales',
+                          fromGlobal: formInheritedGlobal.showSocialLinksPublicly,
+                          inherited: formInheritedEffective.showSocialLinksPublicly,
+                        },
+                      ] as const
+                    ).map((item) => (
+                      <label
+                        key={item.key}
+                        title={
+                          item.fromGlobal
+                            ? 'Activo desde Configuración Global → Tarifas y Permisos'
+                            : item.inherited
+                              ? 'Heredado desde los permisos de la tienda'
+                              : undefined
                         }
-                        className="accent-brand-forest"
-                      />
-                      Mostrar marca / tienda en este producto
-                    </label>
-                    <label className="flex items-center gap-2 text-brand-forest">
-                      <input
-                        type="checkbox"
-                        checked={form.exposeStorePhone}
-                        onChange={(e) =>
-                          setForm((f) => ({ ...f, exposeStorePhone: e.target.checked }))
-                        }
-                        className="accent-brand-forest"
-                      />
-                      Mostrar teléfono / WhatsApp
-                    </label>
-                    <label className="flex items-center gap-2 text-brand-forest">
-                      <input
-                        type="checkbox"
-                        checked={form.exposeStoreAddress}
-                        onChange={(e) =>
-                          setForm((f) => ({ ...f, exposeStoreAddress: e.target.checked }))
-                        }
-                        className="accent-brand-forest"
-                      />
-                      Mostrar dirección física
-                    </label>
-                    <label className="flex items-center gap-2 text-brand-forest">
-                      <input
-                        type="checkbox"
-                        checked={form.exposeStoreSocialLinks}
-                        onChange={(e) =>
-                          setForm((f) => ({ ...f, exposeStoreSocialLinks: e.target.checked }))
-                        }
-                        className="accent-brand-forest"
-                      />
-                      Mostrar redes sociales
-                    </label>
-                    <label className="flex items-center gap-2 text-brand-forest">
+                        className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-brand-forest ${
+                          item.inherited
+                            ? 'cursor-not-allowed border-emerald-200 bg-emerald-50/70 opacity-85'
+                            : 'cursor-pointer border-brand-forest/15 bg-white'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            disabled={item.inherited}
+                            checked={item.inherited ? true : form[item.key]}
+                            onChange={(e) => {
+                              if (item.inherited) return;
+                              setForm((f) => ({ ...f, [item.key]: e.target.checked }));
+                            }}
+                            className="accent-brand-forest"
+                          />
+                          <span>{item.label}</span>
+                        </span>
+                        {item.inherited && (
+                          <Badge variant="success" className="shrink-0 text-[10px]">
+                            {item.fromGlobal ? 'Global' : 'Tienda'}
+                          </Badge>
+                        )}
+                      </label>
+                    ))}
+                    <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-brand-forest/15 bg-white px-2.5 py-1.5 text-brand-forest">
                       <input
                         type="checkbox"
                         checked={form.isFeatured}
@@ -1457,59 +1539,63 @@ function AdminProductsContent() {
                   </p>
 
                   <div className="grid gap-2 sm:grid-cols-2">
-                    {!editingSummary?.inheritedFromStore.showBrandPublicly && (
-                      <label className="flex items-center gap-2 text-brand-forest">
-                        <input
-                          type="checkbox"
-                          checked={reqForm.requestBrand}
-                          onChange={(e) =>
-                            setReqForm((r) => ({ ...r, requestBrand: e.target.checked }))
-                          }
-                          className="accent-brand-forest"
-                        />
-                        Mostrar marca / tienda en este producto
+                    {(
+                      [
+                        {
+                          key: 'requestBrand',
+                          label: 'Mostrar marca / tienda en este producto',
+                          fromGlobal: formInheritedGlobal.showBrandPublicly,
+                          inherited: formInheritedEffective.showBrandPublicly,
+                        },
+                        {
+                          key: 'requestContact',
+                          label: 'Mostrar teléfono / WhatsApp directo',
+                          fromGlobal: formInheritedGlobal.showContactPublicly,
+                          inherited: formInheritedEffective.showContactPublicly,
+                        },
+                        {
+                          key: 'requestAddress',
+                          label: 'Mostrar dirección física',
+                          fromGlobal: formInheritedGlobal.showAddressPublicly,
+                          inherited: formInheritedEffective.showAddressPublicly,
+                        },
+                        {
+                          key: 'requestSocialLinks',
+                          label: 'Mostrar redes sociales',
+                          fromGlobal: formInheritedGlobal.showSocialLinksPublicly,
+                          inherited: formInheritedEffective.showSocialLinksPublicly,
+                        },
+                      ] as const
+                    ).map((item) => (
+                      <label
+                        key={item.key}
+                        className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-brand-forest ${
+                          item.inherited
+                            ? 'cursor-not-allowed border-emerald-200 bg-emerald-50/70 opacity-85'
+                            : 'cursor-pointer border-brand-forest/15 bg-white'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            disabled={item.inherited}
+                            checked={item.inherited ? true : reqForm[item.key]}
+                            onChange={(e) => {
+                              if (item.inherited) return;
+                              setReqForm((r) => ({ ...r, [item.key]: e.target.checked }));
+                            }}
+                            className="accent-brand-forest"
+                          />
+                          <span>{item.label}</span>
+                        </span>
+                        {item.inherited && (
+                          <Badge variant="success" className="shrink-0 text-[10px]">
+                            {item.fromGlobal ? 'Global' : 'Tienda'}
+                          </Badge>
+                        )}
                       </label>
-                    )}
-                    {!editingSummary?.inheritedFromStore.showContactPublicly && (
-                      <label className="flex items-center gap-2 text-brand-forest">
-                        <input
-                          type="checkbox"
-                          checked={reqForm.requestContact}
-                          onChange={(e) =>
-                            setReqForm((r) => ({ ...r, requestContact: e.target.checked }))
-                          }
-                          className="accent-brand-forest"
-                        />
-                        Mostrar teléfono / WhatsApp directo
-                      </label>
-                    )}
-                    {!editingSummary?.inheritedFromStore.showAddressPublicly && (
-                      <label className="flex items-center gap-2 text-brand-forest">
-                        <input
-                          type="checkbox"
-                          checked={reqForm.requestAddress}
-                          onChange={(e) =>
-                            setReqForm((r) => ({ ...r, requestAddress: e.target.checked }))
-                          }
-                          className="accent-brand-forest"
-                        />
-                        Mostrar dirección física
-                      </label>
-                    )}
-                    {!editingSummary?.inheritedFromStore.showSocialLinksPublicly && (
-                      <label className="flex items-center gap-2 text-brand-forest">
-                        <input
-                          type="checkbox"
-                          checked={reqForm.requestSocialLinks}
-                          onChange={(e) =>
-                            setReqForm((r) => ({ ...r, requestSocialLinks: e.target.checked }))
-                          }
-                          className="accent-brand-forest"
-                        />
-                        Mostrar redes sociales
-                      </label>
-                    )}
-                    <label className="flex items-center gap-2 text-brand-forest">
+                    ))}
+                    <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-brand-forest/15 bg-white px-2.5 py-1.5 text-brand-forest">
                       <input
                         type="checkbox"
                         checked={reqForm.requestFeatured}

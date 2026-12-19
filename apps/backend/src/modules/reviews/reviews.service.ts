@@ -45,6 +45,10 @@ import {
 } from '@suma-kaugsai/shared-validation';
 import { AuditService } from '../../common/audit/audit.service';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
+import {
+  mergeEffectiveStoreVisibility,
+  readGlobalStoreVisibility,
+} from '../../common/marketplace/global-store-visibility';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 
@@ -651,6 +655,7 @@ export class ReviewsService {
       salesAgg.map((row) => [row.productId, Number(row._sum.quantity ?? 0)]),
     );
 
+    const globalVis = await readGlobalStoreVisibility(this.prisma);
     const now = new Date();
     const mapped: HomeRankedProductItem[] = products.map((p) => {
       const baseInventory = p.inventories.find((inv) => inv.variantId === null);
@@ -658,27 +663,28 @@ export class ReviewsService {
       const price = Number(p.price);
       const promoPrice = p.promoPrice !== null ? Number(p.promoPrice) : null;
 
-      // Privacidad estricta: solo exponer marca/contactos/redes si el admin de Suma Kaugsai lo autorizó y sigue vigente
+      // Privacidad estricta: propagación global en vivo -> tienda -> permiso especial vigente del producto
       const specialActive = Boolean(
         p.specialPermissionsActive &&
           (!p.specialPermissionsExpiresAt || p.specialPermissionsExpiresAt > now),
       );
-      const showBrand = Boolean(p.store?.showBrandPublicly || (specialActive && p.exposeStoreName));
+      const inherited = mergeEffectiveStoreVisibility(globalVis, p.store);
+      const showBrand = Boolean(inherited.showBrandPublicly || (specialActive && p.exposeStoreName));
       const showContact = Boolean(
-        p.store?.showContactPublicly || (specialActive && p.exposeStorePhone),
+        inherited.showContactPublicly || (specialActive && p.exposeStorePhone),
       );
       const showAddress = Boolean(
-        p.store?.showAddressPublicly || (specialActive && p.exposeStoreAddress),
+        inherited.showAddressPublicly || (specialActive && p.exposeStoreAddress),
       );
       const showSocial = Boolean(
-        p.store?.showSocialLinksPublicly || (specialActive && p.exposeStoreSocialLinks),
+        inherited.showSocialLinksPublicly || (specialActive && p.exposeStoreSocialLinks),
       );
 
       const item: ProductItem = {
         id: p.id,
         storeId: p.storeId,
         storeName: showBrand ? (p.store?.name ?? null) : null,
-        storeSlug: p.store?.showBrandPublicly ? (p.store?.slug ?? null) : null,
+        storeSlug: inherited.showBrandPublicly ? (p.store?.slug ?? null) : null,
         storeLogoUrl: showBrand ? (p.store?.logoUrl ?? null) : null,
         storeCity: p.store?.city ?? null,
         publicContactPhone: showContact ? (p.store?.contactPhone ?? null) : null,
@@ -895,12 +901,13 @@ export class ReviewsService {
   }
 
   private async computeFeaturedStores(): Promise<FeaturedStorePublicCard[]> {
+    const globalVis = await readGlobalStoreVisibility(this.prisma);
     const stores = await this.prisma.store.findMany({
       where: {
         deletedAt: null,
         isActive: true,
         approvalStatus: ApprovalStatus.aprobada,
-        showBrandPublicly: true,
+        ...(globalVis.showBrandPublicly ? {} : { showBrandPublicly: true }),
       },
       include: {
         _count: {

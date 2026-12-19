@@ -633,4 +633,293 @@ describe('Permisos jerárquicos Global → Tienda → Producto, vigencia 30 día
     expect(createdData.entityType).toBe(PartnerEntityType.tienda);
     expect(createdData.settlementStatus).toBe(SettlementStatus.pendiente_liquidacion);
   });
+
+  it('propaga permisos globales de visibilidad en vivo hacia productos aunque la tienda los tenga en false', async () => {
+    const now = new Date();
+    const prismaMock = {
+      product: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'prod-global-1',
+          storeId: 'store-priv-1',
+          categoryId: 'cat-1',
+          slug: 'mochila-sagrada',
+          sku: 'MOCH-01',
+          referenceCode: null,
+          name: 'Mochila Sagrada',
+          shortDesc: 'Tejida a mano',
+          description: 'Descripción completa',
+          price: 150000,
+          promoPrice: null,
+          weightGrams: 300,
+          dimensions: null,
+          regulatoryNote: null,
+          status: 'activo',
+          isVisible: true,
+          isFeatured: false,
+          exposeStoreName: false,
+          exposeStorePhone: false,
+          exposeStoreAddress: false,
+          exposeStoreSocialLinks: false,
+          specialPermissionsActive: false,
+          specialCommissionPercent: null,
+          specialPermissionsStartsAt: null,
+          specialPermissionsExpiresAt: null,
+          ratingAvg: 5,
+          ratingCount: 2,
+          createdAt: now,
+          updatedAt: now,
+          store: {
+            id: 'store-priv-1',
+            userId: 'u-vendor',
+            name: 'Taller Kamëntsá',
+            slug: 'taller-kamentsa',
+            logoUrl: '/api/media/public/logo.png',
+            city: 'Sibundoy',
+            address: 'Calle 5 # 10-20',
+            contactPhone: '3001234567',
+            contactWhatsapp: '3001234567',
+            socialLinks: { instagram: 'https://instagram.com/tallerkamentsa' },
+            isOfficial: false,
+            useGlobalCommission: true,
+            commissionPercent: null,
+            showBrandPublicly: false,
+            showContactPublicly: false,
+            showAddressPublicly: false,
+            showSocialLinksPublicly: false,
+          },
+          category: { name: 'Artesanías', slug: 'artesanias' },
+          images: [],
+          variants: [],
+          inventories: [{ id: 'inv-1', variantId: null, stockActual: 8 }],
+        }),
+      },
+    };
+
+    const tariffsMock = {
+      getGlobalTariffConfig: jest.fn().mockResolvedValue({
+        currency: 'COP',
+        storeDefaultCommissionPercent: 10,
+        storeDefaultFixedFee: 0,
+        cabinDefaultCommissionPercent: 12,
+        cabinDefaultFixedFee: 0,
+        requireStoreApproval: true,
+        requireCabinHostApproval: true,
+        storeDefaultPermissions: {
+          showBrandPublicly: true,
+          showContactPublicly: false,
+          showAddressPublicly: false,
+          showSocialLinksPublicly: true,
+          capabilities: DEFAULT_STORE_CAPABILITIES,
+        },
+      }),
+    };
+
+    const service = new ProductsService(
+      prismaMock as never,
+      { record: jest.fn() } as never,
+      tariffsMock as never,
+      { notifyInternal: jest.fn(), notifyUsersWithPermissions: jest.fn() } as never,
+    );
+
+    const pub = await service.findProductPublic('mochila-sagrada');
+    expect(pub.storeName).toBe('Taller Kamëntsá');
+    expect(pub.storeSlug).toBe('taller-kamentsa');
+    expect(pub.publicSocialLinks).toEqual({ instagram: 'https://instagram.com/tallerkamentsa' });
+    expect(pub.publicContactPhone).toBeNull();
+    expect(pub.publicAddress).toBeNull();
+  });
+
+  it('impide que el administrador active comisión diferencial en updateProduct por permisos ya heredados de global o tienda', async () => {
+    const now = new Date();
+    const productUpdateMock = jest.fn().mockResolvedValue({});
+    const existingProduct = {
+      id: 'prod-inherited-1',
+      storeId: 'store-1',
+      categoryId: 'cat-1',
+      slug: 'collar-1',
+      sku: 'COL-01',
+      referenceCode: null,
+      name: 'Collar Tradicional',
+      shortDesc: null,
+      description: 'Collar artesanal',
+      price: 80000,
+      promoPrice: null,
+      weightGrams: 100,
+      dimensions: null,
+      regulatoryNote: null,
+      status: 'activo',
+      isVisible: true,
+      isFeatured: false,
+      exposeStoreName: false,
+      exposeStorePhone: false,
+      exposeStoreAddress: false,
+      exposeStoreSocialLinks: false,
+      specialPermissionsActive: false,
+      specialCommissionPercent: null,
+      specialPermissionsStartsAt: null,
+      specialPermissionsExpiresAt: null,
+      ratingAvg: 0,
+      ratingCount: 0,
+      createdAt: now,
+      updatedAt: now,
+      store: {
+        id: 'store-1',
+        userId: 'u-vendor',
+        name: 'Taller Uno',
+        slug: 'taller-uno',
+        logoUrl: null,
+        city: 'Sibundoy',
+        address: 'Dir 1',
+        contactPhone: '3001112222',
+        contactWhatsapp: '3001112222',
+        socialLinks: null,
+        capabilities: DEFAULT_STORE_CAPABILITIES,
+        isOfficial: false,
+        useGlobalCommission: true,
+        commissionPercent: null,
+        showBrandPublicly: true,
+        showContactPublicly: false,
+        showAddressPublicly: false,
+        showSocialLinksPublicly: false,
+      },
+      category: { name: 'Artesanías', slug: 'artesanias' },
+      images: [],
+      variants: [],
+      inventories: [{ id: 'inv-1', variantId: null, stockActual: 4 }],
+    };
+
+    const prismaMock = {
+      product: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(existingProduct),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(existingProduct),
+        update: productUpdateMock,
+      },
+      productImage: { deleteMany: jest.fn(), createMany: jest.fn() },
+      productPermissionRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn({
+          product: { update: productUpdateMock },
+          productImage: { deleteMany: jest.fn(), createMany: jest.fn() },
+        }),
+      ),
+    };
+
+    const tariffsMock = {
+      getGlobalTariffConfig: jest.fn().mockResolvedValue({
+        currency: 'COP',
+        storeDefaultCommissionPercent: 10,
+        storeDefaultFixedFee: 0,
+        cabinDefaultCommissionPercent: 12,
+        cabinDefaultFixedFee: 0,
+        requireStoreApproval: true,
+        requireCabinHostApproval: true,
+        productSpecialCommissionSurchargePercent: 3,
+        productSpecialDefaultDurationDays: 30,
+        storeDefaultPermissions: {
+          showBrandPublicly: false,
+          showContactPublicly: true,
+          showAddressPublicly: false,
+          showSocialLinksPublicly: false,
+          capabilities: DEFAULT_STORE_CAPABILITIES,
+        },
+      }),
+    };
+
+    const service = new ProductsService(
+      prismaMock as never,
+      { record: jest.fn() } as never,
+      tariffsMock as never,
+      { notifyInternal: jest.fn(), notifyUsersWithPermissions: jest.fn() } as never,
+    );
+
+    const admin = makeActor('admin-1', [PERMISSIONS.PRODUCTS_UPDATE, PERMISSIONS.STORES_MANAGE_ALL]);
+    await service.updateProduct(
+      'prod-inherited-1',
+      {
+        exposeStoreName: true, // heredado de tienda
+        exposeStorePhone: true, // heredado de configuración global
+        exposeStoreAddress: false,
+        exposeStoreSocialLinks: false,
+        isFeatured: false,
+      },
+      admin,
+      {},
+    );
+
+    expect(productUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          exposeStoreName: false,
+          exposeStorePhone: false,
+          specialPermissionsActive: false,
+          specialCommissionPercent: null,
+        }),
+      }),
+    );
+  });
+
+  it('propaga showBrandPublicly global en vivo en StoresService.listPublicStores', async () => {
+    const findManyMock = jest.fn().mockResolvedValue([
+      {
+        id: 'st-1',
+        slug: 'tienda-global-vis',
+        name: 'Tejidos del Valle',
+        shortDesc: 'Artesanía viva',
+        culturalFocus: 'Tejido',
+        city: 'Sibundoy',
+        department: 'Putumayo',
+        logoUrl: null,
+        coverImageUrl: null,
+        isOfficial: false,
+        contactEmail: 'hola@tejidos.co',
+        contactPhone: '3101112222',
+        contactWhatsapp: '3101112222',
+        address: 'Cra 1 # 2-3',
+        socialLinks: null,
+        showBrandPublicly: false,
+        showContactPublicly: false,
+        showAddressPublicly: false,
+        showSocialLinksPublicly: false,
+        _count: { products: 4 },
+      },
+    ]);
+
+    const tariffsMock = {
+      getGlobalTariffConfig: jest.fn().mockResolvedValue({
+        currency: 'COP',
+        storeDefaultCommissionPercent: 10,
+        storeDefaultFixedFee: 0,
+        cabinDefaultCommissionPercent: 12,
+        cabinDefaultFixedFee: 0,
+        requireStoreApproval: true,
+        requireCabinHostApproval: true,
+        storeDefaultPermissions: {
+          showBrandPublicly: true,
+          showContactPublicly: true,
+          showAddressPublicly: false,
+          showSocialLinksPublicly: false,
+          capabilities: DEFAULT_STORE_CAPABILITIES,
+        },
+      }),
+    };
+
+    const storesService = new StoresService(
+      { store: { findMany: findManyMock } } as never,
+      { record: jest.fn() } as never,
+      tariffsMock as never,
+    );
+
+    const list = await storesService.listPublicStores();
+    expect(findManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.not.objectContaining({ showBrandPublicly: true }),
+      }),
+    );
+    expect(list).toHaveLength(1);
+    expect(list[0].name).toBe('Tejidos del Valle');
+    expect(list[0].publicContact?.phone).toBe('3101112222');
+    expect(list[0].publicAddress).toBeNull();
+  });
 });

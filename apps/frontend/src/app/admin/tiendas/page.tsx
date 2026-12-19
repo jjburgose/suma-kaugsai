@@ -243,6 +243,24 @@ function AdminStoresContent() {
   const globalStoreCommissionPct = tariffsQuery.data?.tariffs.storeDefaultCommissionPercent ?? 10;
   const globalStoreFixedFee = tariffsQuery.data?.tariffs.storeDefaultFixedFee ?? 0;
   const globalCurrency = tariffsQuery.data?.tariffs.currency ?? 'COP';
+  const globalStoreVisibility = {
+    showBrandPublicly: Boolean(
+      editing?.inheritedFromGlobal?.showBrandPublicly ??
+        tariffsQuery.data?.tariffs.storeDefaultPermissions?.showBrandPublicly,
+    ),
+    showContactPublicly: Boolean(
+      editing?.inheritedFromGlobal?.showContactPublicly ??
+        tariffsQuery.data?.tariffs.storeDefaultPermissions?.showContactPublicly,
+    ),
+    showAddressPublicly: Boolean(
+      editing?.inheritedFromGlobal?.showAddressPublicly ??
+        tariffsQuery.data?.tariffs.storeDefaultPermissions?.showAddressPublicly,
+    ),
+    showSocialLinksPublicly: Boolean(
+      editing?.inheritedFromGlobal?.showSocialLinksPublicly ??
+        tariffsQuery.data?.tariffs.storeDefaultPermissions?.showSocialLinksPublicly,
+    ),
+  };
 
   const modalActiveMonthlyTotal = useMemo(() => {
     if (canManageAll) {
@@ -1281,58 +1299,63 @@ function AdminStoresContent() {
 
                   {/* 3. Visibilidad pública */}
                   <div className="space-y-2 rounded-xl border border-brand-forest/15 bg-brand-sand/25 p-3.5">
-                    <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-brand-forest">
-                      <Eye className="h-3.5 w-3.5 text-brand-ochre" />
-                      Visibilidad pública de marca y contacto (ocultos por defecto)
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-brand-forest">
+                        <Eye className="h-3.5 w-3.5 text-brand-ochre" />
+                        Visibilidad pública de marca y contacto (ocultos por defecto)
+                      </p>
+                      <Link
+                        href="/admin/configuracion?tab=tariffs"
+                        className="text-[11px] font-medium text-brand-forest hover:underline"
+                      >
+                        Ver permisos globales →
+                      </Link>
+                    </div>
                     <div className="grid gap-2 text-xs sm:grid-cols-2">
-                      <label className="flex items-center gap-2 rounded-lg border border-brand-forest/10 bg-white p-2">
-                        <input
-                          type="checkbox"
-                          checked={govForm.showBrandPublicly}
-                          onChange={(e) =>
-                            setGovForm((g) => ({ ...g, showBrandPublicly: e.target.checked }))
-                          }
-                          className="accent-brand-forest"
-                        />
-                        <span>Mostrar marca / vitrina</span>
-                      </label>
-                      <label className="flex items-center gap-2 rounded-lg border border-brand-forest/10 bg-white p-2">
-                        <input
-                          type="checkbox"
-                          checked={govForm.showContactPublicly}
-                          onChange={(e) =>
-                            setGovForm((g) => ({ ...g, showContactPublicly: e.target.checked }))
-                          }
-                          className="accent-brand-forest"
-                        />
-                        <span>Mostrar teléfono / WhatsApp</span>
-                      </label>
-                      <label className="flex items-center gap-2 rounded-lg border border-brand-forest/10 bg-white p-2">
-                        <input
-                          type="checkbox"
-                          checked={govForm.showAddressPublicly}
-                          onChange={(e) =>
-                            setGovForm((g) => ({ ...g, showAddressPublicly: e.target.checked }))
-                          }
-                          className="accent-brand-forest"
-                        />
-                        <span>Mostrar dirección física</span>
-                      </label>
-                      <label className="flex items-center gap-2 rounded-lg border border-brand-forest/10 bg-white p-2">
-                        <input
-                          type="checkbox"
-                          checked={govForm.showSocialLinksPublicly}
-                          onChange={(e) =>
-                            setGovForm((g) => ({
-                              ...g,
-                              showSocialLinksPublicly: e.target.checked,
-                            }))
-                          }
-                          className="accent-brand-forest"
-                        />
-                        <span>Mostrar sitio web y redes</span>
-                      </label>
+                      {(
+                        [
+                          ['showBrandPublicly', 'Mostrar marca / vitrina'],
+                          ['showContactPublicly', 'Mostrar teléfono / WhatsApp'],
+                          ['showAddressPublicly', 'Mostrar dirección física'],
+                          ['showSocialLinksPublicly', 'Mostrar sitio web y redes'],
+                        ] as const
+                      ).map(([field, label]) => {
+                        const isGlobal = globalStoreVisibility[field];
+                        return (
+                          <label
+                            key={field}
+                            title={
+                              isGlobal
+                                ? 'Activo globalmente en Configuración → Tarifas y Permisos'
+                                : undefined
+                            }
+                            className={`flex items-center justify-between gap-2 rounded-lg border p-2 ${
+                              isGlobal
+                                ? 'cursor-not-allowed border-emerald-200 bg-emerald-50/70 opacity-85'
+                                : 'cursor-pointer border-brand-forest/10 bg-white'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                disabled={isGlobal}
+                                checked={isGlobal ? true : govForm[field]}
+                                onChange={(e) => {
+                                  if (isGlobal) return;
+                                  setGovForm((g) => ({ ...g, [field]: e.target.checked }));
+                                }}
+                                className="accent-brand-forest"
+                              />
+                              <span>{label}</span>
+                            </span>
+                            {isGlobal && (
+                              <Badge variant="success" className="shrink-0 text-[10px]">
+                                Activo global
+                              </Badge>
+                            )}
+                          </label>
+                        );
+                      })}
                     </div>
                   </div>
 

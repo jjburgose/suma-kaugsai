@@ -294,14 +294,46 @@ export function PartnerOnboardingAndPlanPanel() {
                   </div>
 
                   <div className="flex flex-wrap gap-1.5 text-[11px]">
-                    <Badge variant={st.showBrandPublicly ? 'success' : 'muted'}>
-                      {st.showBrandPublicly ? 'Vitrina pública activa' : 'Marca oculta'}
+                    <Badge
+                      variant={
+                        (st.effectiveVisibility?.showBrandPublicly ?? st.showBrandPublicly)
+                          ? 'success'
+                          : 'muted'
+                      }
+                    >
+                      {(st.effectiveVisibility?.showBrandPublicly ?? st.showBrandPublicly)
+                        ? st.inheritedFromGlobal?.showBrandPublicly
+                          ? 'Vitrina pública (Global)'
+                          : 'Vitrina pública activa'
+                        : 'Marca oculta'}
                     </Badge>
-                    <Badge variant={st.showContactPublicly ? 'success' : 'muted'}>
-                      {st.showContactPublicly ? 'Contactos visibles' : 'Contactos protegidos'}
+                    <Badge
+                      variant={
+                        (st.effectiveVisibility?.showContactPublicly ?? st.showContactPublicly)
+                          ? 'success'
+                          : 'muted'
+                      }
+                    >
+                      {(st.effectiveVisibility?.showContactPublicly ?? st.showContactPublicly)
+                        ? st.inheritedFromGlobal?.showContactPublicly
+                          ? 'Contactos visibles (Global)'
+                          : 'Contactos visibles'
+                        : 'Contactos protegidos'}
                     </Badge>
-                    <Badge variant={st.showSocialLinksPublicly ? 'success' : 'muted'}>
-                      {st.showSocialLinksPublicly ? 'Redes visibles' : 'Redes privadas'}
+                    <Badge
+                      variant={
+                        (st.effectiveVisibility?.showSocialLinksPublicly ??
+                          st.showSocialLinksPublicly)
+                          ? 'success'
+                          : 'muted'
+                      }
+                    >
+                      {(st.effectiveVisibility?.showSocialLinksPublicly ??
+                      st.showSocialLinksPublicly)
+                        ? st.inheritedFromGlobal?.showSocialLinksPublicly
+                          ? 'Redes visibles (Global)'
+                          : 'Redes visibles'
+                        : 'Redes privadas'}
                     </Badge>
                   </div>
                 </div>
@@ -313,7 +345,8 @@ export function PartnerOnboardingAndPlanPanel() {
                   >
                     Administrar tienda y servicios →
                   </Link>
-                  {st.approvalStatus === 'aprobada' && st.showBrandPublicly && (
+                  {st.approvalStatus === 'aprobada' &&
+                    (st.effectiveVisibility?.showBrandPublicly ?? st.showBrandPublicly) && (
                     <Link
                       href={`/tiendas/${st.slug}`}
                       target="_blank"

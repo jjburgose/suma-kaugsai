@@ -30,6 +30,7 @@ import type {
 import * as crypto from 'crypto';
 import { AuditService } from '../../common/audit/audit.service';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
+import { readGlobalStoreVisibility } from '../../common/marketplace/global-store-visibility';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { RequestMeta } from '../auth/auth.service';
 import { InventoryService } from '../inventory/inventory.service';
@@ -812,6 +813,7 @@ export class OrdersService {
     ]);
 
     const isPersonalScope = query.scope === 'mine';
+    const globalVis = await readGlobalStoreVisibility(this.prisma);
 
     return {
       items: rows.map((o) => {
@@ -819,6 +821,7 @@ export class OrdersService {
         const canSeeRealStoreName =
           (!isPersonalScope && canReadAll) ||
           isOwnStore ||
+          globalVis.showBrandPublicly ||
           Boolean(o.store?.showBrandPublicly) ||
           Boolean(o.store?.isOfficial);
 
@@ -906,9 +909,11 @@ export class OrdersService {
     }
 
     const isPersonalScope = scope === 'mine';
+    const globalVis = await readGlobalStoreVisibility(this.prisma);
     const canSeeRealStoreName =
       (!isPersonalScope && canReadAll) ||
       isOwnStoreOrder ||
+      globalVis.showBrandPublicly ||
       Boolean(order.store?.showBrandPublicly) ||
       Boolean(order.store?.isOfficial);
 

@@ -1750,15 +1750,18 @@ export interface ProductPermissionRequestItem {
   createdAt: string;
 }
 
+export interface StoreVisibilityFlags {
+  showBrandPublicly: boolean;
+  showContactPublicly: boolean;
+  showAddressPublicly: boolean;
+  showSocialLinksPublicly: boolean;
+}
+
 export interface ProductPermissionsSummary {
   storeBaseCommissionPercent: number;
   effectiveCommissionPercent: number;
-  inheritedFromStore: {
-    showBrandPublicly: boolean;
-    showContactPublicly: boolean;
-    showAddressPublicly: boolean;
-    showSocialLinksPublicly: boolean;
-  };
+  inheritedFromGlobal?: StoreVisibilityFlags;
+  inheritedFromStore: StoreVisibilityFlags;
   specialPermissions: {
     active: boolean;
     isExpired: boolean;
@@ -1876,6 +1879,8 @@ export interface StoreAdminItem {
   showContactPublicly: boolean;
   showAddressPublicly: boolean;
   showSocialLinksPublicly?: boolean;
+  inheritedFromGlobal?: StoreVisibilityFlags;
+  effectiveVisibility?: StoreVisibilityFlags;
   capabilities: StoreCapabilities;
   reviewModerationMode: ReviewModerationMode;
   addons: EntityAddonSubscriptionItem[];

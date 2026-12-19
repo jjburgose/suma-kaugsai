@@ -34,6 +34,10 @@ import type {
 } from '@suma-kaugsai/shared-validation';
 import { AuditService } from '../../common/audit/audit.service';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
+import {
+  extractGlobalStoreVisibility,
+  mergeEffectiveStoreVisibility,
+} from '../../common/marketplace/global-store-visibility';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { RequestMeta } from '../auth/auth.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -579,20 +583,23 @@ export class ProductsService {
       ],
     };
 
-    const product = await this.prisma.product.findFirst({
-      where,
-      include: {
-        store: { select: PRODUCT_STORE_SELECT },
-        category: { select: { name: true, slug: true } },
-        images: { orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }] },
-        variants: {
-          where: { deletedAt: null, isActive: true },
-          include: { inventory: true },
-          orderBy: { name: 'asc' },
+    const [tariffs, product] = await Promise.all([
+      this.tariffsService.getGlobalTariffConfig(),
+      this.prisma.product.findFirst({
+        where,
+        include: {
+          store: { select: PRODUCT_STORE_SELECT },
+          category: { select: { name: true, slug: true } },
+          images: { orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }] },
+          variants: {
+            where: { deletedAt: null, isActive: true },
+            include: { inventory: true },
+            orderBy: { name: 'asc' },
+          },
+          inventories: true,
         },
-        inventories: true,
-      },
-    });
+      }),
+    ]);
 
     if (!product) {
       throw new NotFoundException({
@@ -601,7 +608,7 @@ export class ProductsService {
       });
     }
 
-    return this.mapProduct(product, true);
+    return this.mapProduct(product, true, tariffs);
   }
 
   async createProduct(
@@ -694,9 +701,16 @@ export class ProductsService {
             isOfficial: true,
             useGlobalCommission: true,
             commissionPercent: true,
+            showBrandPublicly: true,
+            showContactPublicly: true,
+            showAddressPublicly: true,
+            showSocialLinksPublicly: true,
           },
         })
       : null;
+
+    const globalVisCreate = extractGlobalStoreVisibility(tariffs);
+    const inheritedCreate = mergeEffectiveStoreVisibility(globalVisCreate, targetStoreInfo);
 
     const storeBasePct =
       !targetStoreInfo || targetStoreInfo.isOfficial
@@ -705,15 +719,25 @@ export class ProductsService {
           ? tariffs.storeDefaultCommissionPercent
           : Number(targetStoreInfo.commissionPercent ?? tariffs.storeDefaultCommissionPercent);
 
-    const adminRequestedSpecial =
+    // Anti-doble cobro: permisos ya heredados desde configuración global o tienda no activan permiso especial
+    const createExposeBrand =
+      isGlobalAdmin && Boolean(input.exposeStoreName) && !inheritedCreate.showBrandPublicly;
+    const createExposePhone =
+      isGlobalAdmin && Boolean(input.exposeStorePhone) && !inheritedCreate.showContactPublicly;
+    const createExposeAddress =
+      isGlobalAdmin && Boolean(input.exposeStoreAddress) && !inheritedCreate.showAddressPublicly;
+    const createExposeSocial =
       isGlobalAdmin &&
-      Boolean(
-        input.isFeatured ||
-          input.exposeStoreName ||
-          input.exposeStorePhone ||
-          input.exposeStoreAddress ||
-          input.exposeStoreSocialLinks,
-      );
+      Boolean(input.exposeStoreSocialLinks) &&
+      !inheritedCreate.showSocialLinksPublicly;
+    const createFeatured = isGlobalAdmin && Boolean(input.isFeatured);
+
+    const adminRequestedSpecial =
+      createFeatured ||
+      createExposeBrand ||
+      createExposePhone ||
+      createExposeAddress ||
+      createExposeSocial;
     const createDuration = input.specialDurationDays ?? defaultDurationDays;
     const createSpecialPct = adminRequestedSpecial
       ? (input.specialCommissionPercent ?? Math.min(100, round2(storeBasePct + surcharge)))
@@ -737,11 +761,11 @@ export class ProductsService {
           regulatoryNote: input.regulatoryNote || null,
           status: input.status as ProductStatus,
           isVisible: input.isVisible,
-          isFeatured: isGlobalAdmin ? input.isFeatured : false,
-          exposeStoreName: isGlobalAdmin ? Boolean(input.exposeStoreName) : false,
-          exposeStorePhone: isGlobalAdmin ? Boolean(input.exposeStorePhone) : false,
-          exposeStoreAddress: isGlobalAdmin ? Boolean(input.exposeStoreAddress) : false,
-          exposeStoreSocialLinks: isGlobalAdmin ? Boolean(input.exposeStoreSocialLinks) : false,
+          isFeatured: createFeatured,
+          exposeStoreName: createExposeBrand,
+          exposeStorePhone: createExposePhone,
+          exposeStoreAddress: createExposeAddress,
+          exposeStoreSocialLinks: createExposeSocial,
           specialPermissionsActive: adminRequestedSpecial,
           specialCommissionPercent: createSpecialPct,
           specialPermissionsStartsAt: adminRequestedSpecial ? nowCreate : null,
@@ -926,6 +950,10 @@ export class ProductsService {
             isOfficial: true,
             useGlobalCommission: true,
             commissionPercent: true,
+            showBrandPublicly: true,
+            showContactPublicly: true,
+            showAddressPublicly: true,
+            showSocialLinksPublicly: true,
           },
         },
       },
@@ -965,24 +993,56 @@ export class ProductsService {
         input.specialDurationDays !== undefined;
 
       if (touchesSpecial) {
-        const nextBrand = input.exposeStoreName ?? existing.exposeStoreName;
-        const nextPhone = input.exposeStorePhone ?? existing.exposeStorePhone;
-        const nextAddress = input.exposeStoreAddress ?? existing.exposeStoreAddress;
-        const nextSocial = input.exposeStoreSocialLinks ?? existing.exposeStoreSocialLinks;
+        const tariffs = await this.tariffsService.getGlobalTariffConfig();
+        const targetStoreForPerms =
+          input.storeId && input.storeId !== existing.storeId
+            ? await this.prisma.store.findFirst({
+                where: { id: input.storeId, deletedAt: null },
+                select: {
+                  isOfficial: true,
+                  useGlobalCommission: true,
+                  commissionPercent: true,
+                  showBrandPublicly: true,
+                  showContactPublicly: true,
+                  showAddressPublicly: true,
+                  showSocialLinksPublicly: true,
+                },
+              })
+            : existing.store;
+
+        const inheritedUpdate = mergeEffectiveStoreVisibility(
+          extractGlobalStoreVisibility(tariffs),
+          targetStoreForPerms,
+        );
+
+        // Anti-doble cobro: los permisos ya heredados desde global o tienda se mantienen en false a nivel producto
+        const nextBrand = inheritedUpdate.showBrandPublicly
+          ? false
+          : (input.exposeStoreName ?? existing.exposeStoreName);
+        const nextPhone = inheritedUpdate.showContactPublicly
+          ? false
+          : (input.exposeStorePhone ?? existing.exposeStorePhone);
+        const nextAddress = inheritedUpdate.showAddressPublicly
+          ? false
+          : (input.exposeStoreAddress ?? existing.exposeStoreAddress);
+        const nextSocial = inheritedUpdate.showSocialLinksPublicly
+          ? false
+          : (input.exposeStoreSocialLinks ?? existing.exposeStoreSocialLinks);
         const nextFeatured = input.isFeatured ?? existing.isFeatured;
         const anySpecialOn = nextBrand || nextPhone || nextAddress || nextSocial || nextFeatured;
 
         if (anySpecialOn) {
-          const tariffs = await this.tariffsService.getGlobalTariffConfig();
           const nowUpd = new Date();
           const defaultDays = tariffs.productSpecialDefaultDurationDays ?? 30;
           const surcharge = tariffs.productSpecialCommissionSurchargePercent ?? 3;
           const storeBasePct =
-            !existing.store || existing.store.isOfficial
+            !targetStoreForPerms || targetStoreForPerms.isOfficial
               ? 0
-              : existing.store.useGlobalCommission
+              : targetStoreForPerms.useGlobalCommission
                 ? tariffs.storeDefaultCommissionPercent
-                : Number(existing.store.commissionPercent ?? tariffs.storeDefaultCommissionPercent);
+                : Number(
+                    targetStoreForPerms.commissionPercent ?? tariffs.storeDefaultCommissionPercent,
+                  );
 
           const nextCommission =
             input.specialCommissionPercent !== undefined
@@ -999,6 +1059,11 @@ export class ProductsService {
                 : addDays(nowUpd, defaultDays);
 
           adminSpecialData = {
+            exposeStoreName: nextBrand,
+            exposeStorePhone: nextPhone,
+            exposeStoreAddress: nextAddress,
+            exposeStoreSocialLinks: nextSocial,
+            isFeatured: nextFeatured,
             specialPermissionsActive: true,
             specialCommissionPercent: nextCommission,
             specialPermissionsStartsAt: existing.specialPermissionsStartsAt ?? nowUpd,
@@ -1006,6 +1071,11 @@ export class ProductsService {
           };
         } else {
           adminSpecialData = {
+            exposeStoreName: false,
+            exposeStorePhone: false,
+            exposeStoreAddress: false,
+            exposeStoreSocialLinks: false,
+            isFeatured: false,
             specialPermissionsActive: false,
             specialCommissionPercent: null,
             specialPermissionsStartsAt: null,
@@ -1204,11 +1274,18 @@ export class ProductsService {
     }
 
     const store = product.store;
-    // Anti-doble cobro: solo solicitar permisos que la tienda NO tiene activos
-    const requestBrand = Boolean(input.requestBrand && !store.showBrandPublicly);
-    const requestContact = Boolean(input.requestContact && !store.showContactPublicly);
-    const requestAddress = Boolean(input.requestAddress && !store.showAddressPublicly);
-    const requestSocialLinks = Boolean(input.requestSocialLinks && !store.showSocialLinksPublicly);
+    const tariffsForReq = await this.tariffsService.getGlobalTariffConfig();
+    const inheritedForReq = mergeEffectiveStoreVisibility(
+      extractGlobalStoreVisibility(tariffsForReq),
+      store,
+    );
+    // Anti-doble cobro: solo solicitar permisos que NI la configuración global NI la tienda tienen activos
+    const requestBrand = Boolean(input.requestBrand && !inheritedForReq.showBrandPublicly);
+    const requestContact = Boolean(input.requestContact && !inheritedForReq.showContactPublicly);
+    const requestAddress = Boolean(input.requestAddress && !inheritedForReq.showAddressPublicly);
+    const requestSocialLinks = Boolean(
+      input.requestSocialLinks && !inheritedForReq.showSocialLinksPublicly,
+    );
     const requestFeatured = Boolean(input.requestFeatured);
 
     if (
@@ -1221,7 +1298,7 @@ export class ProductsService {
       throw new BadRequestException({
         code: 'PERMISSIONS_ALREADY_INHERITED',
         message:
-          'Los permisos seleccionados ya están activos en tu tienda y este producto los hereda automáticamente sin tarifa adicional.',
+          'Los permisos seleccionados ya están activos a nivel global o en tu tienda y este producto los hereda automáticamente sin tarifa adicional.',
       });
     }
 
@@ -1240,7 +1317,7 @@ export class ProductsService {
       });
     }
 
-    const tariffs = await this.tariffsService.getGlobalTariffConfig();
+    const tariffs = tariffsForReq;
     const storeBasePct = store.isOfficial
       ? 0
       : store.useGlobalCommission
@@ -1773,10 +1850,12 @@ export class ProductsService {
         p.specialPermissionsExpiresAt <= now,
     );
 
-    const inheritedBrand = Boolean(p.store?.showBrandPublicly);
-    const inheritedContact = Boolean(p.store?.showContactPublicly);
-    const inheritedAddress = Boolean(p.store?.showAddressPublicly);
-    const inheritedSocial = Boolean(p.store?.showSocialLinksPublicly);
+    const globalVis = extractGlobalStoreVisibility(tariffs);
+    const inheritedVis = mergeEffectiveStoreVisibility(globalVis, p.store);
+    const inheritedBrand = inheritedVis.showBrandPublicly;
+    const inheritedContact = inheritedVis.showContactPublicly;
+    const inheritedAddress = inheritedVis.showAddressPublicly;
+    const inheritedSocial = inheritedVis.showSocialLinksPublicly;
 
     const effBrand = inheritedBrand || Boolean(specialActive && p.exposeStoreName);
     const effContact = inheritedContact || Boolean(specialActive && p.exposeStorePhone);
@@ -1824,6 +1903,7 @@ export class ProductsService {
       ? {
           storeBaseCommissionPercent: storeBasePct,
           effectiveCommissionPercent: effectiveCommissionPct,
+          inheritedFromGlobal: globalVis,
           inheritedFromStore: {
             showBrandPublicly: inheritedBrand,
             showContactPublicly: inheritedContact,
@@ -1862,7 +1942,7 @@ export class ProductsService {
       id: p.id,
       storeId: p.storeId,
       storeName: showBrand ? (p.store?.name ?? null) : null,
-      storeSlug: !publicOnly || p.store?.showBrandPublicly ? (p.store?.slug ?? null) : null,
+      storeSlug: !publicOnly || inheritedBrand ? (p.store?.slug ?? null) : null,
       storeLogoUrl: showBrand ? (p.store?.logoUrl ?? null) : null,
       storeCity: p.store?.city ?? null,
       publicContactPhone: showContact ? (p.store?.contactPhone ?? null) : null,

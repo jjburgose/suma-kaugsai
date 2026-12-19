@@ -35,6 +35,7 @@ import type {
 import { AuditService } from '../../common/audit/audit.service';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
 import { invalidateEmailVerificationModeCache } from '../../common/auth/email-verification.guard';
+import { invalidateGlobalStoreVisibilityCache } from '../../common/marketplace/global-store-visibility';
 import { MailService } from '../../common/mail/mail.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { RequestMeta } from '../auth/auth.service';
@@ -200,6 +201,9 @@ export class GovernanceService {
 
     if (input.settings.some((s) => s.key === 'auth.email_verification_mode')) {
       invalidateEmailVerificationModeCache();
+    }
+    if (input.settings.some((s) => s.key.startsWith('marketplace.store_default_show_'))) {
+      invalidateGlobalStoreVisibilityCache();
     }
 
     return this.listAllSettings();

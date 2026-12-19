@@ -34,6 +34,10 @@ import type {
 import { AuditService } from '../../common/audit/audit.service';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
 import { assertPartnerOwnerEmailVerifiedForApproval } from '../../common/auth/email-verification.guard';
+import {
+  extractGlobalStoreVisibility,
+  mergeEffectiveStoreVisibility,
+} from '../../common/marketplace/global-store-visibility';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { RequestMeta } from '../auth/auth.service';
 import { TariffsService } from './tariffs.service';
@@ -551,11 +555,14 @@ export class StoresService {
   // ============================================================================
 
   async listPublicStores(query: { search?: string; city?: string } = {}): Promise<PublicStoreCard[]> {
+    const tariffs = await this.tariffsService.getGlobalTariffConfig();
+    const globalVis = extractGlobalStoreVisibility(tariffs);
+
     const where: Prisma.StoreWhereInput = {
       deletedAt: null,
       isActive: true,
       approvalStatus: ApprovalStatus.aprobada,
-      showBrandPublicly: true,
+      ...(globalVis.showBrandPublicly ? {} : { showBrandPublicly: true }),
     };
 
     if (query.city?.trim()) {
@@ -591,38 +598,44 @@ export class StoresService {
       take: 60,
     });
 
-    return stores.map((s) => ({
-      id: s.id,
-      slug: s.slug,
-      name: s.name,
-      shortDesc: s.shortDesc,
-      culturalFocus: s.culturalFocus,
-      city: s.city,
-      department: s.department,
-      logoUrl: s.logoUrl,
-      coverImageUrl: s.coverImageUrl,
-      isOfficial: s.isOfficial,
-      productsCount: s._count.products,
-      publicContact: s.showContactPublicly
-        ? {
-            email: s.contactEmail,
-            phone: s.contactPhone,
-            whatsapp: s.contactWhatsapp,
-          }
-        : null,
-      publicAddress: s.showAddressPublicly ? s.address : null,
-      publicSocialLinks: s.showSocialLinksPublicly ? normalizeSocialLinks(s.socialLinks) : null,
-    }));
+    return stores.map((s) => {
+      const eff = mergeEffectiveStoreVisibility(globalVis, s);
+      return {
+        id: s.id,
+        slug: s.slug,
+        name: s.name,
+        shortDesc: s.shortDesc,
+        culturalFocus: s.culturalFocus,
+        city: s.city,
+        department: s.department,
+        logoUrl: s.logoUrl,
+        coverImageUrl: s.coverImageUrl,
+        isOfficial: s.isOfficial,
+        productsCount: s._count.products,
+        publicContact: eff.showContactPublicly
+          ? {
+              email: s.contactEmail,
+              phone: s.contactPhone,
+              whatsapp: s.contactWhatsapp,
+            }
+          : null,
+        publicAddress: eff.showAddressPublicly ? s.address : null,
+        publicSocialLinks: eff.showSocialLinksPublicly ? normalizeSocialLinks(s.socialLinks) : null,
+      };
+    });
   }
 
   async getPublicStoreBySlug(slug: string): Promise<PublicStoreDetail> {
+    const tariffs = await this.tariffsService.getGlobalTariffConfig();
+    const globalVis = extractGlobalStoreVisibility(tariffs);
+
     const store = await this.prisma.store.findFirst({
       where: {
         slug,
         deletedAt: null,
         isActive: true,
         approvalStatus: ApprovalStatus.aprobada,
-        showBrandPublicly: true,
+        ...(globalVis.showBrandPublicly ? {} : { showBrandPublicly: true }),
       },
       include: {
         products: {
@@ -653,7 +666,8 @@ export class StoresService {
       });
     }
 
-    const socialMap = store.showSocialLinksPublicly ? normalizeSocialLinks(store.socialLinks) : null;
+    const effStore = mergeEffectiveStoreVisibility(globalVis, store);
+    const socialMap = effStore.showSocialLinksPublicly ? normalizeSocialLinks(store.socialLinks) : null;
     const rawSocialMap = normalizeSocialLinks(store.socialLinks);
     const now = new Date();
 
@@ -666,12 +680,12 @@ export class StoresService {
         p.specialPermissionsActive &&
           (!p.specialPermissionsExpiresAt || p.specialPermissionsExpiresAt > now),
       );
-      const showContact = Boolean(store.showContactPublicly || (specialActive && p.exposeStorePhone));
+      const showContact = Boolean(effStore.showContactPublicly || (specialActive && p.exposeStorePhone));
       const showAddress = Boolean(
-        store.showAddressPublicly || (specialActive && p.exposeStoreAddress),
+        effStore.showAddressPublicly || (specialActive && p.exposeStoreAddress),
       );
       const showSocial = Boolean(
-        store.showSocialLinksPublicly || (specialActive && p.exposeStoreSocialLinks),
+        effStore.showSocialLinksPublicly || (specialActive && p.exposeStoreSocialLinks),
       );
 
       return {
@@ -745,14 +759,14 @@ export class StoresService {
       allowsLocalPickup: store.allowsLocalPickup,
       defaultShippingFee: Number(store.defaultShippingFee),
       productsCount: products.length,
-      publicContact: store.showContactPublicly
+      publicContact: effStore.showContactPublicly
         ? {
             email: store.contactEmail,
             phone: store.contactPhone,
             whatsapp: store.contactWhatsapp,
           }
         : null,
-      publicAddress: store.showAddressPublicly ? store.address : null,
+      publicAddress: effStore.showAddressPublicly ? store.address : null,
       publicSocialLinks: socialMap,
       products,
     };
@@ -811,6 +825,8 @@ export class StoresService {
       showContactPublicly: row.showContactPublicly,
       showAddressPublicly: row.showAddressPublicly,
       showSocialLinksPublicly: row.showSocialLinksPublicly,
+      inheritedFromGlobal: extractGlobalStoreVisibility(tariffs),
+      effectiveVisibility: mergeEffectiveStoreVisibility(extractGlobalStoreVisibility(tariffs), row),
       capabilities: normalizeStoreCapabilities(row.capabilities),
       reviewModerationMode: row.reviewModerationMode as SharedReviewModerationMode,
       addons: row.addonSubscriptions.map((sub) => this.tariffsService.mapAddonSubscription(sub)),

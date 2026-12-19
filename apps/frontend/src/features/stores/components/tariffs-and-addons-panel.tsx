@@ -463,7 +463,12 @@ export function TariffsAndAddonsPanel() {
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2.5 rounded-xl border border-brand-forest/15 bg-brand-cream/40 p-4">
               <p className="text-xs font-semibold uppercase tracking-wider text-brand-earth">
-                Visibilidad pública por defecto (tiendas nuevas)
+                Visibilidad pública global (aplica en vivo a todas las tiendas y productos)
+              </p>
+              <p className="text-[11px] leading-relaxed text-brand-ink/70">
+                Los permisos que actives aquí aplican de inmediato en todo el sitio público y se
+                muestran bloqueados como <strong>Activo global</strong> en tiendas y productos (sin
+                generar comisión diferencial).
               </p>
               {(
                 [

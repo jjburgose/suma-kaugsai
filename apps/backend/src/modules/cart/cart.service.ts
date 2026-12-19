@@ -10,6 +10,7 @@ import type {
   AddCartItemInput,
   UpdateCartItemInput,
 } from '@suma-kaugsai/shared-validation';
+import { readGlobalStoreVisibility } from '../../common/marketplace/global-store-visibility';
 import { PrismaService } from '../../common/prisma/prisma.service';
 
 @Injectable()
@@ -51,6 +52,7 @@ export class CartService {
       },
     });
 
+    const globalVis = await readGlobalStoreVisibility(this.prisma);
     const items = cart.items.map((item) => {
       const baseInv = item.product.inventories.find((i) => i.variantId === null);
       const availableStock = item.variant
@@ -69,7 +71,7 @@ export class CartService {
 
       const store = item.product.store;
       const storeDisplayName = store
-        ? store.showBrandPublicly || store.isOfficial
+        ? globalVis.showBrandPublicly || store.showBrandPublicly || store.isOfficial
           ? store.name
           : `Tienda Artesanal Verificada (${store.city})`
         : 'Tienda Oficial Suma Kaugsai';

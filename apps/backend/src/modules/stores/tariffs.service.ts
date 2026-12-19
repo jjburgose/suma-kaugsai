@@ -30,6 +30,7 @@ import type {
 } from '@suma-kaugsai/shared-validation';
 import { AuditService } from '../../common/audit/audit.service';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
+import { invalidateGlobalStoreVisibilityCache } from '../../common/marketplace/global-store-visibility';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { RequestMeta } from '../auth/auth.service';
 
@@ -317,6 +318,8 @@ export class TariffsService {
         }),
       ),
     );
+
+    invalidateGlobalStoreVisibilityCache();
 
     await this.auditService.record({
       userId: actor.id,

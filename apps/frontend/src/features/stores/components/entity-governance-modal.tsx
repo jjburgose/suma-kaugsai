@@ -581,42 +581,94 @@ export function EntityGovernanceModal({
                     Visibilidad pública de marca y contactos (ocultos por defecto)
                   </p>
                   <div className="grid gap-2 sm:grid-cols-2 text-xs">
-                    <label className="flex items-center gap-2 rounded-lg bg-white p-2.5 border border-brand-forest/10">
-                      <input
-                        type="checkbox"
-                        checked={showBrandPublicly}
-                        onChange={(e) => setShowBrandPublicly(e.target.checked)}
-                        className="accent-brand-forest"
-                      />
-                      <span>Mostrar marca / vitrina</span>
-                    </label>
-                    <label className="flex items-center gap-2 rounded-lg bg-white p-2.5 border border-brand-forest/10">
-                      <input
-                        type="checkbox"
-                        checked={showContactPublicly}
-                        onChange={(e) => setShowContactPublicly(e.target.checked)}
-                        className="accent-brand-forest"
-                      />
-                      <span>Mostrar teléfono / WhatsApp</span>
-                    </label>
-                    <label className="flex items-center gap-2 rounded-lg bg-white p-2.5 border border-brand-forest/10">
-                      <input
-                        type="checkbox"
-                        checked={showAddressPublicly}
-                        onChange={(e) => setShowAddressPublicly(e.target.checked)}
-                        className="accent-brand-forest"
-                      />
-                      <span>Mostrar dirección física</span>
-                    </label>
-                    <label className="flex items-center gap-2 rounded-lg bg-white p-2.5 border border-brand-forest/10">
-                      <input
-                        type="checkbox"
-                        checked={showSocialLinksPublicly}
-                        onChange={(e) => setShowSocialLinksPublicly(e.target.checked)}
-                        className="accent-brand-forest"
-                      />
-                      <span>Mostrar sitio web y redes sociales</span>
-                    </label>
+                    {(
+                      [
+                        {
+                          key: 'showBrandPublicly',
+                          label: 'Mostrar marca / vitrina',
+                          checked: showBrandPublicly,
+                          setChecked: setShowBrandPublicly,
+                          isGlobal:
+                            entityType === 'store' &&
+                            Boolean(
+                              store?.inheritedFromGlobal?.showBrandPublicly ??
+                                tariffsQuery.data?.tariffs.storeDefaultPermissions?.showBrandPublicly,
+                            ),
+                        },
+                        {
+                          key: 'showContactPublicly',
+                          label: 'Mostrar teléfono / WhatsApp',
+                          checked: showContactPublicly,
+                          setChecked: setShowContactPublicly,
+                          isGlobal:
+                            entityType === 'store' &&
+                            Boolean(
+                              store?.inheritedFromGlobal?.showContactPublicly ??
+                                tariffsQuery.data?.tariffs.storeDefaultPermissions
+                                  ?.showContactPublicly,
+                            ),
+                        },
+                        {
+                          key: 'showAddressPublicly',
+                          label: 'Mostrar dirección física',
+                          checked: showAddressPublicly,
+                          setChecked: setShowAddressPublicly,
+                          isGlobal:
+                            entityType === 'store' &&
+                            Boolean(
+                              store?.inheritedFromGlobal?.showAddressPublicly ??
+                                tariffsQuery.data?.tariffs.storeDefaultPermissions
+                                  ?.showAddressPublicly,
+                            ),
+                        },
+                        {
+                          key: 'showSocialLinksPublicly',
+                          label: 'Mostrar sitio web y redes sociales',
+                          checked: showSocialLinksPublicly,
+                          setChecked: setShowSocialLinksPublicly,
+                          isGlobal:
+                            entityType === 'store' &&
+                            Boolean(
+                              store?.inheritedFromGlobal?.showSocialLinksPublicly ??
+                                tariffsQuery.data?.tariffs.storeDefaultPermissions
+                                  ?.showSocialLinksPublicly,
+                            ),
+                        },
+                      ] as const
+                    ).map((item) => (
+                      <label
+                        key={item.key}
+                        title={
+                          item.isGlobal
+                            ? 'Activo globalmente en Configuración → Tarifas y Permisos'
+                            : undefined
+                        }
+                        className={`flex items-center justify-between gap-2 rounded-lg border p-2.5 ${
+                          item.isGlobal
+                            ? 'cursor-not-allowed border-emerald-200 bg-emerald-50/70 opacity-85'
+                            : 'cursor-pointer border-brand-forest/10 bg-white'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            disabled={item.isGlobal}
+                            checked={item.isGlobal ? true : item.checked}
+                            onChange={(e) => {
+                              if (item.isGlobal) return;
+                              item.setChecked(e.target.checked);
+                            }}
+                            className="accent-brand-forest"
+                          />
+                          <span>{item.label}</span>
+                        </span>
+                        {item.isGlobal && (
+                          <Badge variant="success" className="shrink-0 text-[10px]">
+                            Activo global
+                          </Badge>
+                        )}
+                      </label>
+                    ))}
                   </div>
                 </div>
 
