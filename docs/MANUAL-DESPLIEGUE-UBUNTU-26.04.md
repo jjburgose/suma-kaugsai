@@ -685,7 +685,7 @@ pm2 status
 
 ## 16. Datos de Conexión SSH y Estado Actual del Servidor de Producción
 
-> **Fecha de última actualización del repositorio:** 16 de diciembre de 2026  
+> **Fecha de última actualización del repositorio:** 19 de diciembre de 2026  
 > **Estado general:** En línea y verificado sobre **HTTPS** en **`https://sumakaugsai.nexuscloud.com.co`** (`HTTP/1.1 200 OK` y `/api/health` con `database: "connected"`).
 
 ### A. Ficha de Conexión SSH y Rutas del Servidor (para próximos despliegues)
@@ -734,7 +734,7 @@ pm2 status
 
 ### B. Estado de Infraestructura, Dominio y Seguridad
 
-La aplicación incluye el **Marketplace Multi-Tienda Artesanal y Cabañas**, la **expansión de Eventos Culturales, Limpias Espirituales y Memorias**, **códigos QR reales y check-in**, y el sistema **Global → Tienda → Producto de permisos especiales con vigencia automática de 30 días y comisión diferencial por ítem** (**11 migraciones Prisma**, 145 permisos, 8 roles, 12/12 suites y 57/57 pruebas unitarias aprobadas), con arranque automático (`mariadb`, `apache2`, `pm2-deploy`):
+La aplicación incluye el **Marketplace Multi-Tienda Artesanal y Cabañas** (con secciones independientes para `/admin/cabanas`, `/admin/cabanas/reservas`, `/admin/cabanas/entidades` y `/admin/cabanas/servicios`), la **expansión de Eventos Culturales, Limpias Espirituales y Memorias**, **códigos QR reales y check-in**, historial y previsualización de **pagos y comprobantes privados** en `/mi-cuenta` y paneles administrativos (`scope=mine` en consultas personales), y el sistema **Global → Tienda → Producto de permisos especiales con vigencia automática de 30 días y comisión diferencial por ítem** (**11 migraciones Prisma**, 145 permisos, 8 roles, 12/12 suites y 57/57 pruebas unitarias aprobadas), con arranque automático (`mariadb`, `apache2`, `pm2-deploy`):
 
 - [x] **Registro DNS `A`** de `sumakaugsai.nexuscloud.com.co` apuntando a `185.240.88.10` verificado globalmente.
 - [x] **Certificado HTTPS Let's Encrypt emitido** y activo en `/etc/apache2/sites-available/sumakaugsai.nexuscloud.com.co-le-ssl.conf` (`:443`, `RequestHeader set X-Forwarded-Proto "https"` y cabeceras de seguridad).
