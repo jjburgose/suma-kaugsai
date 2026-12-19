@@ -42,7 +42,7 @@ import { buildWhatsAppWebUrl, cleanSocialLinksMap } from '@/lib/contact-links';
 import { resolveMediaUrl } from '@/lib/media';
 import { ApiClientError } from '@/services/api-client';
 
-type HostModalSection = 'public' | 'private' | 'policies';
+type HostModalSection = 'public' | 'private' | 'policies' | 'images';
 
 const APPROVAL_LABELS: Record<ApprovalStatus, string> = {
   borrador: 'Borrador',
@@ -571,6 +571,7 @@ function AdminCabinHostsContent() {
                 ['public', '1. Identidad y Marca'],
                 ['private', '2. Contacto Privado (post-pago)'],
                 ['policies', '3. Horarios y Políticas'],
+                ['images', '4. Imágenes'],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -650,22 +651,6 @@ function AdminCabinHostsContent() {
                   value={form.shortDesc}
                   onChange={(e) => setForm((f) => ({ ...f, shortDesc: e.target.value }))}
                   placeholder="Presentación breve sin teléfonos ni correo"
-                />
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <ImageUploadField
-                  label="Logo de la entidad"
-                  category="cabins"
-                  shape="circle"
-                  value={form.logoUrl}
-                  onChange={(url) => setForm((f) => ({ ...f, logoUrl: url }))}
-                />
-                <ImageUploadField
-                  label="Imagen de portada / paisaje"
-                  category="cabins"
-                  value={form.coverImageUrl}
-                  onChange={(url) => setForm((f) => ({ ...f, coverImageUrl: url }))}
                 />
               </div>
             </div>
@@ -754,6 +739,30 @@ function AdminCabinHostsContent() {
                   onChange={(e) => setForm((f) => ({ ...f, policies: e.target.value }))}
                   placeholder="Normas de convivencia, mascotas, horarios de silencio y cancelaciones..."
                   className="w-full rounded-md border border-brand-forest/20 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+          )}
+
+          {section === 'images' && (
+            <div className="space-y-4">
+              <Alert variant="info">
+                Carga el logo y la imagen de portada de tu entidad anfitriona. Se mostrarán en la
+                vitrina pública cuando cuente con visibilidad de marca habilitada.
+              </Alert>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <ImageUploadField
+                  label="Logo de la entidad"
+                  category="cabins"
+                  shape="circle"
+                  value={form.logoUrl}
+                  onChange={(url) => setForm((f) => ({ ...f, logoUrl: url }))}
+                />
+                <ImageUploadField
+                  label="Imagen de portada / paisaje"
+                  category="cabins"
+                  value={form.coverImageUrl}
+                  onChange={(url) => setForm((f) => ({ ...f, coverImageUrl: url }))}
                 />
               </div>
             </div>

@@ -64,7 +64,7 @@ const APPROVAL_VARIANTS: Record<ApprovalStatus, 'success' | 'ochre' | 'earth' | 
   suspendida: 'muted',
 };
 
-type StoreFormSection = 'brand' | 'contact' | 'operations' | 'permissions';
+type StoreFormSection = 'brand' | 'contact' | 'operations' | 'permissions' | 'images';
 
 interface StoreModalAddonDraft {
   addonId: string;
@@ -850,6 +850,7 @@ function AdminStoresContent() {
                 ['contact', '2. Contacto y Ubicación'],
                 ['operations', '3. Envíos y Políticas'],
                 ['permissions', '4. Permisos y Servicios'],
+                ['images', '5. Imágenes'],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -929,22 +930,6 @@ function AdminStoresContent() {
                   value={form.shortDesc}
                   onChange={(e) => setForm((f) => ({ ...f, shortDesc: e.target.value }))}
                   placeholder="Resumen corto de la tienda"
-                />
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <ImageUploadField
-                  label="Logo de la tienda"
-                  category="products"
-                  shape="circle"
-                  value={form.logoUrl}
-                  onChange={(url) => setForm((f) => ({ ...f, logoUrl: url }))}
-                />
-                <ImageUploadField
-                  label="Imagen de portada / banner"
-                  category="products"
-                  value={form.coverImageUrl}
-                  onChange={(url) => setForm((f) => ({ ...f, coverImageUrl: url }))}
                 />
               </div>
             </div>
@@ -1449,6 +1434,30 @@ function AdminStoresContent() {
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {section === 'images' && (
+            <div className="space-y-4">
+              <Alert variant="info">
+                Carga el logo y la imagen de portada de tu tienda. Se mostrarán en la vitrina
+                pública cuando la tienda cuente con visibilidad de marca habilitada.
+              </Alert>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <ImageUploadField
+                  label="Logo de la tienda"
+                  category="products"
+                  shape="circle"
+                  value={form.logoUrl}
+                  onChange={(url) => setForm((f) => ({ ...f, logoUrl: url }))}
+                />
+                <ImageUploadField
+                  label="Imagen de portada / banner"
+                  category="products"
+                  value={form.coverImageUrl}
+                  onChange={(url) => setForm((f) => ({ ...f, coverImageUrl: url }))}
+                />
+              </div>
             </div>
           )}
 
