@@ -968,7 +968,10 @@ export class AuthService {
     const rawToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = this.hashToken(rawToken);
     const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MINUTES * 60 * 1000);
-    const appPublicUrl = this.mailService?.getPublicAppUrl() ?? 'http://localhost:3000';
+    const appPublicUrl =
+      (await this.mailService?.resolvePublicAppUrl?.()) ??
+      this.mailService?.getPublicAppUrl?.() ??
+      'http://localhost:3000';
     const resetUrl = `${appPublicUrl}/auth/reset-password?token=${rawToken}`;
     const firstName = user.profile?.firstName ?? 'Hola';
 
@@ -1219,7 +1222,10 @@ export class AuthService {
       return {
         message: 'Tu correo electrónico ya se encuentra verificado.',
         delivered: false,
-        provider: this.mailService?.getProvider() ?? 'mock',
+        provider:
+          (await this.mailService?.resolveProvider?.()) ??
+          this.mailService?.getProvider?.() ??
+          'mock',
         expiresAt: null,
         canResendAt: null,
       };
@@ -1240,7 +1246,10 @@ export class AuthService {
     input: ResendEmailVerificationInput,
     meta: RequestMeta,
   ): Promise<SendEmailVerificationResponse> {
-    const provider = this.mailService?.getProvider() ?? 'mock';
+    const provider =
+      (await this.mailService?.resolveProvider?.()) ??
+      this.mailService?.getProvider?.() ??
+      'mock';
     const uniform: SendEmailVerificationResponse = {
       message:
         'Si el correo existe y aún está pendiente de verificación, enviamos un código de 6 dígitos y un enlace seguro a tu bandeja.',
@@ -1542,12 +1551,18 @@ export class AuthService {
       now.getTime() + EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS * 1000,
     );
 
-    const appPublicUrl = this.mailService?.getPublicAppUrl() ?? 'http://localhost:3000';
+    const appPublicUrl =
+      (await this.mailService?.resolvePublicAppUrl?.()) ??
+      this.mailService?.getPublicAppUrl?.() ??
+      'http://localhost:3000';
     const verifyUrl = `${appPublicUrl}/auth/verify-email?token=${rawToken}`;
     const subject = 'Confirma tu correo electrónico — Suma Kaugsai';
 
     let delivered = true;
-    let provider: 'mock' | 'smtp' = this.mailService?.getProvider() ?? 'mock';
+    let provider: 'mock' | 'smtp' =
+      (await this.mailService?.resolveProvider?.()) ??
+      this.mailService?.getProvider?.() ??
+      'mock';
     let deliveryError: string | null = null;
 
     if (this.mailService) {

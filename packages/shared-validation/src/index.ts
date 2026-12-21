@@ -1834,6 +1834,172 @@ export const testSmtpEmailSchema = z.object({
   toEmail: z.string().trim().toLowerCase().email('Ingresa un correo destino válido'),
 });
 
+const BLOCKED_SMTP_HOST_SUFFIXES = [
+  '.local',
+  '.localhost',
+  '.internal',
+  '.lan',
+  '.home.arpa',
+];
+
+const SMTP_FQDN_REGEX =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,63}$/;
+
+const SIMPLE_EMAIL_REGEX = /^[^\s@<>()[\]\\,;:]+@[^\s@<>()[\]\\,;:]+\.[^\s@<>()[\]\\,;:]{2,}$/;
+
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 32 || code === 127) return true;
+  }
+  return false;
+}
+
+export function isValidPublicSmtpHost(rawHost: string): boolean {
+  const host = rawHost.trim().toLowerCase();
+  if (!host || host.length > 253 || hasControlChars(host)) return false;
+  if (!SMTP_FQDN_REGEX.test(host)) return false;
+  if (BLOCKED_SMTP_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))) {
+    return false;
+  }
+  return true;
+}
+
+export function isValidEmailFromHeader(rawFrom: string): boolean {
+  const value = rawFrom.trim();
+  if (!value || value.length > 200 || hasControlChars(value)) {
+    return false;
+  }
+  if (SIMPLE_EMAIL_REGEX.test(value)) {
+    return true;
+  }
+  const angleMatch = /^([^<>]{1,100})<\s*([^<>\s]+)\s*>$/.exec(value);
+  if (!angleMatch) return false;
+  const displayName = angleMatch[1].trim();
+  const address = angleMatch[2].trim();
+  return displayName.length > 0 && SIMPLE_EMAIL_REGEX.test(address);
+}
+
+export const updateMailTransportConfigSchema = z
+  .object({
+    provider: z.enum(['mock', 'smtp']),
+    smtpHost: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .max(253, 'El servidor SMTP no puede superar 253 caracteres')
+      .optional()
+      .default(''),
+    smtpPort: z.coerce
+      .number()
+      .int('El puerto SMTP debe ser un número entero')
+      .min(1, 'El puerto SMTP debe estar entre 1 y 65535')
+      .max(65535, 'El puerto SMTP debe estar entre 1 y 65535')
+      .default(587),
+    smtpSecure: z.boolean().default(false),
+    smtpUser: z
+      .string()
+      .trim()
+      .max(180, 'El usuario SMTP no puede superar 180 caracteres')
+      .refine((v) => !hasControlChars(v), 'El usuario SMTP contiene caracteres no permitidos')
+      .optional()
+      .default(''),
+    emailFrom: z
+      .string()
+      .trim()
+      .max(200, 'El remitente no puede superar 200 caracteres')
+      .optional()
+      .default(''),
+    replyTo: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .max(180, 'El correo Reply-To no puede superar 180 caracteres')
+      .optional()
+      .default(''),
+    appPublicUrl: z
+      .string()
+      .trim()
+      .max(250, 'La URL pública no puede superar 250 caracteres')
+      .optional()
+      .default(''),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.smtpHost) {
+      if (!isValidPublicSmtpHost(data.smtpHost)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['smtpHost'],
+          message:
+            'Ingresa un dominio SMTP público válido (ej. smtp.resend.com). No se permiten IPs ni direcciones locales.',
+        });
+      }
+    } else if (data.provider === 'smtp') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['smtpHost'],
+        message: 'El servidor SMTP (host) es obligatorio cuando el proveedor está en modo SMTP.',
+      });
+    }
+
+    if (data.emailFrom) {
+      if (!isValidEmailFromHeader(data.emailFrom)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['emailFrom'],
+          message:
+            'Usa un correo válido o el formato "Nombre Visible <no-reply@tudominio.com>".',
+        });
+      }
+    } else if (data.provider === 'smtp') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['emailFrom'],
+        message: 'El remitente (From) es obligatorio en modo SMTP.',
+      });
+    }
+
+    if (data.replyTo) {
+      if (hasControlChars(data.replyTo) || !SIMPLE_EMAIL_REGEX.test(data.replyTo)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['replyTo'],
+          message: 'Ingresa un correo electrónico válido para Reply-To o déjalo vacío.',
+        });
+      }
+    }
+
+    if (data.appPublicUrl) {
+      if (hasControlChars(data.appPublicUrl)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['appPublicUrl'],
+          message: 'La URL pública contiene caracteres no permitidos.',
+        });
+      } else {
+        try {
+          const parsed = new URL(data.appPublicUrl);
+          if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ['appPublicUrl'],
+              message: 'La URL pública debe comenzar con https:// o http://.',
+            });
+          }
+        } catch {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['appPublicUrl'],
+            message:
+              'Ingresa una URL pública válida (ej. https://sumakaugsai.nexuscloud.com.co).',
+          });
+        }
+      }
+    }
+  });
+
 export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
 export type ResendEmailVerificationInput = z.infer<typeof resendEmailVerificationSchema>;
 export type TestSmtpEmailInput = z.infer<typeof testSmtpEmailSchema>;
+export type UpdateMailTransportConfigInput = z.infer<typeof updateMailTransportConfigSchema>;

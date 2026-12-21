@@ -2630,14 +2630,24 @@ export interface MemoryItem {
 export const EMAIL_VERIFICATION_MODES = ['opcional', 'progresiva', 'estricta'] as const;
 export type EmailVerificationMode = (typeof EMAIL_VERIFICATION_MODES)[number];
 
+export const MAIL_PROVIDERS = ['mock', 'smtp'] as const;
+export type MailProvider = (typeof MAIL_PROVIDERS)[number];
+
+export type MailConfigSource = 'database' | 'env';
+
 export interface EmailTransportStatus {
-  provider: 'mock' | 'smtp';
+  provider: MailProvider;
   configured: boolean;
+  configSource: MailConfigSource;
+  hasSmtpPassword: boolean;
   smtpHost: string | null;
   smtpPort: number;
   smtpSecure: boolean;
+  smtpUser: string | null;
   emailFrom: string;
+  replyTo: string | null;
   appPublicUrl: string;
+  envAppPublicUrl: string;
   verificationMode: EmailVerificationMode;
   tokenTtlMinutes: number;
 }

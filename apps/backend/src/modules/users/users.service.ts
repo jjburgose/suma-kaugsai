@@ -522,14 +522,20 @@ export class UsersService {
     const rawToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
     const expiresAt = new Date(now.getTime() + INVITATION_LINK_TTL_HOURS * 60 * 60 * 1000);
-    const appPublicUrl = this.mailService?.getPublicAppUrl() ?? 'http://localhost:3000';
+    const appPublicUrl =
+      (await this.mailService?.resolvePublicAppUrl?.()) ??
+      this.mailService?.getPublicAppUrl?.() ??
+      'http://localhost:3000';
     const setupUrl = `${appPublicUrl}/auth/reset-password?token=${rawToken}`;
     const firstName = target.profile?.firstName ?? 'Hola';
     const roleNames = target.userRoles.map((ur) => ur.role.name).join(', ') || 'Equipo Suma Kaugsai';
     const subject = 'Invitación de acceso a Suma Kaugsai — Vivir Bonito';
 
     let delivered = true;
-    let provider: 'mock' | 'smtp' = this.mailService?.getProvider() ?? 'mock';
+    let provider: 'mock' | 'smtp' =
+      (await this.mailService?.resolveProvider?.()) ??
+      this.mailService?.getProvider?.() ??
+      'mock';
     let deliveryError: string | null = null;
 
     if (this.mailService) {

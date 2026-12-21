@@ -630,15 +630,47 @@ Prográmalo todos los días a las 2:30 a. m. en el `crontab` de root:
 
 ---
 
-## 13. Cómo Actualizar la Aplicación en el Futuro
+## 13. Cómo Actualizar la Aplicación en el Futuro (Script Automatizado)
 
-Cada vez que subas cambios nuevos al servidor:
+El repositorio incluye el script reutilizable [`scripts/deploy-update.sh`](../scripts/deploy-update.sh), instalado en el servidor como `/usr/local/bin/update-suma-kaugsai.sh`.
+
+### Opción recomendada (1 solo comando)
+
+Conectado por SSH como `pioxii` (el script cambia automáticamente al usuario `deploy`):
+```bash
+sudo /usr/local/bin/update-suma-kaugsai.sh
+```
+
+O directamente como usuario `deploy`:
+```bash
+/usr/local/bin/update-suma-kaugsai.sh
+```
+
+**¿Qué automatiza el script?**
+1. Bloqueo con `flock` para evitar dos despliegues simultáneos y verificación de que no existan cambios rastreados sin commitear.
+2. `git fetch` + `git pull --ff-only origin main` mostrando el resumen de commits aplicados.
+3. `pnpm install --frozen-lockfile` y compilación de `@suma-kaugsai/shared-types` y `@suma-kaugsai/shared-validation`.
+4. `pnpm db:generate`, `pnpm db:migrate:deploy` y `pnpm db:seed` (idempotente).
+5. Compilación de backend NestJS y frontend Next.js + limpieza y copia segura de `.next/static` y `public` al bundle `standalone`.
+6. `pm2 reload ecosystem.config.cjs --update-env` + `pm2 save` + verificación local de salud (`127.0.0.1:4000/api/health` y `127.0.0.1:3000/`).
+
+**Opciones útiles del script:**
+- `--skip-seed`: omite el seed si solo subiste cambios de UI.
+- `--skip-install`: omite `pnpm install` si no cambió `pnpm-lock.yaml`.
+- `--skip-frontend`: despliegue rápido solo de backend.
+- `--branch <rama>`: despliega una rama distinta a `main`.
+- Si alguna vez se actualiza el propio script en Git, sincroniza la copia instalada con:
+  ```bash
+  sudo install -m 755 /var/www/suma-kaugsai/scripts/deploy-update.sh /usr/local/bin/update-suma-kaugsai.sh
+  ```
+
+### Procedimiento manual de referencia (si necesitas ejecutar paso a paso)
 
 ```bash
 sudo su - deploy
 cd /var/www/suma-kaugsai
 
-git pull origin main
+git pull --ff-only origin main
 pnpm install --frozen-lockfile
 pnpm --filter @suma-kaugsai/shared-types build
 pnpm --filter @suma-kaugsai/shared-validation build
@@ -650,10 +682,13 @@ pnpm db:seed
 
 pnpm --filter @suma-kaugsai/backend build
 pnpm --filter @suma-kaugsai/frontend build
+rm -rf apps/frontend/.next/standalone/apps/frontend/.next/static
 cp -r apps/frontend/.next/static apps/frontend/.next/standalone/apps/frontend/.next/static
+rm -rf apps/frontend/.next/standalone/apps/frontend/public
 cp -r apps/frontend/public apps/frontend/.next/standalone/apps/frontend/public
 
-pm2 reload ecosystem.config.cjs
+pm2 reload ecosystem.config.cjs --update-env
+pm2 save
 pm2 status
 ```
 
@@ -687,7 +722,7 @@ pm2 status
 
 ## 16. Datos de Conexión SSH y Estado Actual del Servidor de Producción
 
-> **Fecha de última actualización del repositorio:** 19 de diciembre de 2026  
+> **Fecha de última actualización del repositorio:** 21 de diciembre de 2026  
 > **Estado general:** En línea y verificado sobre **HTTPS** en **`https://sumakaugsai.nexuscloud.com.co`** (`HTTP/1.1 200 OK` y `/api/health` con `database: "connected"`).
 
 ### A. Ficha de Conexión SSH y Rutas del Servidor (para próximos despliegues)
@@ -711,34 +746,23 @@ pm2 status
 | **Certificado SSL (Let's Encrypt)** | `/etc/letsencrypt/live/sumakaugsai.nexuscloud.com.co/{fullchain.pem,privkey.pem}` |
 | **Vigencia actual del certificado SSL** | Hasta **2027-03-13** (emitido por desafío manual **DNS-01** con cuenta Certbot `64bcfb3e7b68f3ae68cf32e724d2eb97`) |
 | **Logs Apache** | `/var/log/apache2/suma-kaugsai-error.log` y `suma-kaugsai-access.log` |
+| **Script de actualización rápida** | `/usr/local/bin/update-suma-kaugsai.sh` (versionado en `scripts/deploy-update.sh`) |
 | **Base de datos** | MariaDB local (`127.0.0.1:3306`, BD `suma_kaugsai`, **12 migraciones Prisma en `main`**) |
 
 **Conexión rápida desde Windows (PuTTY o terminal OpenSSH):**
 - **Con PuTTY:** Host `pioxii@185.240.88.10`, puerto `22`, *Connection → SSH → Auth → Credentials → Private key file*: seleccionar `PuttyPrivEdDsaKey.ppk`.
-- **Una vez dentro del servidor, para desplegar cambios nuevos desde `origin/main`:**
+- **Una vez dentro del servidor, para desplegar cambios nuevos desde `origin/main` en 1 comando:**
   ```bash
-  sudo su - deploy
-  cd /var/www/suma-kaugsai
-  git pull origin main
-  pnpm install --frozen-lockfile
-  pnpm --filter @suma-kaugsai/shared-types build
-  pnpm --filter @suma-kaugsai/shared-validation build
-  pnpm db:generate
-  pnpm db:migrate:deploy
-  pnpm db:seed
-  pnpm --filter @suma-kaugsai/backend build
-  pnpm --filter @suma-kaugsai/frontend build
-  rm -rf apps/frontend/.next/standalone/apps/frontend/.next/static
-  cp -r apps/frontend/.next/static apps/frontend/.next/standalone/apps/frontend/.next/static
-  cp -r apps/frontend/public apps/frontend/.next/standalone/apps/frontend/public
-  pm2 reload ecosystem.config.cjs && pm2 save && pm2 status
+  sudo /usr/local/bin/update-suma-kaugsai.sh
   ```
+  *(Ejecuta automáticamente todo el flujo bajo el usuario `deploy`: `git pull --ff-only`, `pnpm install`, compilación de paquetes/backend/frontend, migraciones Prisma, seed idempotente, sincronización `standalone`, `pm2 reload --update-env`, `pm2 save` y verificación local de salud).*
 
 ### B. Estado de Infraestructura, Dominio y Seguridad
 
-La aplicación incluye el **Marketplace Multi-Tienda Artesanal y Cabañas** (con secciones independientes para `/admin/cabanas`, `/admin/cabanas/reservas`, `/admin/cabanas/entidades` y `/admin/cabanas/servicios`), la **expansión de Eventos Culturales, Limpias Espirituales y Memorias**, **códigos QR reales y check-in**, historial y previsualización de **pagos y comprobantes privados** en `/mi-cuenta` y paneles administrativos (`scope=mine` en consultas personales), el sistema **Global → Tienda → Producto de permisos especiales con vigencia automática de 30 días y comisión diferencial por ítem**, y el **motor de correo transaccional SMTP + verificación híbrida (OTP 6 dígitos + enlace 1 clic) por tipo de usuario** (**12 migraciones Prisma**, 145 permisos, 8 roles, 13/13 suites y 71/71 pruebas unitarias aprobadas), con arranque automático (`mariadb`, `apache2`, `pm2-deploy`):
+La aplicación incluye el **Marketplace Multi-Tienda Artesanal y Cabañas** (con secciones independientes para `/admin/cabanas`, `/admin/cabanas/reservas`, `/admin/cabanas/entidades` y `/admin/cabanas/servicios`), la **expansión de Eventos Culturales, Limpias Espirituales y Memorias**, **códigos QR reales y check-in**, historial y previsualización de **pagos y comprobantes privados** en `/mi-cuenta` y paneles administrativos (`scope=mine` en consultas personales), el sistema **Global → Tienda → Producto de permisos especiales con vigencia automática de 30 días y comisión diferencial por ítem** (con propagación global en vivo y bloqueo visual sin doble cobro), pestaña dedicada de **Imágenes** en modales de tiendas/entidades, y el **motor de correo transaccional SMTP híbrido (formulario en caliente + `SMTP_PASSWORD` exclusivo en `.env`) + verificación híbrida (OTP 6 dígitos + enlace 1 clic) por tipo de usuario** (**12 migraciones Prisma**, 145 permisos, 8 roles, 14/14 suites y 80/80 pruebas unitarias aprobadas), con arranque automático (`mariadb`, `apache2`, `pm2-deploy`):
 
-- [x] **Pipeline CI/CD en GitHub Actions y Calidad (Fase 8):** configurado `.github/workflows/ci.yml` (ESLint real `--max-warnings=0` en backend, typecheck y lint frontend/móvil, 13 suites unitarias, 7 suites de integración contra MariaDB 11.4 y 18 pruebas E2E con Playwright).
+- [x] **Pipeline CI/CD en GitHub Actions y Calidad (Fase 8):** configurado `.github/workflows/ci.yml` (ESLint real `--max-warnings=0` en backend, typecheck y lint frontend/móvil, 14 suites unitarias / 80 pruebas, 7 suites de integración contra MariaDB 11.4 y 18 pruebas E2E con Playwright).
+- [x] **Script automatizado de actualización en producción:** `scripts/deploy-update.sh` instalado en `/usr/local/bin/update-suma-kaugsai.sh` (ejecuta despliegues seguros bajo el usuario `deploy`).
 - [x] **Registro DNS `A`** de `sumakaugsai.nexuscloud.com.co` apuntando a `185.240.88.10` verificado globalmente.
 - [x] **Certificado HTTPS Let's Encrypt emitido** y activo en `/etc/apache2/sites-available/sumakaugsai.nexuscloud.com.co-le-ssl.conf` (`:443`, `RequestHeader set X-Forwarded-Proto "https"` y cabeceras de seguridad).
 - [x] **Variables de entorno en HTTPS** (`CORS_ORIGINS=https://sumakaugsai.nexuscloud.com.co`, `COOKIE_SECURE=true`, `NEXT_PUBLIC_API_URL=https://sumakaugsai.nexuscloud.com.co/api`), frontend recompilado y PM2 recargado.
@@ -750,7 +774,7 @@ La aplicación incluye el **Marketplace Multi-Tienda Artesanal y Cabañas** (con
 ### C. Integraciones Comerciales y Operativas Pendientes para Lanzamiento Comercial
 - [ ] **Pasarela de pagos en línea (Wompi / Mercado Pago / Stripe):** completar afiliación comercial, cambiar `PAYMENT_GATEWAY_MODE=production`, cargar las llaves productivas en `.env` / `apps/backend/.env`, configurar la URL del webhook (`https://sumakaugsai.nexuscloud.com.co/api/webhooks/<proveedor>`) y reiniciar el backend.
 - [ ] **Liquidaciones y dispersión de pagos a aliados:** activar el flujo bancario de giros a partir de los balances netos ya calculados en `/admin/finanzas` y las cuentas verificadas en `/admin/facturacion`.
-- [ ] **Correo transaccional real (SMTP — credenciales de producción):** el transporte `nodemailer` y el envío de prueba ya están integrados (`/admin/configuracion` → **Correo y Verificación**). Solo resta crear la cuenta de correo oficial (ej. `no-reply@sumakaugsai.nexuscloud.com.co`) con proveedor transaccional (Resend, Brevo o Amazon SES) y registros DNS **SPF, DKIM y DMARC**, configurar `EMAIL_PROVIDER=smtp`, `APP_PUBLIC_URL=https://sumakaugsai.nexuscloud.com.co`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` y `EMAIL_FROM`, reiniciar backend y cambiar `auth.email_verification_mode` a `progresiva` o `estricta`.
+- [ ] **Correo transaccional real (SMTP — credenciales de producción):** el transporte `nodemailer`, el formulario de configuración en caliente y el envío de prueba ya están integrados (`/admin/configuracion?tab=email` → **Correo y Verificación**). Solo resta crear la cuenta de correo oficial (ej. `no-reply@sumakaugsai.nexuscloud.com.co`) con proveedor transaccional (Resend, Brevo, Amazon SES o Google Workspace) y registros DNS **SPF, DKIM y DMARC**, guardar únicamente la clave secreta `SMTP_PASSWORD` en `apps/backend/.env` (y recargar PM2), completar host/puerto/usuario/remitente desde el formulario del panel (o mediante `.env`), probar el envío y cambiar `auth.email_verification_mode` a `progresiva` o `estricta`.
 - [x] **Verificación de correo electrónico por tipo de usuario:** implementada tabla `EmailVerificationToken` (hashes SHA-256, TTL configurable, cooldown 60s y límite de 5 intentos), correo híbrido (**código OTP de 6 dígitos** para app móvil/WebView + **enlace de 1 clic** para web), parámetro global `auth.email_verification_mode` (`opcional | progresiva | estricta`) en `/admin/configuracion` → **Correo y Verificación**, bloqueo declarativo (`EmailVerificationGuard`) en acciones transaccionales de Clientes y operación/aprobación de Aliados, más invitaciones por enlace para roles internos en `/admin/usuarios`. *(Opcional futuro: OAuth2 de Google para Clientes.)*
 - [ ] **WhatsApp Business API (opcional):** configurar `WHATSAPP_PROVIDER`, `WHATSAPP_API_URL`, `WHATSAPP_API_TOKEN` y `WHATSAPP_PHONE_NUMBER_ID`.
 - [ ] **Validación legal y carga de contenidos definitivos:** revisar textos de privacidad Ley 1581 y políticas de cancelación/reembolso; configurar visibilidad de portada y moderación de reseñas en `/admin/configuracion`, cargar logos y fotografías definitivas de Malocas, Taitas, Ceremonias, Cabañas/Entidades Anfitrionas y Tiendas Artesanales.

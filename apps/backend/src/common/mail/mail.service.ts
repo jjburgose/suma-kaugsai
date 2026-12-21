@@ -1,8 +1,27 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { TestSmtpResponse } from '@suma-kaugsai/shared-types';
+import type {
+  MailConfigSource,
+  MailProvider,
+  TestSmtpResponse,
+} from '@suma-kaugsai/shared-types';
+import { isValidPublicSmtpHost } from '@suma-kaugsai/shared-validation';
 import * as nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
+import { PrismaService } from '../prisma/prisma.service';
+
+export const MAIL_SETTING_KEYS = {
+  PROVIDER: 'mail.provider',
+  SMTP_HOST: 'mail.smtp_host',
+  SMTP_PORT: 'mail.smtp_port',
+  SMTP_SECURE: 'mail.smtp_secure',
+  SMTP_USER: 'mail.smtp_user',
+  EMAIL_FROM: 'mail.email_from',
+  REPLY_TO: 'mail.reply_to',
+  APP_PUBLIC_URL: 'mail.app_public_url',
+} as const;
+
+export const ALL_MAIL_SETTING_KEYS: readonly string[] = Object.values(MAIL_SETTING_KEYS);
 
 export interface SendMailOptions {
   to: string;
@@ -15,7 +34,7 @@ export interface SendMailOptions {
 
 export interface SendMailResult {
   delivered: boolean;
-  provider: 'mock' | 'smtp';
+  provider: MailProvider;
   messageId?: string | null;
   error?: string | null;
 }
@@ -33,14 +52,22 @@ export interface BrandedEmailTemplateInput {
 }
 
 export interface MailTransportConfigSnapshot {
-  provider: 'mock' | 'smtp';
+  provider: MailProvider;
   configured: boolean;
+  configSource: MailConfigSource;
+  hasSmtpPassword: boolean;
   smtpHost: string | null;
   smtpPort: number;
   smtpSecure: boolean;
+  smtpUser: string | null;
   emailFrom: string;
+  replyTo: string | null;
   appPublicUrl: string;
+  envAppPublicUrl: string;
 }
+
+const DEFAULT_EMAIL_FROM = 'Suma Kaugsai <no-reply@sumakaugsai.local>';
+const MAIL_CONFIG_CACHE_TTL_MS = 15_000;
 
 function escapeHtml(value: string): string {
   return value
@@ -51,20 +78,46 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
+function parseSettingBool(value: unknown, fallback: boolean): boolean {
+  if (typeof value === 'boolean') return value;
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  return fallback;
+}
+
+function parseSettingString(value: unknown): string | null {
+  if (typeof value === 'string') return value.trim();
+  return null;
+}
+
 @Injectable()
 export class MailService {
   private readonly logger = new Logger(MailService.name);
   private transporter: Transporter | null = null;
   private transporterFingerprint: string | null = null;
+  private cachedSnapshot: MailTransportConfigSnapshot | null = null;
+  private cachedSnapshotExpiresAt = 0;
 
-  constructor(private readonly configService: ConfigService) {}
+  constructor(
+    private readonly configService: ConfigService,
+    @Optional() private readonly prisma?: PrismaService,
+  ) {}
 
-  getProvider(): 'mock' | 'smtp' {
-    const raw = this.configService.get<string>('EMAIL_PROVIDER', 'mock');
-    return raw === 'smtp' ? 'smtp' : 'mock';
+  invalidateConfigCache(): void {
+    this.cachedSnapshot = null;
+    this.cachedSnapshotExpiresAt = 0;
+    if (this.transporter) {
+      try {
+        this.transporter.close();
+      } catch {
+        // Transporte sin pool activo que cerrar
+      }
+    }
+    this.transporter = null;
+    this.transporterFingerprint = null;
   }
 
-  getPublicAppUrl(): string {
+  getEnvPublicAppUrl(): string {
     const explicit = this.configService.get<string>('APP_PUBLIC_URL', '').trim();
     if (explicit) {
       return explicit.replace(/\/+$/, '');
@@ -77,26 +130,183 @@ export class MailService {
     return (firstOrigin || 'http://localhost:3000').replace(/\/+$/, '');
   }
 
-  getConfigSnapshot(): MailTransportConfigSnapshot {
-    const provider = this.getProvider();
+  private buildEnvSnapshot(): MailTransportConfigSnapshot {
+    const rawProvider = this.configService.get<string>('EMAIL_PROVIDER', 'mock');
+    const provider: MailProvider = rawProvider === 'smtp' ? 'smtp' : 'mock';
     const smtpHost = this.configService.get<string>('SMTP_HOST', '').trim();
-    const smtpPort = Number(this.configService.get<number>('SMTP_PORT', 587)) || 587;
+    const rawPort = Number(this.configService.get<number>('SMTP_PORT', 587));
+    const smtpPort =
+      Number.isInteger(rawPort) && rawPort >= 1 && rawPort <= 65535 ? rawPort : 587;
     const smtpSecureRaw = this.configService.get<boolean>('SMTP_SECURE', false);
     const smtpSecure = Boolean(smtpSecureRaw) || smtpPort === 465;
+    const smtpUser = this.configService.get<string>('SMTP_USER', '').trim();
+    const hasSmtpPassword = Boolean(this.configService.get<string>('SMTP_PASSWORD', ''));
     const emailFrom =
-      this.configService.get<string>('EMAIL_FROM', 'Suma Kaugsai <no-reply@sumakaugsai.local>').trim() ||
-      'Suma Kaugsai <no-reply@sumakaugsai.local>';
-    const configured = provider === 'smtp' ? Boolean(smtpHost) : true;
+      this.configService.get<string>('EMAIL_FROM', DEFAULT_EMAIL_FROM).trim() || DEFAULT_EMAIL_FROM;
+    const envAppPublicUrl = this.getEnvPublicAppUrl();
+    const configured =
+      provider === 'smtp' ? Boolean(smtpHost) && (!smtpUser || hasSmtpPassword) : true;
 
     return {
       provider,
       configured,
+      configSource: 'env',
+      hasSmtpPassword,
       smtpHost: smtpHost || null,
       smtpPort,
       smtpSecure,
+      smtpUser: smtpUser || null,
       emailFrom,
-      appPublicUrl: this.getPublicAppUrl(),
+      replyTo: null,
+      appPublicUrl: envAppPublicUrl,
+      envAppPublicUrl,
     };
+  }
+
+  getProvider(): MailProvider {
+    if (this.cachedSnapshot && Date.now() < this.cachedSnapshotExpiresAt) {
+      return this.cachedSnapshot.provider;
+    }
+    return this.buildEnvSnapshot().provider;
+  }
+
+  getPublicAppUrl(): string {
+    if (this.cachedSnapshot && Date.now() < this.cachedSnapshotExpiresAt) {
+      return this.cachedSnapshot.appPublicUrl;
+    }
+    return this.getEnvPublicAppUrl();
+  }
+
+  getConfigSnapshot(): MailTransportConfigSnapshot {
+    if (this.cachedSnapshot && Date.now() < this.cachedSnapshotExpiresAt) {
+      return this.cachedSnapshot;
+    }
+    return this.buildEnvSnapshot();
+  }
+
+  async resolveConfigSnapshot(options?: {
+    skipCache?: boolean;
+  }): Promise<MailTransportConfigSnapshot> {
+    const now = Date.now();
+    if (!options?.skipCache && this.cachedSnapshot && now < this.cachedSnapshotExpiresAt) {
+      return this.cachedSnapshot;
+    }
+
+    const envSnapshot = this.buildEnvSnapshot();
+
+    if (!this.prisma?.setting?.findMany) {
+      return envSnapshot;
+    }
+
+    try {
+      const rows = await this.prisma.setting.findMany({
+        where: { key: { in: [...ALL_MAIL_SETTING_KEYS] } },
+        select: { key: true, value: true },
+      });
+
+      if (rows.length === 0) {
+        this.cachedSnapshot = envSnapshot;
+        this.cachedSnapshotExpiresAt = now + MAIL_CONFIG_CACHE_TTL_MS;
+        return envSnapshot;
+      }
+
+      const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+      const hasDbTransport =
+        MAIL_SETTING_KEYS.PROVIDER in map ||
+        MAIL_SETTING_KEYS.SMTP_HOST in map ||
+        MAIL_SETTING_KEYS.EMAIL_FROM in map ||
+        MAIL_SETTING_KEYS.SMTP_PORT in map ||
+        MAIL_SETTING_KEYS.SMTP_USER in map ||
+        MAIL_SETTING_KEYS.REPLY_TO in map ||
+        MAIL_SETTING_KEYS.APP_PUBLIC_URL in map;
+
+      if (!hasDbTransport) {
+        this.cachedSnapshot = envSnapshot;
+        this.cachedSnapshotExpiresAt = now + MAIL_CONFIG_CACHE_TTL_MS;
+        return envSnapshot;
+      }
+
+      const rawDbProvider = parseSettingString(map[MAIL_SETTING_KEYS.PROVIDER]);
+      const provider: MailProvider =
+        rawDbProvider === 'smtp' || rawDbProvider === 'mock'
+          ? rawDbProvider
+          : envSnapshot.provider;
+
+      const smtpHost =
+        MAIL_SETTING_KEYS.SMTP_HOST in map
+          ? (parseSettingString(map[MAIL_SETTING_KEYS.SMTP_HOST]) ?? '').toLowerCase()
+          : (envSnapshot.smtpHost ?? '');
+
+      const rawDbPort = Number(map[MAIL_SETTING_KEYS.SMTP_PORT]);
+      const smtpPort =
+        Number.isInteger(rawDbPort) && rawDbPort >= 1 && rawDbPort <= 65535
+          ? rawDbPort
+          : envSnapshot.smtpPort;
+
+      const smtpSecureRaw =
+        MAIL_SETTING_KEYS.SMTP_SECURE in map
+          ? parseSettingBool(map[MAIL_SETTING_KEYS.SMTP_SECURE], envSnapshot.smtpSecure)
+          : envSnapshot.smtpSecure;
+      const smtpSecure = smtpPort === 465 ? true : smtpSecureRaw;
+
+      const smtpUser =
+        MAIL_SETTING_KEYS.SMTP_USER in map
+          ? (parseSettingString(map[MAIL_SETTING_KEYS.SMTP_USER]) ?? '')
+          : (envSnapshot.smtpUser ?? '');
+
+      const dbEmailFrom = parseSettingString(map[MAIL_SETTING_KEYS.EMAIL_FROM]);
+      const emailFrom = dbEmailFrom && dbEmailFrom.length > 0 ? dbEmailFrom : envSnapshot.emailFrom;
+
+      const dbReplyTo = parseSettingString(map[MAIL_SETTING_KEYS.REPLY_TO]);
+      const replyTo = dbReplyTo && dbReplyTo.length > 0 ? dbReplyTo : null;
+
+      const dbAppPublicUrl = parseSettingString(map[MAIL_SETTING_KEYS.APP_PUBLIC_URL]);
+      const appPublicUrl =
+        dbAppPublicUrl && dbAppPublicUrl.length > 0
+          ? dbAppPublicUrl.replace(/\/+$/, '')
+          : envSnapshot.envAppPublicUrl;
+
+      const hasSmtpPassword = envSnapshot.hasSmtpPassword;
+      const hostAllowed = Boolean(smtpHost) && isValidPublicSmtpHost(smtpHost);
+      const secretReady = !smtpUser || hasSmtpPassword;
+      const configured = provider === 'smtp' ? hostAllowed && secretReady : true;
+
+      const resolved: MailTransportConfigSnapshot = {
+        provider,
+        configured,
+        configSource: 'database',
+        hasSmtpPassword,
+        smtpHost: smtpHost || null,
+        smtpPort,
+        smtpSecure,
+        smtpUser: smtpUser || null,
+        emailFrom,
+        replyTo,
+        appPublicUrl,
+        envAppPublicUrl: envSnapshot.envAppPublicUrl,
+      };
+
+      this.cachedSnapshot = resolved;
+      this.cachedSnapshotExpiresAt = now + MAIL_CONFIG_CACHE_TTL_MS;
+      return resolved;
+    } catch (error) {
+      this.logger.warn(
+        `No se pudo leer configuración mail.* desde BD; usando .env como respaldo: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return envSnapshot;
+    }
+  }
+
+  async resolveProvider(): Promise<MailProvider> {
+    const snapshot = await this.resolveConfigSnapshot();
+    return snapshot.provider;
+  }
+
+  async resolvePublicAppUrl(): Promise<string> {
+    const snapshot = await this.resolveConfigSnapshot();
+    return snapshot.appPublicUrl;
   }
 
   renderBrandedHtml(input: BrandedEmailTemplateInput): string {
@@ -175,7 +385,7 @@ export class MailService {
   }
 
   async sendMail(options: SendMailOptions): Promise<SendMailResult> {
-    const snapshot = this.getConfigSnapshot();
+    const snapshot = await this.resolveConfigSnapshot();
     const to = options.to.trim();
     if (!to) {
       return {
@@ -212,7 +422,7 @@ export class MailService {
 
     if (!snapshot.smtpHost) {
       const msg =
-        'EMAIL_PROVIDER está en smtp pero falta configurar SMTP_HOST en las variables de entorno.';
+        'El proveedor de correo está en modo SMTP pero falta configurar el servidor SMTP (SMTP_HOST en .env o desde /admin/configuracion).';
       this.logger.error(msg);
       return {
         delivered: false,
@@ -220,6 +430,30 @@ export class MailService {
         error: msg,
       };
     }
+
+    if (snapshot.configSource === 'database' && !isValidPublicSmtpHost(snapshot.smtpHost)) {
+      const msg =
+        'El servidor SMTP configurado en base de datos no es un dominio público permitido.';
+      this.logger.error(msg);
+      return {
+        delivered: false,
+        provider: 'smtp',
+        error: msg,
+      };
+    }
+
+    if (snapshot.smtpUser && !snapshot.hasSmtpPassword) {
+      const msg =
+        'Falta configurar la clave secreta SMTP_PASSWORD en el archivo .env del servidor para autenticar el envío SMTP.';
+      this.logger.error(msg);
+      return {
+        delivered: false,
+        provider: 'smtp',
+        error: msg,
+      };
+    }
+
+    const effectiveReplyTo = options.replyTo?.trim() || snapshot.replyTo || undefined;
 
     try {
       const transporter = this.getOrCreateTransporter(snapshot);
@@ -229,7 +463,7 @@ export class MailService {
         subject: options.subject,
         text: options.text,
         html,
-        ...(options.replyTo ? { replyTo: options.replyTo } : {}),
+        ...(effectiveReplyTo ? { replyTo: effectiveReplyTo } : {}),
       });
 
       this.logger.log(
@@ -254,13 +488,13 @@ export class MailService {
   }
 
   async sendTestEmail(toEmail: string): Promise<TestSmtpResponse> {
-    const snapshot = this.getConfigSnapshot();
+    const snapshot = await this.resolveConfigSnapshot({ skipCache: true });
     if (snapshot.provider !== 'smtp') {
       return {
         ok: true,
         provider: 'mock',
         message:
-          'El servidor está en modo simulación (EMAIL_PROVIDER=mock). El sistema de plantillas está operativo, pero no saldrán correos reales hasta definir EMAIL_PROVIDER=smtp y las credenciales SMTP en el servidor.',
+          'El transporte está en modo simulación (mock). El sistema de plantillas está operativo, pero no saldrán correos reales hasta activar SMTP en el formulario y definir SMTP_PASSWORD en el servidor (.env).',
         messageId: null,
       };
     }
@@ -269,7 +503,26 @@ export class MailService {
       return {
         ok: false,
         provider: 'smtp',
-        message: 'Falta configurar SMTP_HOST en el archivo .env del backend.',
+        message:
+          'Falta configurar el servidor SMTP (host) en el formulario o en SMTP_HOST dentro del archivo .env del backend.',
+      };
+    }
+
+    if (snapshot.configSource === 'database' && !isValidPublicSmtpHost(snapshot.smtpHost)) {
+      return {
+        ok: false,
+        provider: 'smtp',
+        message:
+          'El servidor SMTP configurado no es un dominio público válido. Corrige el host en el formulario y vuelve a guardar.',
+      };
+    }
+
+    if (snapshot.smtpUser && !snapshot.hasSmtpPassword) {
+      return {
+        ok: false,
+        provider: 'smtp',
+        message:
+          'Falta definir la clave secreta SMTP_PASSWORD en el archivo .env del backend (y recargar PM2) para autenticar con el usuario SMTP configurado.',
       };
     }
 
@@ -328,7 +581,7 @@ export class MailService {
   }
 
   private getOrCreateTransporter(snapshot: MailTransportConfigSnapshot): Transporter {
-    const smtpUser = this.configService.get<string>('SMTP_USER', '').trim();
+    const smtpUser = snapshot.smtpUser?.trim() ?? '';
     const smtpPassword = this.configService.get<string>('SMTP_PASSWORD', '');
     const fingerprint = `${snapshot.smtpHost}:${snapshot.smtpPort}:${snapshot.smtpSecure}:${smtpUser}`;
 

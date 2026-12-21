@@ -30,6 +30,7 @@ import type {
   TestSmtpEmailInput,
   UpdateContactMessageStatusInput,
   UpdateFaqInput,
+  UpdateMailTransportConfigInput,
   UpdateSettingBatchInput,
   UpdateSupplierInput,
   UpdateTestimonialInput,
@@ -181,6 +182,17 @@ export const adminAdvancedApi = {
   },
   getMailStatus(): Promise<EmailTransportStatus> {
     return apiRequest<EmailTransportStatus>('/settings/mail-status');
+  },
+  updateMailConfig(input: UpdateMailTransportConfigInput): Promise<EmailTransportStatus> {
+    return apiRequest<EmailTransportStatus>('/settings/mail-config', {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+  resetMailConfig(): Promise<EmailTransportStatus> {
+    return apiRequest<EmailTransportStatus>('/settings/mail-config', {
+      method: 'DELETE',
+    });
   },
   sendTestSmtpEmail(input: TestSmtpEmailInput): Promise<TestSmtpResponse> {
     return apiRequest<TestSmtpResponse>('/settings/mail-test', {

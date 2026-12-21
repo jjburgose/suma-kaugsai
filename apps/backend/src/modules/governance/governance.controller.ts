@@ -19,6 +19,7 @@ import {
   testSmtpEmailSchema,
   updateContactMessageStatusSchema,
   updateFaqSchema,
+  updateMailTransportConfigSchema,
   updateSettingBatchSchema,
   updateTestimonialSchema,
   type CreateFaqInput,
@@ -26,6 +27,7 @@ import {
   type TestSmtpEmailInput,
   type UpdateContactMessageStatusInput,
   type UpdateFaqInput,
+  type UpdateMailTransportConfigInput,
   type UpdateSettingBatchInput,
   type UpdateTestimonialInput,
 } from '@suma-kaugsai/shared-validation';
@@ -108,6 +110,43 @@ export class SettingsController {
   })
   getMailStatus() {
     return this.governanceService.getMailStatus();
+  }
+
+  @Patch('mail-config')
+  @ApiBearerAuth()
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  @ApiOperation({
+    summary:
+      'Actualiza parámetros no secretos del transporte SMTP en base de datos (la clave SMTP_PASSWORD permanece en .env)',
+  })
+  updateMailConfig(
+    @Body(new ZodValidationPipe(updateMailTransportConfigSchema))
+    body: UpdateMailTransportConfigInput,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.governanceService.updateMailConfig(body, actor, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      requestId: req.id ? String(req.id) : undefined,
+    });
+  }
+
+  @Delete('mail-config')
+  @ApiBearerAuth()
+  @RequirePermissions(PERMISSIONS.SETTINGS_MANAGE)
+  @ApiOperation({
+    summary: 'Restablece la configuración de correo para usar los valores del archivo .env del servidor',
+  })
+  resetMailConfig(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req: RequestWithAuth,
+  ) {
+    return this.governanceService.resetMailConfigToEnv(actor, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      requestId: req.id ? String(req.id) : undefined,
+    });
   }
 
   @Post('mail-test')

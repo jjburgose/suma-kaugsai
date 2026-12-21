@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import {
   CeremonyStatus,
   FinancialEntryStatus,
@@ -29,6 +29,7 @@ import type {
   TestSmtpEmailInput,
   UpdateContactMessageStatusInput,
   UpdateFaqInput,
+  UpdateMailTransportConfigInput,
   UpdateSettingBatchInput,
   UpdateTestimonialInput,
 } from '@suma-kaugsai/shared-validation';
@@ -36,7 +37,11 @@ import { AuditService } from '../../common/audit/audit.service';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
 import { invalidateEmailVerificationModeCache } from '../../common/auth/email-verification.guard';
 import { invalidateGlobalStoreVisibilityCache } from '../../common/marketplace/global-store-visibility';
-import { MailService } from '../../common/mail/mail.service';
+import {
+  ALL_MAIL_SETTING_KEYS,
+  MAIL_SETTING_KEYS,
+  MailService,
+} from '../../common/mail/mail.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { RequestMeta } from '../auth/auth.service';
 
@@ -165,6 +170,14 @@ export class GovernanceService {
     actor: AuthenticatedUser,
     meta: RequestMeta,
   ): Promise<SettingItem[]> {
+    if (input.settings.some((s) => s.key.startsWith('mail.'))) {
+      throw new BadRequestException({
+        code: 'MAIL_SETTINGS_DEDICATED_ENDPOINT',
+        message:
+          'Los parámetros del transporte de correo deben guardarse mediante el formulario de correo (PATCH /settings/mail-config).',
+      });
+    }
+
     await this.prisma.$transaction(
       input.settings.map((entry) =>
         this.prisma.setting.upsert({
@@ -210,15 +223,22 @@ export class GovernanceService {
   }
 
   async getMailStatus(): Promise<EmailTransportStatus> {
-    const snapshot = this.mailService?.getConfigSnapshot() ?? {
-      provider: 'mock' as const,
-      configured: true,
-      smtpHost: null,
-      smtpPort: 587,
-      smtpSecure: false,
-      emailFrom: 'Suma Kaugsai <no-reply@sumakaugsai.local>',
-      appPublicUrl: 'http://localhost:3000',
-    };
+    const snapshot = this.mailService
+      ? await this.mailService.resolveConfigSnapshot({ skipCache: true })
+      : {
+          provider: 'mock' as const,
+          configured: true,
+          configSource: 'env' as const,
+          hasSmtpPassword: false,
+          smtpHost: null,
+          smtpPort: 587,
+          smtpSecure: false,
+          smtpUser: null,
+          emailFrom: 'Suma Kaugsai <no-reply@sumakaugsai.local>',
+          replyTo: null,
+          appPublicUrl: 'http://localhost:3000',
+          envAppPublicUrl: 'http://localhost:3000',
+        };
 
     const settings = await this.prisma.setting.findMany({
       where: {
@@ -230,9 +250,10 @@ export class GovernanceService {
     });
     const map = Object.fromEntries(settings.map((s) => [s.key, s.value]));
 
-    const rawMode = typeof map['auth.email_verification_mode'] === 'string'
-      ? map['auth.email_verification_mode']
-      : 'opcional';
+    const rawMode =
+      typeof map['auth.email_verification_mode'] === 'string'
+        ? map['auth.email_verification_mode']
+        : 'opcional';
     const verificationMode: EmailVerificationMode = (
       EMAIL_VERIFICATION_MODES as readonly string[]
     ).includes(rawMode)
@@ -248,6 +269,134 @@ export class GovernanceService {
       verificationMode,
       tokenTtlMinutes,
     };
+  }
+
+  async updateMailConfig(
+    input: UpdateMailTransportConfigInput,
+    actor: AuthenticatedUser,
+    meta: RequestMeta,
+  ): Promise<EmailTransportStatus> {
+    const normalizedAppPublicUrl = input.appPublicUrl.trim().replace(/\/+$/, '');
+    const effectiveSecure = input.smtpPort === 465 ? true : Boolean(input.smtpSecure);
+
+    const entries: Array<{
+      key: string;
+      value: Prisma.InputJsonValue;
+      description: string;
+    }> = [
+      {
+        key: MAIL_SETTING_KEYS.PROVIDER,
+        value: input.provider,
+        description: 'Modo de transporte de correo electrónico: mock | smtp',
+      },
+      {
+        key: MAIL_SETTING_KEYS.SMTP_HOST,
+        value: input.smtpHost.trim().toLowerCase(),
+        description: 'Servidor SMTP (dominio público, sin secretos)',
+      },
+      {
+        key: MAIL_SETTING_KEYS.SMTP_PORT,
+        value: input.smtpPort,
+        description: 'Puerto TCP del servidor SMTP (465 SSL/TLS o 587 STARTTLS)',
+      },
+      {
+        key: MAIL_SETTING_KEYS.SMTP_SECURE,
+        value: effectiveSecure,
+        description: 'Uso de SSL/TLS directo (true para 465, false para STARTTLS en 587)',
+      },
+      {
+        key: MAIL_SETTING_KEYS.SMTP_USER,
+        value: input.smtpUser.trim(),
+        description: 'Usuario técnico SMTP (la contraseña/API key permanece exclusivamente en .env)',
+      },
+      {
+        key: MAIL_SETTING_KEYS.EMAIL_FROM,
+        value: input.emailFrom.trim(),
+        description: 'Remitente visible de los correos transaccionales',
+      },
+      {
+        key: MAIL_SETTING_KEYS.REPLY_TO,
+        value: input.replyTo.trim().toLowerCase(),
+        description: 'Correo Reply-To opcional para respuestas de usuarios',
+      },
+      {
+        key: MAIL_SETTING_KEYS.APP_PUBLIC_URL,
+        value: normalizedAppPublicUrl,
+        description: 'URL pública opcional para enlaces de verificación/recuperación',
+      },
+    ];
+
+    await this.prisma.$transaction(
+      entries.map((entry) =>
+        this.prisma.setting.upsert({
+          where: { key: entry.key },
+          update: {
+            value: entry.value,
+            groupName: 'mail',
+            description: entry.description,
+            isPublic: false,
+          },
+          create: {
+            key: entry.key,
+            value: entry.value,
+            groupName: 'mail',
+            description: entry.description,
+            isPublic: false,
+          },
+        }),
+      ),
+    );
+
+    this.mailService?.invalidateConfigCache();
+
+    await this.auditService.record({
+      userId: actor.id,
+      module: 'settings',
+      action: 'MAIL_TRANSPORT_CONFIG_UPDATED',
+      entityName: 'MailTransport',
+      entityId: input.provider,
+      outcome: 'success',
+      after: {
+        provider: input.provider,
+        smtpHost: input.smtpHost.trim().toLowerCase() || null,
+        smtpPort: input.smtpPort,
+        smtpSecure: effectiveSecure,
+        smtpUser: input.smtpUser.trim() || null,
+        emailFrom: input.emailFrom.trim() || null,
+        replyTo: input.replyTo.trim().toLowerCase() || null,
+        appPublicUrl: normalizedAppPublicUrl || null,
+      },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+
+    return this.getMailStatus();
+  }
+
+  async resetMailConfigToEnv(
+    actor: AuthenticatedUser,
+    meta: RequestMeta,
+  ): Promise<EmailTransportStatus> {
+    await this.prisma.setting.deleteMany({
+      where: { key: { in: [...ALL_MAIL_SETTING_KEYS] } },
+    });
+
+    this.mailService?.invalidateConfigCache();
+
+    await this.auditService.record({
+      userId: actor.id,
+      module: 'settings',
+      action: 'MAIL_TRANSPORT_CONFIG_RESET_TO_ENV',
+      entityName: 'MailTransport',
+      entityId: 'env',
+      outcome: 'success',
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+
+    return this.getMailStatus();
   }
 
   async sendTestSmtpEmail(

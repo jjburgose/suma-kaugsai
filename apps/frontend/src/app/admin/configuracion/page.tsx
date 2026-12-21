@@ -362,7 +362,8 @@ function AdminSettingsContent() {
           !key.startsWith('ceremonies.') &&
           !key.startsWith('reviews.') &&
           !key.startsWith('marketplace.') &&
-          !key.startsWith('auth.email_verification_'),
+          !key.startsWith('auth.email_verification_') &&
+          !key.startsWith('mail.'),
       );
 
       const defaultPageSize = clampPageSize(
@@ -431,7 +432,8 @@ function AdminSettingsContent() {
       !s.key.startsWith('ceremonies.') &&
       !s.key.startsWith('reviews.') &&
       !s.key.startsWith('marketplace.') &&
-      !s.key.startsWith('auth.email_verification_'),
+      !s.key.startsWith('auth.email_verification_') &&
+      !s.key.startsWith('mail.'),
   );
 
   const previewLogo = resolveMediaUrl(drafts['site.logo_url']) ?? '/images/logo-icon.jpg';
